@@ -30,6 +30,7 @@ from datetime import datetime
 from pathlib import Path
 
 from shared.activity_log import log_event
+from shared.version import version_label
 
 USERS_PATH = Path(__file__).resolve().parent.parent / "db" / "users.json"
 ITERATIONS = 260_000
@@ -224,7 +225,9 @@ def require_login() -> str:
 
     st.markdown(LOGIN_CSS, unsafe_allow_html=True)
     components.html(DEVICE_JS, height=0)
-    st.markdown("<h2 style='text-align:center'>ChronoGaze</h2>", unsafe_allow_html=True)
+    st.markdown("<h2 style='text-align:center;margin-bottom:0'>ChronoGaze</h2>"
+                f"<p style='text-align:center;opacity:.6;font-size:.85rem;margin:0 0 1rem'>{version_label()}</p>",
+                unsafe_allow_html=True)
     with st.form("login", border=True):
         username = st.text_input("Username", autocomplete="username")
         password = st.text_input("Password", type="password", autocomplete="current-password")

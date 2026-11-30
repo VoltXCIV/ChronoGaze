@@ -31,7 +31,7 @@ from shared.price_store import PRICES_DIR, download_full_history, price_files, t
 from shared.price_update import update_price_file
 from shared.trend_api import start_trend_api
 from shared.trend import stock_trend
-from shared.version import running_version
+from shared.version import version_label
 from shared.swing_detector import (TAG_SWING_HIGH, TAG_SWING_LOW, denoised_swings, mother_candle_mask,
                                    swing_moves, tag_bars)
 
@@ -1167,7 +1167,7 @@ with st.sidebar:
 
     st.divider()
     nav, nav_view, nav_view_label = nav_tree()
-    st.caption(f"ChronoGaze {running_version()}")
+    st.caption(f"ChronoGaze {version_label()}")
 
 if st.session_state.get("logged_view") != nav_view:   # one row per menu change, not per rerun
     st.session_state["logged_view"] = nav_view
