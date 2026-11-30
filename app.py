@@ -14,7 +14,9 @@ import pandas as pd
 import streamlit as st
 import streamlit.components.v1 as components
 
-from shared.auth import logout, require_login
+from shared.activity_log import distinct as log_distinct, log_event, read_log
+from shared.auth import (DEVICE_LOCKED, client_ip, is_admin, load_devices, logout, require_login,
+                         reset_device)
 from shared.backtest import (DB_PATH as BACKTEST_DB, NEXT_MIN_PCT, SIGN_BODIES, SIGNS, next_occurrences,
                              run_backtest, save_run)
 from shared.csv_loader import load_ohlc_csv
@@ -279,6 +281,11 @@ st.set_page_config(page_title="ChronoGaze Chart", layout="wide")
 auth_user = require_login()   # stops here with the login page until signed in
 
 
+def log_activity(action: str, detail: str = "") -> None:
+    """One row in the User Log for the signed-in user."""
+    log_event(auth_user, action, detail, client_ip())
+
+
 def to_chart_records(df: pd.DataFrame) -> tuple[list[dict], list[dict]]:
     """Convert OHLC rows to Lightweight Charts candle + volume records."""
     daily = (df["Date"].dt.normalize() == df["Date"]).all()
@@ -473,6 +480,7 @@ def render_backtest() -> None:
     if st.session_state.pop("bt_autorun", False):
         go = True
     if go:
+        log_activity("Astronomy Backtest", f"{name} · {start:%d/%m/%y}–{end:%d/%m/%y}")
         if end <= start:
             st.error("Tanggal akhir harus setelah tanggal mulai.")
             return
@@ -823,6 +831,7 @@ def render_tg_backtest() -> None:
         "Interval lama dan baru dihitung sama.")
     run_key = (name, len(df), str(df["Date"].iloc[-1]), period)
     if st.button("▶ Start Backtest", type="primary", key="tgbt_go"):
+        log_activity("Time Geometry Backtest", name)
         with st.spinner("Menghitung poin tiap var F…"):
             try:
                 result = run_tg_backtest(tagged, history=TG_LAST_N)
@@ -884,6 +893,53 @@ def show_tg_backtest(res: dict, name: str, source: str) -> None:
                          file_name=f"tg_setting_{name}.csv", mime="text/csv", key="tgbt_csv")
 
 
+def _reset_device(user: str) -> None:
+    reset_device(user)
+    log_activity("Reset device", user)
+
+
+def render_device_locks() -> None:
+    """Accounts that may only log in from their first device, with a reset button."""
+    devices = load_devices()
+    with st.expander("🔒 Akun terkunci ke device pertama", expanded=False):
+        for user in sorted(DEVICE_LOCKED):
+            c = st.columns([2, 3, 1.4], vertical_alignment="center")
+            c[0].markdown(f"**{user}**")
+            known = devices.get(user)
+            if known:
+                since = pd.Timestamp(known["since"])
+                c[1].caption(f"Terdaftar sejak {since:%d/%m/%y %H:%M:%S}")
+                c[2].button("Reset device", key=f"devreset_{user}", on_click=_reset_device, args=(user,),
+                            help="Login berikutnya akan mendaftarkan device baru.")
+            else:
+                c[1].caption("Belum ada device: login pertama akan mendaftarkannya.")
+
+
+def render_user_log() -> None:
+    """Administrator view: every user's activity, newest first, with filters."""
+    if not is_admin(auth_user):
+        st.error("Menu ini hanya untuk administrator.")
+        return
+    today = pd.Timestamp.now().date()
+    c = st.columns([2, 2, 1.6])
+    users = c[0].multiselect("User", log_distinct("user"), placeholder="Semua user")
+    actions = c[1].multiselect("Aktivitas", log_distinct("action"), placeholder="Semua aktivitas")
+    period = c[2].date_input("Tanggal", value=(today - pd.Timedelta(days=6), today), format="DD/MM/YYYY")
+    start, end = (period + (period[0],))[:2] if isinstance(period, tuple) and period else (None, None)
+    log = read_log(users or None, start, end, actions or None)
+    render_device_locks()
+    m = st.columns(3)
+    m[0].metric("Aktivitas", idn(len(log), "{:,}"))
+    m[1].metric("User aktif", idn(log["user"].nunique(), "{:,}"))
+    m[2].metric("Login gagal", idn(int((log["action"] == "Login gagal").sum()), "{:,}"))
+    if log.empty:
+        st.info("Belum ada aktivitas pada filter ini.")
+        return
+    st.dataframe(log, use_container_width=True, hide_index=True, height=520,
+                 column_config={"ts": st.column_config.DatetimeColumn("Waktu", format="DD/MM/YY HH:mm:ss"),
+                                "user": "User", "action": "Aktivitas", "detail": "Detail", "ip": "IP"})
+
+
 # ---------------------------------------------------------------- navigation
 # Sidebar navigation: a tree with one folder per tool and its views below it.
 # Only the chosen view is drawn below the chart.
@@ -896,6 +952,8 @@ NAV_GROUPS = [
     ("bazi", "☯️ BaZi", []),
 ]
 COMING_SOON = {"gann", "bazi"}
+if is_admin(auth_user):
+    NAV_GROUPS.append(("userlog", "🛡️ User Log", []))   # administrator only
 
 
 def update_message(name: str, res) -> tuple[str, str]:
@@ -952,9 +1010,11 @@ def load_data_menu() -> None:
         tagged.to_csv(CACHE_DIR / f"{name}_tags.csv", index=False)
     except Exception as exc:  # show the reason instead of crashing the app
         st.session_state["error"] = f"Gagal load **{name}**: {exc}"
+        log_activity("Load data gagal", f"{name}: {exc}")
         return
     st.session_state.update(df=tagged, name=name, market=market)
     st.session_state.pop("error", None)
+    log_activity("Load data", f"{name} · {MARKETS[market]}")
     st.rerun()
 
 
@@ -994,7 +1054,8 @@ def nav_tree() -> tuple[str, str, str]:
     indented below it. Returns (tool label, view key, view label)."""
     st.markdown(NAV_CSS, unsafe_allow_html=True)
     sel = st.session_state.setdefault("nav_sel", "tg")
-    if not any(v == sel for g in NAV_GROUPS for _, v in g[2]) and sel not in COMING_SOON:
+    leaves = {g[0] for g in NAV_GROUPS if not g[2]}
+    if not any(v == sel for g in NAV_GROUPS for _, v in g[2]) and sel not in leaves:
         sel = st.session_state["nav_sel"] = "tg"
     current = _nav_group(sel)[0]
     with st.container(key="navtree"):
@@ -1036,6 +1097,7 @@ def open_stock_from_calendar() -> None:
     except Exception as exc:
         st.session_state["error"] = f"Gagal download **{code}** dari Yahoo Finance: {exc}"
         return
+    log_activity("Load dari Calendar", f"{path.stem} · IHSG")
     st.session_state.update(df=tagged, name=path.stem, market="ihsg", nav_sel="backtest",
                             nav_open_astro=True, bt_autorun=True)
     st.session_state.pop("error", None)
@@ -1077,6 +1139,10 @@ with st.sidebar:
     st.divider()
     nav, nav_view, nav_view_label = nav_tree()
 
+if st.session_state.get("logged_view") != nav_view:   # one row per menu change, not per rerun
+    st.session_state["logged_view"] = nav_view
+    log_activity("Buka menu", f"{nav} · {nav_view_label}" if nav_view_label else nav)
+
 # ---------------------------------------------------------------- main
 if "df" not in st.session_state:
     st.title("ChronoGaze")
@@ -1095,7 +1161,9 @@ else:
 st.divider()
 page = TIME_GEOMETRY_PAGE if nav == NAV_TIME_GEOMETRY else ASTRONOMY_PAGE
 st.subheader(f"{nav} · {nav_view_label}" if nav_view_label else nav)
-if nav_view in COMING_SOON:
+if nav_view == "userlog":
+    render_user_log()
+elif nav_view in COMING_SOON:
     st.markdown('<div style="display:flex;align-items:center;justify-content:center;min-height:420px">'
                 '<span style="font-size:64px;font-weight:700;letter-spacing:.02em;opacity:.75">Coming Soon</span>'
                 '</div>', unsafe_allow_html=True)

@@ -26,3 +26,19 @@ def test_real_accounts_file_holds_only_hashes():
     users = auth.load_users()
     assert len(users) >= 3
     assert all(v.startswith("pbkdf2_sha256$") for v in users.values())
+
+
+def test_device_lock(tmp_path, monkeypatch):
+    from shared.auth import check_device, load_devices, reset_device
+    monkeypatch.setattr(auth, "DEVICE_LOCKED", {"locked"})
+    db = tmp_path / "devices.json"
+    a, b = "a" * 32, "b" * 32
+    assert check_device("free", "", db) == "ok"           # accounts without the lock
+    assert check_device("locked", "", db) == "missing"
+    assert check_device("locked", a, db) == "bound"       # first device recorded
+    assert a not in db.read_text()                        # only its hash is stored
+    assert check_device("locked", a, db) == "ok"
+    assert check_device("locked", b, db) == "other"
+    reset_device("locked", db)
+    assert load_devices(db) == {}
+    assert check_device("locked", b, db) == "bound"

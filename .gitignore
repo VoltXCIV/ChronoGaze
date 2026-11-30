@@ -15,3 +15,9 @@ ChronoGazeee/
 
 # Daily prices for trends, re-downloaded by shared/price_store.py
 db/prices/
+
+# Activity log for the admin User Log menu, kept local
+db/user_log.sqlite
+
+# Device binding of device-locked accounts, kept local
+db/devices.json

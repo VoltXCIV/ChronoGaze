@@ -10,6 +10,12 @@ which asks for the password without echoing it.
 Security level: salted PBKDF2-SHA256 hashes, constant-time comparison, one
 generic error message, and a short lockout after repeated failures per
 username. The login lasts for the browser session (a page refresh logs out).
+
+Device lock (DEVICE_LOCKED accounts): a web page cannot read a device's MAC
+address, so each browser gets a random device token in a long-lived cookie
+instead. The first successful login of such an account binds it to that
+token (stored hashed in db/devices.json); later logins from a browser with a
+different token are refused. The admin can reset the binding in User Log.
 """
 from __future__ import annotations
 
@@ -18,13 +24,22 @@ import hmac
 import json
 import secrets
 import threading
+import re
 import time
+from datetime import datetime
 from pathlib import Path
+
+from shared.activity_log import log_event
 
 USERS_PATH = Path(__file__).resolve().parent.parent / "db" / "users.json"
 ITERATIONS = 260_000
 MAX_FAILS = 5          # failed attempts before a lockout
 LOCK_SECONDS = 60      # lockout length
+ADMINS = {"081318729725"}   # see the admin-only "User Log" menu
+DEVICE_LOCKED = {"TheBillionaire", "test"}   # may only log in from the first device used
+DEVICES_PATH = USERS_PATH.parent / "devices.json"
+DEVICE_COOKIE = "cg_device"
+DEVICE_MSG = "Gunakan device lain (device pertama anda) untuk login."
 
 _fails: dict[str, list[float]] = {}   # username -> recent failure times (shared by all sessions)
 _fails_lock = threading.Lock()
@@ -82,6 +97,92 @@ def check_login(username: str, password: str, users: dict[str, str] | None = Non
     return ok
 
 
+def is_admin(username: str | None) -> bool:
+    return username in ADMINS
+
+
+def client_ip() -> str:
+    import streamlit as st
+
+    try:
+        ip = st.context.ip_address
+        return ip if isinstance(ip, str) else ""
+    except Exception:
+        return ""
+
+
+def _token_hash(token: str) -> str:
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def load_devices(path: Path | None = None) -> dict[str, dict]:
+    try:
+        return json.loads((path or DEVICES_PATH).read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return {}
+
+
+def _save_devices(devices: dict, path: Path | None = None) -> None:
+    path = path or DEVICES_PATH
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(devices, indent=2) + "\n", encoding="utf-8")
+
+
+def check_device(username: str, token: str, path: Path | None = None) -> str:
+    """For a device-locked account: "bound" (first device, now recorded), "ok"
+    (same device), "other" (a different device) or "missing" (no device token).
+    Accounts without the lock always give "ok"."""
+    if username not in DEVICE_LOCKED:
+        return "ok"
+    if not token:
+        return "missing"
+    devices = load_devices(path)
+    known = devices.get(username)
+    if known is None:
+        devices[username] = {"device": _token_hash(token), "since": datetime.now().strftime("%Y-%m-%d %H:%M:%S")}
+        _save_devices(devices, path)
+        return "bound"
+    return "ok" if hmac.compare_digest(known["device"], _token_hash(token)) else "other"
+
+
+def reset_device(username: str, path: Path | None = None) -> None:
+    """Forget the account's device: its next login binds a new one."""
+    devices = load_devices(path)
+    if devices.pop(username, None) is not None:
+        _save_devices(devices, path)
+
+
+def device_token() -> str:
+    """This browser's device token from its cookie ("" when there is none yet)."""
+    import streamlit as st
+
+    try:
+        token = st.context.cookies.get(DEVICE_COOKIE, "")
+    except Exception:
+        return ""
+    return token if isinstance(token, str) and re.fullmatch(r"[0-9a-f]{32}", token) else ""
+
+
+# Gives the browser a device token if it has none, and renews the cookie's age.
+# When the token is new the page reloads once so the server can read the cookie.
+DEVICE_JS = """<script>
+(function () {
+  const p = window.parent, name = "%s=";
+  let t = (p.document.cookie.split("; ").find(c => c.startsWith(name)) || "").slice(name.length);
+  const fresh = !/^[0-9a-f]{32}$/.test(t);
+  if (fresh) {
+    const a = new Uint8Array(16); p.crypto.getRandomValues(a);
+    t = Array.from(a, b => b.toString(16).padStart(2, "0")).join("");
+  }
+  p.document.cookie = name + t + "; max-age=34560000; path=/; SameSite=Lax";
+  if (fresh && !p.sessionStorage.getItem("cg_dev_reload")) {
+    p.sessionStorage.setItem("cg_dev_reload", "1");
+    p.location.reload();
+  }
+})();
+</script>""" % DEVICE_COOKIE
+
+
 def add_user(username: str, password: str, path: Path = USERS_PATH) -> None:
     users = load_users(path)
     users[username.strip()] = hash_password(password)
@@ -106,7 +207,10 @@ def require_login() -> str:
     if user:
         return user
 
+    import streamlit.components.v1 as components
+
     st.markdown(LOGIN_CSS, unsafe_allow_html=True)
+    components.html(DEVICE_JS, height=0)
     st.markdown("<h2 style='text-align:center'>ChronoGaze</h2>", unsafe_allow_html=True)
     with st.form("login", border=True):
         username = st.text_input("Username", autocomplete="username")
@@ -117,11 +221,26 @@ def require_login() -> str:
         name = username.strip()
         wait = locked_for(name)
         if wait > 0:
+            log_event(name, "Login diblokir", "terlalu banyak percobaan gagal", client_ip())
             st.error(f"Terlalu banyak percobaan gagal. Coba lagi dalam {int(wait) + 1} detik.")
         elif name and password and check_login(name, password):
-            st.session_state["auth_user"] = name
-            st.rerun()
+            device = check_device(name, device_token())
+            if device == "other":
+                log_event(name, "Login ditolak", "device lain", client_ip())
+                st.error(DEVICE_MSG)
+            elif device == "missing":
+                log_event(name, "Login ditolak", "browser tanpa token device (cookie)", client_ip())
+                st.error("Device tidak dikenali. Aktifkan cookie di browser ini, muat ulang halaman, "
+                         "lalu login lagi.")
+            else:
+                if device == "bound":
+                    log_event(name, "Device didaftarkan", "device pertama untuk akun ini", client_ip())
+                st.session_state["auth_user"] = name
+                log_event(name, "Login", ip=client_ip())
+                st.rerun()
         else:
+            if name:
+                log_event(name, "Login gagal", "username atau password salah", client_ip())
             st.error("Username atau password salah.")
     st.stop()
 
@@ -129,7 +248,10 @@ def require_login() -> str:
 def logout() -> None:
     import streamlit as st
 
-    st.session_state.pop("auth_user", None)
+    user = st.session_state.get("auth_user")
+    if user:
+        log_event(user, "Logout", ip=client_ip())
+    st.session_state.clear()   # the next user starts clean (no data, menu or results left over)
 
 
 if __name__ == "__main__":
