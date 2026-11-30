@@ -160,25 +160,37 @@ def device_token() -> str:
         token = st.context.cookies.get(DEVICE_COOKIE, "")
     except Exception:
         return ""
+    return valid_token(token)
+
+
+def valid_token(token) -> str:
     return token if isinstance(token, str) and re.fullmatch(r"[0-9a-f]{32}", token) else ""
 
 
-# Gives the browser a device token if it has none, and renews the cookie's age.
-# When the token is new the page reloads once so the server can read the cookie.
+# Gives the browser a device token if it has none (kept in a cookie and in
+# localStorage, renewed on every visit) and writes it into the login form's
+# hidden "cg_dev_in" field, so the token reaches the server with the form
+# itself; no reload and no cookie header needed.
 DEVICE_JS = """<script>
 (function () {
-  const p = window.parent, name = "%s=";
+  const p = window.parent, name = "%s=", ok = v => /^[0-9a-f]{32}$/.test(v || "");
   let t = (p.document.cookie.split("; ").find(c => c.startsWith(name)) || "").slice(name.length);
-  const fresh = !/^[0-9a-f]{32}$/.test(t);
-  if (fresh) {
+  if (!ok(t)) { try { t = p.localStorage.getItem("cg_device"); } catch (e) {} }
+  if (!ok(t)) {
     const a = new Uint8Array(16); p.crypto.getRandomValues(a);
     t = Array.from(a, b => b.toString(16).padStart(2, "0")).join("");
   }
+  try { p.localStorage.setItem("cg_device", t); } catch (e) {}
   p.document.cookie = name + t + "; max-age=34560000; path=/; SameSite=Lax";
-  if (fresh && !p.sessionStorage.getItem("cg_dev_reload")) {
-    p.sessionStorage.setItem("cg_dev_reload", "1");
-    p.location.reload();
+  function fill() {
+    const inp = p.document.querySelector(".st-key-cg_dev_in input");
+    if (!inp || inp.value === t) return;
+    const setter = Object.getOwnPropertyDescriptor(p.HTMLInputElement.prototype, "value").set;
+    setter.call(inp, t);
+    inp.dispatchEvent(new Event("input", { bubbles: true }));
   }
+  fill();
+  setInterval(fill, 300);
 })();
 </script>""" % DEVICE_COOKIE
 
@@ -193,6 +205,7 @@ def add_user(username: str, password: str, path: Path = USERS_PATH) -> None:
 LOGIN_CSS = """<style>
 [data-testid="stSidebar"], [data-testid="stSidebarCollapsedControl"], [data-testid="stHeader"], [data-testid="stToolbar"] { display: none; }
 .block-container { max-width: 380px; padding-top: 18vh; }
+.st-key-cg_dev_in { display: none !important; }
 </style>"""
 
 
@@ -215,6 +228,7 @@ def require_login() -> str:
     with st.form("login", border=True):
         username = st.text_input("Username", autocomplete="username")
         password = st.text_input("Password", type="password", autocomplete="current-password")
+        form_token = st.text_input("device", key="cg_dev_in", label_visibility="collapsed")
         submitted = st.form_submit_button("Login", type="primary", width="stretch")
 
     if submitted:
@@ -224,14 +238,14 @@ def require_login() -> str:
             log_event(name, "Login diblokir", "terlalu banyak percobaan gagal", client_ip())
             st.error(f"Terlalu banyak percobaan gagal. Coba lagi dalam {int(wait) + 1} detik.")
         elif name and password and check_login(name, password):
-            device = check_device(name, device_token())
+            device = check_device(name, valid_token(form_token) or device_token())
             if device == "other":
                 log_event(name, "Login ditolak", "device lain", client_ip())
                 st.error(DEVICE_MSG)
             elif device == "missing":
                 log_event(name, "Login ditolak", "browser tanpa token device (cookie)", client_ip())
-                st.error("Device tidak dikenali. Aktifkan cookie di browser ini, muat ulang halaman, "
-                         "lalu login lagi.")
+                st.error("Device belum terbaca. Tunggu sebentar lalu klik Login lagi. Bila masih muncul, "
+                         "pastikan JavaScript dan cookie aktif di browser ini.")
             else:
                 if device == "bound":
                     log_event(name, "Device didaftarkan", "device pertama untuk akun ini", client_ip())
