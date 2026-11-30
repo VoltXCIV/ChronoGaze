@@ -893,26 +893,54 @@ def show_tg_backtest(res: dict, name: str, source: str) -> None:
                          file_name=f"tg_setting_{name}.csv", mime="text/csv", key="tgbt_csv")
 
 
-def _reset_device(user: str) -> None:
+def _release_token(user: str) -> None:
     reset_device(user)
-    log_activity("Reset device", user)
+    st.session_state.pop("release_confirm", None)
+    st.session_state["release_done"] = user
+    log_activity("Release token", user)
 
 
-def render_device_locks() -> None:
-    """Accounts that may only log in from their first device, with a reset button."""
+def _last(user: str, action: str) -> str:
+    rows = read_log([user], actions=[action])
+    return f"{rows['ts'].iloc[0]:%d/%m/%y %H:%M:%S}" if not rows.empty else "—"
+
+
+def render_release_token() -> None:
+    """Administrator view: release the device token of device-locked accounts,
+    so their next login registers a new device."""
+    if not is_admin(auth_user):
+        st.error("Menu ini hanya untuk administrator.")
+        return
+    st.caption("Akun di bawah hanya bisa login dari device pertama yang dipakai. Release token menghapus "
+               "device yang terdaftar: login berikutnya (dari device mana pun) akan menjadi device barunya.")
+    if done := st.session_state.pop("release_done", None):
+        st.success(f"Token **{done}** sudah di-release. Login berikutnya akan mendaftarkan device baru.")
     devices = load_devices()
-    with st.expander("🔒 Akun terkunci ke device pertama", expanded=False):
-        for user in sorted(DEVICE_LOCKED):
-            c = st.columns([2, 3, 1.4], vertical_alignment="center")
+    for user in sorted(DEVICE_LOCKED):
+        known = devices.get(user)
+        with st.container(border=True):
+            c = st.columns([1.4, 2, 1.7, 1.7, 2.2], vertical_alignment="center")
             c[0].markdown(f"**{user}**")
-            known = devices.get(user)
             if known:
-                since = pd.Timestamp(known["since"])
-                c[1].caption(f"Terdaftar sejak {since:%d/%m/%y %H:%M:%S}")
-                c[2].button("Reset device", key=f"devreset_{user}", on_click=_reset_device, args=(user,),
-                            help="Login berikutnya akan mendaftarkan device baru.")
+                c[1].markdown(f"🔒 Terkunci  \n<small>sejak {pd.Timestamp(known['since']):%d/%m/%y %H:%M:%S}</small>",
+                              unsafe_allow_html=True)
             else:
-                c[1].caption("Belum ada device: login pertama akan mendaftarkannya.")
+                c[1].markdown("⚪ Belum ada device  \n<small>login pertama akan mendaftarkannya</small>",
+                              unsafe_allow_html=True)
+            c[2].markdown(f"Login terakhir  \n<small>{_last(user, 'Login')}</small>", unsafe_allow_html=True)
+            c[3].markdown(f"Ditolak terakhir  \n<small>{_last(user, 'Login ditolak')}</small>",
+                          unsafe_allow_html=True)
+            if not known:
+                c[4].button("🔓 Release token", key=f"release_{user}", disabled=True, width="stretch")
+            elif st.session_state.get("release_confirm") == user:
+                c[4].button("✅ Ya, release", key=f"release_yes_{user}", type="primary", width="stretch",
+                            on_click=_release_token, args=(user,))
+                st.warning(f"Release token **{user}**? Device yang terdaftar sekarang akan dilepas.")
+                st.button("Batal", key=f"release_no_{user}", on_click=st.session_state.pop,
+                          args=("release_confirm", None))
+            else:
+                c[4].button("🔓 Release token", key=f"release_{user}", width="stretch",
+                            on_click=st.session_state.__setitem__, args=("release_confirm", user))
 
 
 def render_user_log() -> None:
@@ -927,7 +955,6 @@ def render_user_log() -> None:
     period = c[2].date_input("Tanggal", value=(today - pd.Timedelta(days=6), today), format="DD/MM/YYYY")
     start, end = (period + (period[0],))[:2] if isinstance(period, tuple) and period else (None, None)
     log = read_log(users or None, start, end, actions or None)
-    render_device_locks()
     m = st.columns(3)
     m[0].metric("Aktivitas", idn(len(log), "{:,}"))
     m[1].metric("User aktif", idn(log["user"].nunique(), "{:,}"))
@@ -954,6 +981,7 @@ NAV_GROUPS = [
 COMING_SOON = {"gann", "bazi"}
 if is_admin(auth_user):
     NAV_GROUPS.append(("userlog", "🛡️ User Log", []))   # administrator only
+    NAV_GROUPS.append(("release", "🔓 Release Token", []))
 
 
 def update_message(name: str, res) -> tuple[str, str]:
@@ -1163,6 +1191,8 @@ page = TIME_GEOMETRY_PAGE if nav == NAV_TIME_GEOMETRY else ASTRONOMY_PAGE
 st.subheader(f"{nav} · {nav_view_label}" if nav_view_label else nav)
 if nav_view == "userlog":
     render_user_log()
+elif nav_view == "release":
+    render_release_token()
 elif nav_view in COMING_SOON:
     st.markdown('<div style="display:flex;align-items:center;justify-content:center;min-height:420px">'
                 '<span style="font-size:64px;font-weight:700;letter-spacing:.02em;opacity:.75">Coming Soon</span>'
