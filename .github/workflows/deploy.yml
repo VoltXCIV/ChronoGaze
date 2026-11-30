@@ -1,0 +1,69 @@
+# Test every push to main, then deploy that exact commit to the ksp VPS.
+#
+# The VPS side lives in ~/chronogaze-deploy/deploy.sh. The SSH key below can only run
+# that script (forced command in authorized_keys); it receives the commit SHA, pulls it,
+# restarts the app (or rebuilds the image when requirements.txt changed), checks health,
+# and rolls back to the previous commit if the app does not come up.
+#
+# Repository secrets (Settings > Secrets and variables > Actions):
+#   VPS_HOST         server address
+#   VPS_USER         SSH user
+#   VPS_SSH_KEY      private key of the restricted deploy key
+#   VPS_KNOWN_HOSTS  the server's host key line, so the connection is verified
+name: Test and deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch: # "Run workflow" button: redeploy the current main
+
+concurrency:
+  group: deploy-vps
+  cancel-in-progress: false # never kill a deploy halfway; queued runs deploy in order
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13" # same as the server's Docker image
+          cache: pip
+      - run: pip install -r requirements.txt
+      - run: python -m pytest -q
+
+  deploy:
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Set up SSH
+        env:
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$VPS_KNOWN_HOSTS" > ~/.ssh/known_hosts
+
+      - name: Deploy ${{ github.sha }}
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+        run: |
+          ssh -i ~/.ssh/deploy_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+              -o ServerAliveInterval=30 "$VPS_USER@$VPS_HOST" "${{ github.sha }}"
+
+      - name: Check the public site
+        run: |
+          for i in $(seq 1 10); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' https://chronogaze.noxaria.id/_stcore/health || true)
+            [ "$code" = 200 ] && { echo "site healthy"; exit 0; }
+            sleep 3
+          done
+          echo "public health check returned $code"; exit 1
