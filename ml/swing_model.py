@@ -132,7 +132,9 @@ class SwingModel:
         import lightgbm as lgb
         self.meta = json.loads((model_dir / "meta.json").read_text())
         self.features = self.meta["features"]
-        self.models = {t: lgb.Booster(model_file=str(model_dir / f"{t}.txt")) for t in self.meta["targets"]}
+        # read as text with CRLF -> LF: a Windows checkout (git autocrlf) breaks LightGBM's own file reader
+        self.models = {t: lgb.Booster(model_str=(model_dir / f"{t}.txt").read_bytes().decode().replace("\r\n", "\n"))
+                       for t in self.meta["targets"]}
 
     @staticmethod
     def available(model_dir: Path = MODEL_DIR) -> bool:

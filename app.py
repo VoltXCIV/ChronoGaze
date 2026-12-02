@@ -448,7 +448,7 @@ def swing_model():
     try:
         from ml.swing_model import SwingModel
         return SwingModel() if SwingModel.available() else None
-    except ImportError:
+    except Exception:  # lightgbm missing or a broken model file: hide the section, keep the app up
         return None
 
 

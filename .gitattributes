@@ -1,0 +1,2 @@
+# Trained LightGBM models: keep LF line endings on Windows checkouts
+ml/model/*.txt -text
