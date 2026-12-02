@@ -25,3 +25,14 @@ Kept out of the app's `requirements.txt`; install extras with `pip install -r ml
 `price` (price, causal swing/trend, IHSG), `price_cal`, `price_sec`, `full` (+ astro + sector-astro matches),
 `placebo` (astro of a sky 777 days off), `astro_only`, `placebo_only`. `full` vs `placebo` is the test of whether
 the astronomy features carry real signal.
+
+## Model used by the app (`ml/swing_model.py`)
+The stock page shows the probability of a swing high / low (next 5 bars and next bar) from a
+price-only model, since astronomy added nothing in the comparison above.
+
+    python -m ml.swing_model     # rebuild ml/model/*.txt + meta.json from data/*.csv (~10 min)
+
+Fit < 2020, early stop on 2020-2021, refit on < 2022 with those rounds, score 2022+ (out of sample).
+`meta.json` keeps the test AUC, base rate and the 2022+ score distribution; 🔥 in the app = the
+score is in the top 10% of that distribution. The app hides the section when `lightgbm` or the
+model files are missing.

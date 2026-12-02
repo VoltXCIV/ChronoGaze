@@ -5,3 +5,4 @@ streamlit>=1.30
 pytest>=8.0
 astronomy-engine==2.1.19
 openpyxl>=3.1
+lightgbm>=4.0  # swing prediction (ml/model/)

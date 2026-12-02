@@ -441,6 +441,61 @@ def render_chart(df: pd.DataFrame, title: str) -> None:
 
 
 
+# ---------------------------------------------------------------- swing prediction (AI)
+@st.cache_resource
+def swing_model():
+    """Trained model from ml/model/, or None when the files or lightgbm are missing."""
+    try:
+        from ml.swing_model import SwingModel
+        return SwingModel() if SwingModel.available() else None
+    except ImportError:
+        return None
+
+
+@st.cache_data
+def ihsg_features(mtime: float) -> pd.DataFrame:
+    from ml.features import market_features
+    return market_features()
+
+
+def render_swing_prediction(df: pd.DataFrame) -> None:
+    """Probability of an upcoming swing high / low for the loaded IHSG stock."""
+    model = swing_model()
+    if model is None:
+        st.caption("🤖 Prediksi swing belum aktif: file model di `ml/model/` atau paket `lightgbm` belum ada.")
+        return
+    from ml.swing_model import market_file
+    mf = market_file()
+    pred = model.predict(df, ihsg_features(mf.stat().st_mtime if mf.exists() else 0.0), last_n=10)
+    last = pred.iloc[-1]
+    meta = model.meta["targets"]
+    st.markdown(f"##### 🤖 Prediksi Swing (AI) · setelah close {last['Date']:%d/%m/%y}")
+    cols = st.columns(len(meta))
+    for col, (t, m) in zip(cols, meta.items()):
+        p = last[t]
+        flag = " 🔥" if last[t + "_top"] else ""
+        col.metric(m["label"] + flag, f"{p * 100:.0f}%".replace(".", ","),
+                   f"{(p - m['base_rate']) * 100:+.0f} poin vs rata-rata", delta_color="off",
+                   help=f"Rata-rata semua saham: {m['base_rate'] * 100:.0f}%. Skor ini lebih tinggi dari "
+                        f"{last[t + '_pct']:.0f}% skor lain sejak 2022. 🔥 = masuk 10% skor tertinggi; "
+                        f"di data uji, swing benar terjadi {m['top_hit_rate'] * 100:.0f}% kali saat 🔥 "
+                        f"(akurasi ranking AUC {m['test_auc']:.2f}).")
+    notes = ["Model hanya memakai data harga, volume, swing, dan IHSG (data astronomi tidak menambah akurasi).",
+             "🔥 = peluang termasuk 10% tertinggi. Ini peluang, bukan kepastian."]
+    if pd.isna(last["mkt_date"]) or last["mkt_date"] < last["Date"]:
+        notes.append("⚠️ Data IHSG di `data/` lebih lama dari data saham ini; load IDX_COMPOSITE dengan "
+                     "Update agar prediksi memakai IHSG terbaru.")
+    if last["flat_bar"]:
+        notes.append("⚠️ Bar terakhir datar atau tanpa volume (libur/suspensi), prediksi kurang bisa dipercaya.")
+    st.caption("  \n".join(notes))
+    with st.expander("Riwayat prediksi 10 hari terakhir"):
+        hist = pd.DataFrame({"Tanggal": pred["Date"].dt.strftime("%d/%m/%y")})
+        for t, m in meta.items():
+            hist[m["label"]] = [f"{p * 100:.0f}%" + (" 🔥" if top else "")
+                                for p, top in zip(pred[t], pred[t + "_top"])]
+        st.dataframe(hist.iloc[::-1], use_container_width=True, hide_index=True)
+
+
 # ---------------------------------------------------------------- backtest
 TREND_LABEL = {"": "Tanpa trend"}
 
@@ -1181,6 +1236,8 @@ if "df" not in st.session_state:
 else:
     df = st.session_state["df"]
     render_chart(df, st.session_state["name"])
+    if st.session_state["market"] == "ihsg" and is_daily(df) and len(df) >= 60:
+        render_swing_prediction(df)
     with st.expander("Lihat data tabel"):
         prices = {c: "{:,.2f}" for c in ("Open", "High", "Low", "Close")}
         st.dataframe(idn_styler(df.drop(columns="Tag").iloc[::-1], {**prices, "Volume": "{:,.0f}"}),
