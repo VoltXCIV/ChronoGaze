@@ -21,3 +21,14 @@ db/user_log.sqlite
 
 # Device binding of device-locked accounts, kept local
 db/devices.json
+
+# ML: generated datasets and training output (rebuild with ml/build_dataset.py, too big for git)
+ml/output/
+ml_results*/
+*.parquet
+*.csv.gz
+# trained model files
+*.pkl
+*.joblib
+*.lgb
+*.onnx
