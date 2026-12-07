@@ -1,17 +1,31 @@
 """User activity log: who did what, and when, in the ChronoGaze app.
 
-Rows live in db/user_log.sqlite (kept local, not in git). Times are the
-server's local wall-clock time. The admin's "User Log" menu reads them.
+Rows live in user_log.sqlite in the state folder (see STATE_DIR; kept out of
+git). Times are WIB (GMT+7) whatever the server's own clock zone is, so a
+server running on UTC still logs Jakarta time. The admin's "User Log" menu
+reads them.
 """
 from __future__ import annotations
 
+import os
 import sqlite3
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import pandas as pd
 
-DB_PATH = Path(__file__).resolve().parent.parent / "db" / "user_log.sqlite"
+# Data the app writes while running (activity log, device bindings). Point
+# CHRONOGAZE_STATE_DIR at a folder that outlives the app (on a server: a mounted
+# volume or a folder outside the code checkout) so it survives restarts and deploys.
+STATE_DIR = Path(os.environ.get("CHRONOGAZE_STATE_DIR")
+                 or Path(__file__).resolve().parent.parent / "db")
+DB_PATH = STATE_DIR / "user_log.sqlite"
+WIB = timezone(timedelta(hours=7), "WIB")   # Indonesia has no daylight saving
+
+
+def now_wib() -> datetime:
+    """Current Jakarta wall-clock time, without tzinfo (as stored in the log)."""
+    return datetime.now(WIB).replace(tzinfo=None)
 
 _SCHEMA = """CREATE TABLE IF NOT EXISTS log (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -34,7 +48,7 @@ def _connect(path: Path | None) -> sqlite3.Connection:
 def log_event(user: str, action: str, detail: str = "", ip: str = "",
               path: Path | None = None, now: datetime | None = None) -> None:
     """Append one row. Never raises: a logging problem must not break the app."""
-    ts = (now or datetime.now()).strftime("%Y-%m-%d %H:%M:%S")
+    ts = (now or now_wib()).strftime("%Y-%m-%d %H:%M:%S")
     try:
         with _connect(path) as con:
             con.execute("INSERT INTO log (ts, user, action, detail, ip) VALUES (?, ?, ?, ?, ?)",

@@ -19,3 +19,20 @@ def test_log_filters_and_order(tmp_path):
 
 def test_log_event_never_raises(tmp_path):
     log_event("a", "x", path=tmp_path)   # a directory, not a database file
+
+
+def test_times_are_wib_whatever_the_server_zone():
+    from datetime import timezone
+    from shared.activity_log import now_wib
+    utc = datetime.now(timezone.utc).replace(tzinfo=None)
+    diff = (now_wib() - utc).total_seconds()
+    assert abs(diff - 7 * 3600) < 5
+
+
+def test_state_dir_from_environment(tmp_path):
+    import os, subprocess, sys
+    env = {**os.environ, "CHRONOGAZE_STATE_DIR": str(tmp_path)}
+    out = subprocess.run([sys.executable, "-c",
+                          "import shared.activity_log as a, shared.auth as b; print(a.DB_PATH); print(b.DEVICES_PATH)"],
+                         env=env, capture_output=True, text=True, check=True).stdout.split()
+    assert out == [str(tmp_path / "user_log.sqlite"), str(tmp_path / "devices.json")]

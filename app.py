@@ -14,7 +14,7 @@ import pandas as pd
 import streamlit as st
 import streamlit.components.v1 as components
 
-from shared.activity_log import distinct as log_distinct, log_event, read_log
+from shared.activity_log import distinct as log_distinct, log_event, now_wib, read_log
 from shared.auth import (DEVICE_LOCKED, client_ip, is_admin, load_devices, logout, require_login,
                          reset_device)
 from shared.backtest import (DB_PATH as BACKTEST_DB, NEXT_MIN_PCT, SIGN_BODIES, SIGNS, next_occurrences,
@@ -949,7 +949,7 @@ def render_user_log() -> None:
     if not is_admin(auth_user):
         st.error("Menu ini hanya untuk administrator.")
         return
-    today = pd.Timestamp.now().date()
+    today = now_wib().date()
     c = st.columns([2, 2, 1.6])
     users = c[0].multiselect("User", log_distinct("user"), placeholder="Semua user")
     actions = c[1].multiselect("Aktivitas", log_distinct("action"), placeholder="Semua aktivitas")
@@ -964,7 +964,7 @@ def render_user_log() -> None:
         st.info("Belum ada aktivitas pada filter ini.")
         return
     st.dataframe(log, use_container_width=True, hide_index=True, height=520,
-                 column_config={"ts": st.column_config.DatetimeColumn("Waktu", format="DD/MM/YY HH:mm:ss"),
+                 column_config={"ts": st.column_config.DatetimeColumn("Waktu (WIB)", format="DD/MM/YY HH:mm:ss"),
                                 "user": "User", "action": "Aktivitas", "detail": "Detail", "ip": "IP"})
 
 
