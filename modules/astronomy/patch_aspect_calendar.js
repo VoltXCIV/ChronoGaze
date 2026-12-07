@@ -195,6 +195,10 @@
     .pv-sec > summary .pv-w{font-family:var(--mono);font-size:12px;color:var(--muted)}
     .pv-in{padding:0 12px 10px}
     div.pv-sec{padding:9px 12px}
+    div.pv-sec.pv-full{padding:0}
+    .pv-full > .pv-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px;padding:9px 12px;font-size:13.5px}
+    .pv-full > .pv-head .pv-t{font-size:12px;font-weight:700;color:#D4A22B;text-transform:uppercase;letter-spacing:.05em}
+    .pv-full > .pv-head .pv-w{font-family:var(--mono);font-size:12px;color:var(--muted)}
     .pv-tbl{width:100%;border-collapse:collapse;font-size:12.5px}
     .pv-tbl th{text-align:left;font-size:11px;color:var(--muted);font-weight:600;padding:4px 6px;border-bottom:1px solid var(--line)}
     .pv-tbl td{padding:5px 6px;border-bottom:1px solid var(--line);vertical-align:middle}
@@ -579,7 +583,8 @@
     const b = nm.split(' ')[0], seg = (info.signs[b] || []).find(sg => nm === `${b} in ${sg.sign}`);
     return seg && whenOf(seg) ? `${whenOf(seg)} ${tzLabel()}` : 'sepanjang hari';
   }
-  function provenHtml(name, when = '') {
+  // full = always open (calendar popups); otherwise collapsed to one line (container 1).
+  function provenHtml(name, when = '', full = false) {
     const rows = PROVEN[name];
     if (!rows) return '';
     const sign = rows[0].cat === 'In Sign';
@@ -604,9 +609,11 @@
       ? '% Trend berubah = dari semua periode di rasi ini, berapa persen trend-nya berubah. Selama di rasi = Open hari pertama → Close hari terakhir.'
       : '% Swing = seberapa sering ada swing high/low dalam ±1 hari dari event. Kecenderungan = swing yang paling sering (top/bottom) dan rata-rata gerak harga ke swing berikutnya. Lift = dibanding hari biasa.';
     // collapsed: only "Bounce Prediction <event> <time>"; click to see the tickers
-    return `<details class="pv-sec"><summary><span class="pv-t">★ Bounce Prediction</span> <b>${esc(name)}</b>${when ? ` <span class="pv-w">${esc(when)}</span>` : ''}</summary>
-      <div class="pv-in"><table class="pv-tbl"><thead>${head}</thead><tbody>${body}</tbody></table>
-      <div class="ac-src" style="margin-top:6px">Dari Astro Tested Event (hasil backtest). ${expl}</div></div></details>`;
+    const title = `<span class="pv-t">★ Bounce Prediction</span> <b>${esc(name)}</b>${when ? ` <span class="pv-w">${esc(when)}</span>` : ''}`;
+    const inner = `<div class="pv-in"><table class="pv-tbl"><thead>${head}</thead><tbody>${body}</tbody></table>
+      <div class="ac-src" style="margin-top:6px">Dari Astro Tested Event (hasil backtest). ${expl}</div></div>`;
+    return full ? `<div class="pv-sec pv-full"><div class="pv-head">${title}</div>${inner}</div>`
+                : `<details class="pv-sec"><summary>${title}</summary>${inner}</details>`;
   }
   const noProven = names => names.some(nm => PROVEN[nm]) ? ''
     : '<div class="pv-sec"><span class="pv-none">★ Bounce Prediction: belum ada ticker di Astro Tested Event yang terbukti untuk event ini.</span></div>';
@@ -629,7 +636,7 @@
           : `<div class="ac-empty">${b} in ${segs.map(sg => esc(sg.sign)).join(' / ')} tidak tercatat di sheet Planet in Sign.</div>`;
       }
       const names = segs.map(sg => `${b} in ${sg.sign}`);
-      body += `<div class="ac-grp">${names.map(nm => provenHtml(nm, whenOfName(info, nm))).join('')}${noProven(names)}</div>`;
+      body += `<div class="ac-grp">${names.map(nm => provenHtml(nm, whenOfName(info, nm), true)).join('')}${noProven(names)}</div>`;
     } else if (key.startsWith('ev:')) {
       const x = info.evs[+key.slice(3)];
       if (x.type === 'aspect') {
@@ -646,7 +653,7 @@
           (x.body === 'Mercury' && x.rx ? '<div class="ac-note">Selama Mercury retrograde, <span class="ac-key gold">Emas</span> ikut diuntungkan.</div>' : '') + '</div>';
       }
       when += ` · exact ${hm(x.date)} ${tzLabel()}`;
-      body += `<div class="ac-grp">${provenHtml(x.name, whenOfName(info, x.name))}${noProven([x.name])}</div>`;
+      body += `<div class="ac-grp">${provenHtml(x.name, whenOfName(info, x.name), true)}${noProven([x.name])}</div>`;
     } else if (key === 'rx') {
       title = '℞ Sedang retrograde';
       const mid = A.MakeTime(new Date(info.t0.date.getTime() + DAY / 2));
@@ -657,7 +664,7 @@
       }).join('')}</div>`;
     } else if (key === 'pv') {
       title = `★ Bounce Prediction (${info.proven.length} event)`;
-      body = info.proven.map(nm => provenHtml(nm, whenOfName(info, nm))).join('');
+      body = info.proven.map(nm => provenHtml(nm, whenOfName(info, nm), true)).join('');
     }
     $('acModalBody').innerHTML = `<h2>${title}</h2><div class="ac-when">${when}</div>${body}`;
     modal.hidden = false;
