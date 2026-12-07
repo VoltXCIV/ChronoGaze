@@ -26,3 +26,6 @@ db/devices.json
 db/db_update_status.json
 db/db_update.lock
 db/backup/
+
+# Excel lock files while a workbook (Tag DB, Astro Tested Event) is open
+~$*
