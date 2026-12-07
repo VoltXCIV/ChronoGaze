@@ -80,6 +80,7 @@ def load_planet_sign_tags(path: Path = TAG_DB_PATH) -> list[dict]:
 
 
 IDX_SHEET = "IDX Tag"
+OTHER_SHEET = "Other Tag"      # indices, global markets, commodities, crypto, forex
 
 
 def load_idx_tags(path: Path = TAG_DB_PATH) -> list[dict]:
@@ -98,4 +99,36 @@ def load_idx_tags(path: Path = TAG_DB_PATH) -> list[dict]:
             out.append({"code": code, "name": clean(row[name_col]) if name_col else "",
                         "tags": split_tags(clean(row[tag_col])),
                         "tier": clean(row[tier_col]).upper() if tier_col else ""})
+    return out
+
+
+def load_db_files(path: Path = TAG_DB_PATH) -> list[dict]:
+    """Every price file Tag DB.xlsx records, for the database update:
+    [{"file": "BBCA.csv", "symbol": "BBCA.JK", "name": "PT Bank Central Asia Tbk", "sheet": "IDX Tag"}, ...].
+    "IDX Tag" rows use <kode>.JK as Yahoo symbol; "Other Tag" rows their yahoo_symbol column.
+    Rows with an empty file_name are left out; a file listed twice is kept once."""
+    sheets = pd.read_excel(path, sheet_name=None)
+    out, seen = [], set()
+    for sheet in (IDX_SHEET, OTHER_SHEET):
+        df = sheets.get(sheet)
+        if df is None:
+            continue
+        file_col = column(df, "file_name") or column(df, "file")
+        if file_col is None:
+            continue
+        sym_col = column(df, "yahoo")
+        code_col = column(df, "kode") or column(df, "ticker") or column(df, "code")
+        name_col = column(df, "nama") or column(df, "name")
+        for _, row in df.iterrows():
+            file = clean(row[file_col])
+            if not file or file in seen:
+                continue
+            sym = clean(row[sym_col]) if sym_col else ""
+            if not sym and code_col is not None:
+                sym = clean(row[code_col]).upper() + ".JK"
+            if not sym:
+                continue
+            seen.add(file)
+            out.append({"file": file, "symbol": sym, "sheet": sheet,
+                        "name": clean(row[name_col]) if name_col else ""})
     return out

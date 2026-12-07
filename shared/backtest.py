@@ -17,6 +17,11 @@ the next swing low; for a swing low, Low -> High of the next swing high.
 The baseline is the same hit rate for every calendar day in the range, i.e.
 what pure chance gives; an event is only interesting if it beats it.
 
+The same holds for any candle length (`tf` of run_backtest; the Backtest Beta
+page passes the loaded data's): "day" above then reads "candle slot" - the
+time axis cut into pieces one candle long - and the window is +/- N candles.
+With daily data the results are exactly the daily ones.
+
 Mercury and Venus retrograde periods, and every stay of the Moon, Sun,
 Mercury and Venus in a zodiac sign, get the price change from the Open of
 their first bar to the Close of their last bar, the swings inside them and
@@ -134,18 +139,60 @@ def next_occurrences(eph: dict, events: list[str], after: pd.Timestamp,
 
 
 # ---------------------------------------------------------------- swings
-def _calendar(tagged: pd.DataFrame):
-    """Per-calendar-day arrays: has a bar, has a swing (+ the swing record)."""
-    dates = tagged["Date"].dt.normalize()
-    day0, day1 = dates.iloc[0], dates.iloc[-1]
-    days = pd.date_range(day0, day1, freq="D")
-    pos = {d: i for i, d in enumerate(days)}
-    has_bar = np.zeros(len(days), bool)
-    has_bar[[pos[d] for d in dates]] = True
-    swing_at: dict[int, dict] = {}
-    for m in swing_moves(tagged):
-        swing_at[pos[pd.Timestamp(m["date"])]] = m
-    return days, pos, has_bar, swing_at
+DAY = pd.Timedelta(days=1)
+
+
+def bar_timeframe(dates: pd.Series) -> pd.Timedelta:
+    """Length of one candle: the most common gap between consecutive bars (1 day for daily data,
+    even with weekends and holidays in between; 5 minutes for 5-minute data, and so on)."""
+    gaps = pd.Series(pd.to_datetime(dates)).diff().dropna()
+    gaps = gaps[gaps > pd.Timedelta(0)]
+    return pd.Timedelta(gaps.mode().iloc[0]) if len(gaps) else DAY
+
+
+def timeframe_label(tf: pd.Timedelta) -> str:
+    """'5 menit', '1 jam', '1 hari', '1 minggu' ..."""
+    s = int(tf.total_seconds())
+    for unit, name in ((7 * 86400, "minggu"), (86400, "hari"), (3600, "jam"), (60, "menit")):
+        if s >= unit and s % unit == 0:
+            return f"{s // unit} {name}"
+    return f"{s} detik"
+
+
+class _Calendar:
+    """The time axis cut into slots one candle long, starting at the first bar (at midnight for
+    daily or longer candles). An event at time t falls in slot floor((t - origin) / tf); a window
+    of +/- w is +/- w slots. With daily data a slot is a calendar day."""
+
+    def __init__(self, tagged: pd.DataFrame, tf: pd.Timedelta | None = None):
+        times = pd.to_datetime(tagged["Date"]).reset_index(drop=True)
+        self.tf = pd.Timedelta(tf) if tf is not None else DAY
+        self.intraday = self.tf < DAY
+        self.origin = times.iloc[0] if self.intraday else times.iloc[0].normalize()
+        self.bar_slot = self.slot(times)
+        self.n = int(self.bar_slot[-1]) + 1
+        self.has_bar = np.zeros(self.n, bool)
+        self.has_bar[self.bar_slot] = True
+        # swing records, keyed by slot; intraday records carry the time of day
+        fmt = "%Y-%m-%d %H:%M" if self.intraday else "%Y-%m-%d"
+        pos = np.nonzero(tagged["Tag"].isin([TAG_SWING_HIGH, TAG_SWING_LOW]).to_numpy())[0]
+        self.swing_at: dict[int, dict] = {}
+        for k, (i, m) in enumerate(zip(pos, swing_moves(tagged))):
+            m["date"] = times[i].strftime(fmt)
+            if m["next_date"] is not None:
+                m["next_date"] = times[pos[k + 1]].strftime(fmt)
+            self.swing_at[int(self.bar_slot[i])] = m
+
+    def slot(self, t) -> np.ndarray:
+        t = pd.DatetimeIndex(np.atleast_1d(np.asarray(t, dtype="datetime64[ns]")))
+        return np.floor(np.asarray((t - self.origin) / self.tf, dtype=float)).astype(np.int64)
+
+    def slot_start(self, slots: np.ndarray) -> np.ndarray:
+        return (self.origin + pd.to_timedelta(np.asarray(slots) * self.tf.value, unit="ns")).to_numpy()
+
+
+def _calendar(tagged: pd.DataFrame, tf: pd.Timedelta | None = None) -> _Calendar:
+    return _Calendar(tagged, tf)
 
 
 def _nearest_swing(k: int, w: int, swing_at: dict) -> dict | None:
@@ -156,30 +203,37 @@ def _nearest_swing(k: int, w: int, swing_at: dict) -> dict | None:
     return None
 
 
+def _window_sums(mask: np.ndarray, w: int) -> np.ndarray:
+    """For every slot, how many True slots lie within +/- w of it."""
+    c = np.r_[0, np.cumsum(mask.astype(np.int64))]
+    k = np.arange(len(mask))
+    return c[np.minimum(k + w + 1, len(mask))] - c[np.maximum(k - w, 0)]
+
+
 def evaluate(tagged: pd.DataFrame, events: pd.DataFrame, window: int,
-             cal: tuple | None = None) -> tuple[pd.DataFrame, float, int]:
-    """Occurrence table (one row per usable event) + baseline hit rate + baseline days.
-    `cal` is _calendar(tagged), passed in to reuse it across calls."""
-    days, pos, has_bar, swing_at = cal if cal is not None else _calendar(tagged)
-    dates = tagged["Date"].dt.normalize()
-    known_from, known_until = pos[dates.iloc[1]], pos[dates.iloc[-2]]
+             cal: _Calendar | None = None) -> tuple[pd.DataFrame, float, int]:
+    """Occurrence table (one row per usable event) + baseline hit rate + baseline slots.
+    `cal` is _calendar(tagged, tf), passed in to reuse it across calls (default: daily)."""
+    cal = cal if cal is not None else _calendar(tagged)
+    has_bar, swing_at = cal.has_bar, cal.swing_at
+    known_from, known_until = int(cal.bar_slot[1]), int(cal.bar_slot[-2])
     w = int(window)
 
-    # baseline: every calendar day whose window is fully known and holds a bar
-    swing_mask = np.zeros(len(days), bool)
+    # baseline: every slot whose window is fully known and holds a bar
+    swing_mask = np.zeros(cal.n, bool)
     swing_mask[list(swing_at)] = True
-    kernel = np.ones(2 * w + 1, int)
-    bars_in = np.convolve(has_bar.astype(int), kernel, "same")
-    swings_in = np.convolve(swing_mask.astype(int), kernel, "same")
-    ks = np.arange(len(days))
+    bars_in = _window_sums(has_bar, w)
+    swings_in = _window_sums(swing_mask, w)
+    ks = np.arange(cal.n)
     usable = (ks - w >= known_from) & (ks + w <= known_until) & (bars_in > 0)
     base_days = int(usable.sum())
     baseline = float((swings_in[usable] > 0).mean()) if base_days else float("nan")
 
+    slots = cal.slot(events["time"]) if len(events) else np.array([], np.int64)
     rows = []
-    for e in events.itertuples(index=False):
-        k = pos.get(e.date)
-        if k is None or k - w < known_from or k + w > known_until or bars_in[k] == 0:
+    for e, k in zip(events.itertuples(index=False), slots):
+        k = int(k)
+        if k - w < known_from or k + w > known_until or bars_in[k] == 0:
             continue
         m = _nearest_swing(k, w, swing_at)
         rows.append({"event": e.event, "kind": e.kind, "time": e.time,
@@ -230,7 +284,7 @@ class _Bars:
     """Numpy view of the bars, so per-period stats stay fast for thousands of Moon stays."""
 
     def __init__(self, data: pd.DataFrame, states: list[str]):
-        self.date = data["Date"].dt.normalize().tolist()
+        self.date = pd.to_datetime(data["Date"]).tolist()
         self.open, self.close = data["Open"].to_numpy(float), data["Close"].to_numpy(float)
         self.high, self.low = data["High"].to_numpy(float), data["Low"].to_numpy(float)
         self.sh = np.cumsum(np.r_[0, (data["Tag"] == TAG_SWING_HIGH).to_numpy()])
@@ -249,16 +303,20 @@ class _Bars:
                 "trend_path": path, "trend_changed": len(path) > 1}
 
 
-def evaluate_retro(tagged: pd.DataFrame, periods: pd.DataFrame, states: list[str] | None = None) -> pd.DataFrame:
+def evaluate_retro(tagged: pd.DataFrame, periods: pd.DataFrame, states: list[str] | None = None,
+                   cal: _Calendar | None = None) -> pd.DataFrame:
     """Price change (Open of the first bar -> Close of the last bar inside the period) and trend
-    over each retrograde period."""
+    over each retrograde period. The bars are those whose candle slot holds or follows the station
+    retrograde and holds or precedes the station direct (with daily data: the two station days)."""
     data = tagged.reset_index(drop=True)
-    dates = data["Date"].dt.normalize()
+    cal = cal if cal is not None else _calendar(data)
     bars = _Bars(data, states if states is not None else trend_states(data))
+    s0 = cal.slot(periods["start"]) if len(periods) else []
+    s1 = cal.slot(periods["end"]) if len(periods) else []
     rows = []
-    for p in periods.itertuples(index=False):
-        i0 = int(dates.searchsorted(p.start.normalize()))
-        i1 = int(dates.searchsorted(p.end.normalize(), side="right")) - 1
+    for p, a, b in zip(periods.itertuples(index=False), s0, s1):
+        i0 = int(np.searchsorted(cal.bar_slot, a, side="left"))
+        i1 = int(np.searchsorted(cal.bar_slot, b, side="right")) - 1
         if i0 >= len(data) or i1 < i0:
             continue
         rows.append({"planet": p.planet, "start": p.start, "end": p.end,
@@ -272,6 +330,7 @@ SIGNS = ["Aries", "Taurus", "Gemini", "Cancer", "Leo", "Virgo",
 SIGN_BODIES = ["Moon", "Sun", "Mercury", "Venus"]
 KIND_INGRESS = "Masuk rasi"
 BAR_HOUR = 12        # a daily bar belongs to the sign the planet is in at 12:00 WIB that day
+                     # (in general: at the middle of its candle slot)
 
 
 def sign_periods(eph: dict, start: pd.Timestamp, end: pd.Timestamp,
@@ -307,11 +366,14 @@ def sign_periods(eph: dict, start: pd.Timestamp, end: pd.Timestamp,
     return df.sort_values(["planet", "start"]).reset_index(drop=True)
 
 
-def evaluate_sign_periods(tagged: pd.DataFrame, periods: pd.DataFrame, states: list[str]) -> pd.DataFrame:
-    """Price change, swings and trend over each stay. A stay with no bar (e.g. a Moon stay over a
-    weekend) is left out."""
+def evaluate_sign_periods(tagged: pd.DataFrame, periods: pd.DataFrame, states: list[str],
+                          cal: _Calendar | None = None) -> pd.DataFrame:
+    """Price change, swings and trend over each stay. A bar belongs to the stay holding the middle
+    of its candle (12:00 WIB for daily bars). A stay with no bar (e.g. a Moon stay over a weekend)
+    is left out."""
     data = tagged.reset_index(drop=True)
-    bar_t = (data["Date"].dt.normalize() + pd.Timedelta(hours=BAR_HOUR)).to_numpy()
+    cal = cal if cal is not None else _calendar(data)
+    bar_t = cal.slot_start(cal.bar_slot) + np.timedelta64(cal.tf.value // 2, "ns")
     starts = np.searchsorted(bar_t, periods["start"].to_numpy(), side="left")
     ends = np.searchsorted(bar_t, periods["end"].to_numpy(), side="left") - 1
     bars = _Bars(data, states)
@@ -357,21 +419,23 @@ def summarize_signs(periods: pd.DataFrame, ingress: pd.DataFrame) -> pd.DataFram
 
 # ---------------------------------------------------------------- run + storage
 def run_backtest(tagged: pd.DataFrame, start, end, window: int = 1, threshold: float = 60.0,
-                 min_samples: int = 10, eph: dict | None = None) -> dict:
+                 min_samples: int = 10, eph: dict | None = None, tf: pd.Timedelta | None = None) -> dict:
+    """`tf` is the candle length (default 1 day); the window is +/- `window` candles of that length.
+    Bar times must be WIB, like the event times."""
     start, end = pd.Timestamp(start).normalize(), pd.Timestamp(end).normalize()
     data = tagged[(tagged["Date"] >= start) & (tagged["Date"] < end + pd.Timedelta(days=1))].reset_index(drop=True)
     if len(data) < 5:
         raise ValueError("rentang tanggal terlalu pendek (butuh minimal 5 bar)")
     eph = eph if eph is not None else load_ephemeris()
     events = find_events(eph, start, end)
-    cal = _calendar(data)
+    cal = _calendar(data, tf)
     hits, baseline, base_days = evaluate(data, events, window, cal)
     summary = summarize(hits, baseline, threshold, min_samples)
     states = trend_states(data)
-    retro = evaluate_retro(data, retro_periods(eph, start, end), states)
+    retro = evaluate_retro(data, retro_periods(eph, start, end), states, cal)
     # planet in sign: every stay, plus the swing rate around each ingress
     stays = sign_periods(eph, start, end)
-    signs = evaluate_sign_periods(data, stays, states)
+    signs = evaluate_sign_periods(data, stays, states, cal)
     ing_events = pd.DataFrame({"event": stays["planet"] + " enters " + stays["sign"], "kind": KIND_INGRESS,
                                "time": stays["start"], "date": stays["start"].dt.normalize()})
     ing_hits, _, _ = evaluate(data, ing_events, window, cal)
@@ -379,6 +443,7 @@ def run_backtest(tagged: pd.DataFrame, start, end, window: int = 1, threshold: f
     sign_summary = summarize_signs(signs, ingress)
     meta = {"start": start.strftime("%Y-%m-%d"), "end": end.strftime("%Y-%m-%d"), "window": int(window),
             "threshold": float(threshold), "min_samples": int(min_samples), "bars": len(data),
+            "timeframe_min": cal.tf.total_seconds() / 60, "timeframe": timeframe_label(cal.tf),
             "swings": int(data["Tag"].isin([TAG_SWING_HIGH, TAG_SWING_LOW]).sum()),
             "baseline": baseline, "baseline_days": base_days, "events": len(events),
             "occurrences": len(hits), "event_types": len(summary), "passed": int(summary["passed"].sum())}
@@ -413,7 +478,8 @@ CREATE TABLE IF NOT EXISTS sign_periods (
   trend_start TEXT, trend_end TEXT, trend_path TEXT, trend_changed INTEGER);
 """
 # retro_periods.close_start is from runs before the change to Open -> Close; new runs fill open_start.
-MIGRATIONS = [("retro_periods", "open_start", "REAL")]
+# runs.timeframe: candle length of the data ("1 hari", "5 menit"); window_days then counts candles.
+MIGRATIONS = [("retro_periods", "open_start", "REAL"), ("runs", "timeframe", "TEXT")]
 
 
 def _migrate(con: sqlite3.Connection) -> None:
@@ -432,9 +498,10 @@ def save_run(result: dict, dataset: str, market: str, path: Path = DB_PATH) -> i
         _migrate(con)
         cur = con.execute(
             "INSERT INTO runs (created_at, dataset, market, range_start, range_end, window_days, threshold,"
-            " min_samples, bars, swings, baseline, meta_json) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+            " min_samples, bars, swings, baseline, meta_json, timeframe) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (datetime.now().isoformat(timespec="seconds"), dataset, market, m["start"], m["end"], m["window"],
-             m["threshold"], m["min_samples"], m["bars"], m["swings"], m["baseline"], json.dumps(m)))
+             m["threshold"], m["min_samples"], m["bars"], m["swings"], m["baseline"], json.dumps(m),
+             m.get("timeframe", "1 hari")))
         rid = cur.lastrowid
         s = result["summary"]
         con.executemany("INSERT INTO event_stats VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",

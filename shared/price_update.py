@@ -64,6 +64,9 @@ def yahoo_symbol(stem: str) -> str | None:
         return f"{m[1]}-USD"
     if re.fullmatch(r"[A-Z0-9]{2,8}", s):
         return s + ".JK"
+    # already a Yahoo symbol: index (^XAU), future (GC=F), forex (IDR=X), crypto (BTC-USD)
+    if re.fullmatch(r"\^[A-Z0-9.]{2,12}|[A-Z0-9]{1,10}=[FX]|[A-Z0-9]{2,10}=X|[A-Z0-9]{2,15}-USD", s):
+        return s
     return None
 
 

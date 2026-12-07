@@ -15,7 +15,11 @@ Device lock (DEVICE_LOCKED accounts): a web page cannot read a device's MAC
 address, so each browser gets a random device token in a long-lived cookie
 instead. The first successful login of such an account binds it to that
 token (stored hashed in db/devices.json); later logins from a browser with a
-different token are refused. The admin can reset the binding in User Log.
+different token are refused. The admin can reset the binding in Release Token.
+
+Roles: ADMINS and DEVICE_LOCKED are the defaults. When the admin renames an
+account (Administrator > Manage Account), the account's roles move with it via
+db/roles.json, which overrides the defaults for the names it lists.
 """
 from __future__ import annotations
 
@@ -38,6 +42,8 @@ LOCK_SECONDS = 60      # lockout length
 ADMINS = {"081318729725"}   # see the admin-only "User Log" menu
 DEVICE_LOCKED = {"TheBillionaire", "test"}   # may only log in from the first device used
 DEVICES_PATH = STATE_DIR / "devices.json"
+ROLES_PATH = USERS_PATH.parent / "roles.json"
+MIN_PASSWORD = 4
 DEVICE_COOKIE = "cg_device"
 DEVICE_MSG = "Gunakan device lain (device pertama anda) untuk login."
 
@@ -97,8 +103,32 @@ def check_login(username: str, password: str, users: dict[str, str] | None = Non
     return ok
 
 
+def _load_roles(path: Path | None = None) -> dict[str, dict]:
+    try:
+        return json.loads((path or ROLES_PATH).read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return {}
+
+
+def roles_of(username: str | None, path: Path | None = None) -> dict:
+    """{"admin": bool, "device_locked": bool}: db/roles.json if it lists the name, else the defaults."""
+    overrides = _load_roles(path)
+    if username in overrides:
+        return {"admin": bool(overrides[username].get("admin")),
+                "device_locked": bool(overrides[username].get("device_locked"))}
+    return {"admin": username in ADMINS, "device_locked": username in DEVICE_LOCKED}
+
+
 def is_admin(username: str | None) -> bool:
-    return username in ADMINS
+    return bool(username) and roles_of(username)["admin"]
+
+
+def is_device_locked(username: str) -> bool:
+    return roles_of(username)["device_locked"]
+
+
+def device_locked_users() -> list[str]:
+    return sorted(u for u in load_users() if is_device_locked(u))
 
 
 def client_ip() -> str:
@@ -132,7 +162,7 @@ def check_device(username: str, token: str, path: Path | None = None) -> str:
     """For a device-locked account: "bound" (first device, now recorded), "ok"
     (same device), "other" (a different device) or "missing" (no device token).
     Accounts without the lock always give "ok"."""
-    if username not in DEVICE_LOCKED:
+    if not is_device_locked(username):
         return "ok"
     if not token:
         return "missing"
@@ -200,6 +230,42 @@ def add_user(username: str, password: str, path: Path = USERS_PATH) -> None:
     users[username.strip()] = hash_password(password)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(users, indent=2) + "\n", encoding="utf-8")
+
+
+def update_account(old: str, new: str, password: str | None = None, users_path: Path = USERS_PATH,
+                   devices_path: Path | None = None, roles_path: Path | None = None) -> str:
+    """Rename `old` to `new` and/or set a new password (None or "" keeps it). The account's
+    roles and registered device move with a rename. Returns the new username; raises
+    ValueError with a message for the user when the change is not allowed."""
+    new = new.strip()
+    if not new:
+        raise ValueError("Username tidak boleh kosong.")
+    if any(ch.isspace() for ch in new):
+        raise ValueError("Username tidak boleh mengandung spasi.")
+    users = load_users(users_path)
+    if old not in users:
+        raise ValueError(f"Akun {old} tidak ditemukan.")
+    if new != old and new in users:
+        raise ValueError(f"Username {new} sudah dipakai akun lain.")
+    if password and len(password) < MIN_PASSWORD:
+        raise ValueError(f"Password minimal {MIN_PASSWORD} karakter.")
+    stored = hash_password(password) if password else users[old]
+    users = {(new if k == old else k): (stored if k == old else v) for k, v in users.items()}   # keeps the order
+    users_path.parent.mkdir(parents=True, exist_ok=True)
+    users_path.write_text(json.dumps(users, indent=2) + "\n", encoding="utf-8")
+    if new != old:
+        roles = roles_of(old, roles_path)
+        overrides = _load_roles(roles_path)
+        overrides[old] = {"admin": False, "device_locked": False}   # the old name no longer holds a role
+        overrides[new] = roles
+        rp = roles_path or ROLES_PATH
+        rp.parent.mkdir(parents=True, exist_ok=True)
+        rp.write_text(json.dumps(overrides, indent=2) + "\n", encoding="utf-8")
+        devices = load_devices(devices_path)
+        if old in devices:
+            devices[new] = devices.pop(old)
+            _save_devices(devices, devices_path)
+    return new
 
 
 LOGIN_CSS = """<style>

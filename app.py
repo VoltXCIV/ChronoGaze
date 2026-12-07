@@ -16,10 +16,10 @@ import streamlit as st
 import streamlit.components.v1 as components
 
 from shared.activity_log import distinct as log_distinct, log_event, now_wib, read_log
-from shared.auth import (DEVICE_LOCKED, client_ip, is_admin, load_devices, logout, require_login,
-                         reset_device)
-from shared.backtest import (DB_PATH as BACKTEST_DB, NEXT_MIN_PCT, SIGN_BODIES, SIGNS, next_occurrences,
-                             run_backtest, save_run)
+from shared.auth import (MIN_PASSWORD, client_ip, device_locked_users, is_admin, load_devices, load_users,
+                         logout, require_login, reset_device, roles_of, update_account)
+from shared.backtest import (DB_PATH as BACKTEST_DB, NEXT_MIN_PCT, SIGN_BODIES, SIGNS, bar_timeframe,
+                             next_occurrences, run_backtest, save_run, timeframe_label)
 from shared.csv_loader import load_ohlc_csv
 from shared.ephemeris import DB_PATH as EPHEMERIS_DB, load_ephemeris
 from shared.market_holidays import load_ihsg_holidays, trades_on_weekends
@@ -30,6 +30,8 @@ from shared.tg_backtest import RATIOS as TG_RATIOS, run_tg_backtest
 from shared.sun_signs import SYMBOLS as SUN_SYMBOLS, TAG_DB_PATH, load_sun_ingress_db, load_sun_sign_tags, sun_sign_segments
 from shared.price_store import PRICES_DIR, download_full_history, price_files, trend_of_file
 from shared.price_update import update_price_file
+from shared.db_update import SCHEDULE as DB_SCHEDULE, next_slot, progress as db_progress, read_status as db_status,     start_scheduler, update_database
+from shared.tag_db import load_db_files
 from shared.trend_api import start_trend_api
 from shared.trend import stock_trend
 from shared.version import version_label
@@ -72,6 +74,7 @@ ASTRO_VIEWS = [
 #page-calculator, #page-seeker { display:none !important; }
 """),
     ("📊 Backtest", "backtest", 0, ""),   # native Streamlit, see render_backtest()
+    ("🧪 Backtest Beta", "backtest_beta", 0, ""),   # same, at the candle length of the data (intraday too)
     ("🧮 Calculator", "calculator", 1100, _ASTRO_COMMON_CSS + """
 #page-calculator > header, .hero,
 section.panel:has(#planets), section.panel:has(#timeInfo) { display:none !important; }
@@ -280,6 +283,15 @@ CHART_HEIGHT = 640
 CHART_PAGE = ROOT / "modules" / "chart" / "chart.html"
 
 st.set_page_config(page_title="ChronoGaze Chart", layout="wide")
+
+
+@st.cache_resource
+def db_scheduler():
+    """Database auto update (12:10 and 16:10 WIB), one background thread per server process."""
+    return start_scheduler()
+
+
+db_scheduler()
 auth_user = require_login()   # stops here with the login page until signed in
 
 
@@ -457,49 +469,84 @@ def _dmy(x, time: bool = False) -> str:
     return pd.Timestamp(x).strftime("%d/%m/%y %H:%M" if time else "%d/%m/%y")
 
 
-def render_backtest() -> None:
-    """Backtest tab: swing hit rate around planet aspects, moon phases and stations."""
-    st.markdown("#### Backtest astro × swing")
+# Data time zones the Backtest Beta can shift to WIB (event times are WIB).
+TZ_CHOICES = list(range(-12, 15))
+WIB_OFFSET = 7
+
+
+def _tz_label(h: int) -> str:
+    return "UTC+7 · WIB" if h == WIB_OFFSET else f"UTC{h:+d}"
+
+
+def render_backtest(beta: bool = False) -> None:
+    """Backtest tab: swing hit rate around planet aspects, moon phases and stations.
+
+    beta=True is the Backtest Beta tab: the same backtest at the candle length of the loaded data
+    (5 minutes, 1 hour, 1 day ...), so the window counts candles and intraday data works too.
+    It keeps its own form, result and session key, and does not mark the chart."""
+    key, state = ("btb", "backtest_beta") if beta else ("bt", "backtest")
+    st.markdown("#### Backtest astro × swing" + (" · Beta (timeframe dinamis)" if beta else ""))
     if "df" not in st.session_state:
         st.info("Load data dulu lewat **📂 Load Data** di sidebar. Backtest memakai data chart yang sedang ditampilkan.")
         return
     df, name = st.session_state["df"], st.session_state["name"]
-    if not is_daily(df):
-        st.warning("Backtest hanya bisa untuk data harian.")
+    if not beta and not is_daily(df):
+        st.warning("Backtest hanya bisa untuk data harian. Untuk data intraday pakai **🧪 Backtest Beta**.")
         return
+    tf = bar_timeframe(df["Date"]) if beta else pd.Timedelta(days=1)
+    intraday = tf < pd.Timedelta(days=1)
+    tf_name = timeframe_label(tf)
+    if beta:
+        st.caption(f"Timeframe terdeteksi: **1 candle = {tf_name}** (jarak antar-bar yang paling sering). "
+                   "Jendela waktu, trend, dan periode dihitung dalam candle sebesar ini.")
     first, last = df["Date"].iloc[0].date(), df["Date"].iloc[-1].date()
-    with st.form(f"bt_form_{name}"):
+    with st.form(f"{key}_form_{name}"):
         # three groups (what data, which swings, what the report keeps), two short-labelled inputs each,
         # so labels never wrap and every input lines up; columns stack on narrow screens
         g = st.columns(3, gap="large")
         with g[0]:
             st.markdown("**Periode data**")
-            start = st.date_input("Mulai", value=first, min_value=first, max_value=last, format="DD/MM/YYYY")
-            end = st.date_input("Sampai", value=last, min_value=first, max_value=last, format="DD/MM/YYYY")
+            start = st.date_input("Mulai", value=first, min_value=first, max_value=last, format="DD/MM/YYYY",
+                                  key=f"{key}_start_{name}")
+            end = st.date_input("Sampai", value=last, min_value=first, max_value=last, format="DD/MM/YYYY",
+                                key=f"{key}_end_{name}")
+            tz = WIB_OFFSET
+            if intraday:
+                tz = st.selectbox("Zona waktu data", TZ_CHOICES, index=TZ_CHOICES.index(WIB_OFFSET),
+                                  format_func=_tz_label, key=f"{key}_tz_{name}",
+                                  help="Zona jam pada file data. Waktu event dihitung dalam WIB, jadi jam candle "
+                                       "digeser ke WIB sebelum dicocokkan. Data Yahoo saham BEI sudah WIB.")
         with g[1]:
             st.markdown("**Swing**")
             period = int(st.number_input(
-                "Denoised Swing (candle)", min_value=1, max_value=DENOISE_MAX, value=1, step=1, key=f"bt_period_{name}",
+                "Denoised Swing (candle)", min_value=1, max_value=DENOISE_MAX, value=1, step=1, key=f"{key}_period_{name}",
                 help="Swing yang dipakai backtest. 1 = Swing biasa. Angka lebih besar menyaring swing kecil: "
                      "hanya swing yang tetap muncul setelah setiap N candle digabung jadi satu yang dihitung. "
                      "Trend di laporan Retrograde dan in Sign juga dibaca dari swing ini."))
-            window = st.number_input("Jendela waktu (± hari)", min_value=0, max_value=10, value=1, step=1,
-                                     help="Swing dihitung terjadi saat event bila ada swing dalam ± hari kalender ini.")
+            if beta:
+                window = st.number_input(
+                    "Jendela waktu (± candle)", min_value=0, max_value=500, value=1, step=1, key=f"{key}_window_{name}",
+                    help=f"Swing dihitung terjadi saat event bila ada swing dalam ± sekian candle ({tf_name} per candle) "
+                         "dari candle tempat event jatuh. 0 = hanya candle itu sendiri.")
+            else:
+                window = st.number_input("Jendela waktu (± hari)", min_value=0, max_value=10, value=1, step=1,
+                                         help="Swing dihitung terjadi saat event bila ada swing dalam ± hari kalender ini.")
         with g[2]:
             st.markdown("**Filter laporan**")
             threshold = st.number_input("Minimal % swing", min_value=0, max_value=100, value=60, step=5,
-                                        help="Event lolos bila persentase kejadian yang punya swing minimal sebesar ini.")
+                                        key=f"{key}_thr_{name}", help="Event lolos bila persentase kejadian yang punya swing minimal sebesar ini.")
             min_samples = st.number_input("Minimal sampel", min_value=1, max_value=1000, value=10, step=1,
-                                          help="Event yang terjadi lebih sedikit dari ini tidak lolos filter.")
+                                          key=f"{key}_min_{name}", help="Event yang terjadi lebih sedikit dari ini tidak lolos filter.")
         b = st.columns([1, 3])
         go = b[0].form_submit_button("▶ Jalankan backtest", type="primary", use_container_width=True)
         b[1].caption(f"Data tersedia {first:%d/%m/%Y} – {last:%d/%m/%Y}. Hasil setiap run otomatis disimpan "
                      f"di `{BACKTEST_DB.relative_to(ROOT).as_posix()}`.")
     # a click on an Emiten in the Calendar loads that stock and runs the backtest once
-    if st.session_state.pop("bt_autorun", False):
+    if not beta and st.session_state.pop("bt_autorun", False):
         go = True
     if go:
-        log_activity("Astronomy Backtest", f"{name} · {start:%d/%m/%y}–{end:%d/%m/%y}")
+        log_activity("Astronomy Backtest Beta" if beta else "Astronomy Backtest",
+                     f"{name} · {start:%d/%m/%y}–{end:%d/%m/%y}" + (f" · {tf_name}" if beta else ""))
         if end <= start:
             st.error("Tanggal akhir harus setelah tanggal mulai.")
             return
@@ -508,30 +555,38 @@ def render_backtest() -> None:
                         else "Menjalankan backtest…"):
             try:
                 # swings come from the whole data set, so Denoised blocks line up with the chart's
-                result = run_backtest(swings_tagged(df, period), start, end, window, threshold, min_samples,
-                                      eph=ephemeris())
+                data = swings_tagged(df, period)
+                if tz != WIB_OFFSET:   # candle times to WIB, like the event times
+                    data = data.assign(Date=data["Date"] + pd.Timedelta(hours=WIB_OFFSET - tz))
+                result = run_backtest(data, start, end, window, threshold, min_samples, eph=ephemeris(),
+                                      tf=tf if beta else None)
                 result["meta"]["denoise"] = period
-                run_id = save_run(result, name, st.session_state["market"])
+                result["meta"]["tz"] = tz
+                result["meta"]["beta"] = beta
+                run_id = save_run(result, f"{name} [Beta]" if beta else name, st.session_state["market"])
                 nxt = strong_event_dates(result["summary"], min_samples)
             except Exception as exc:
                 st.error(f"Backtest gagal: {exc}")
                 return
-        st.session_state["backtest"] = {"name": name, "result": result, "run_id": run_id, "next": nxt}
-        st.rerun()   # so the chart above draws the next event dates
-    bt = st.session_state.get("backtest")
+        st.session_state[state] = {"name": name, "result": result, "run_id": run_id, "next": nxt}
+        if not beta:
+            st.rerun()   # so the chart above draws the next event dates
+    bt = st.session_state.get(state)
     if not bt or bt["name"] != name:
         st.caption("Atur periode, swing, dan filter, lalu tekan **Jalankan backtest**.")
         return
     show_backtest_report(bt["result"], bt["run_id"], name)
-    show_next_events(bt.get("next"), bt["result"]["meta"])
+    show_next_events(bt.get("next"), bt["result"]["meta"], on_chart=not beta)
 
 
-def show_next_events(nxt: pd.DataFrame | None, meta: dict) -> None:
-    """Table of the next dates of the events with swing % >= bt_next_min() (also marked on the chart)."""
+def show_next_events(nxt: pd.DataFrame | None, meta: dict, on_chart: bool = True) -> None:
+    """Table of the next dates of the events with swing % >= bt_next_min() (also marked on the chart,
+    except for Backtest Beta runs)."""
     lim = bt_next_min()
     st.markdown(f"**Tanggal kejadian berikutnya** · event dengan swing ≥ {idn(lim, '{:g}')}% "
-                f"dan ≥ {meta['min_samples']} sampel, ditandai ◆ di chart")
-    st.caption("Batas % swing diubah lewat kotak input di bawah indikator **Event Backtest** pada chart.")
+                f"dan ≥ {meta['min_samples']} sampel" + (", ditandai ◆ di chart" if on_chart else ""))
+    st.caption("Batas % swing diubah lewat kotak input di bawah indikator **Event Backtest** pada chart."
+               + ("" if on_chart else " Hasil Backtest Beta tidak ditandai di chart."))
     if nxt is None:
         st.caption("Jalankan backtest lagi untuk menghitung tanggal kejadian berikutnya.")
         return
@@ -547,8 +602,11 @@ def show_next_events(nxt: pd.DataFrame | None, meta: dict) -> None:
         "% Swing": [idn(x, "{:.1f}%") for x in nxt["pct_swing"]],
         "% High / % Low": [f"{idn(h, '{:.0f}')} / {idn(l, '{:.0f}')}" for h, l in zip(nxt["pct_high"], nxt["pct_low"])],
         "Sampel": nxt["samples"]}), hide_index=True, use_container_width=True)
-    st.caption(f"Dicari sampai {3} tahun ke depan. Chart hanya punya bar kosong ±{MOON_FUTURE_DAYS} hari ke depan, "
-               "jadi tanggal yang lebih jauh hanya ada di tabel ini.")
+    if on_chart:
+        st.caption(f"Dicari sampai {3} tahun ke depan. Chart hanya punya bar kosong ±{MOON_FUTURE_DAYS} hari ke depan, "
+                   "jadi tanggal yang lebih jauh hanya ada di tabel ini.")
+    else:
+        st.caption(f"Dicari sampai {3} tahun ke depan.")
 
 
 def _pct_col(label: str, fmt: str = "%.1f%%", help: str | None = None):
@@ -635,11 +693,17 @@ def event_table(view: pd.DataFrame, max_height: int = 420) -> None:
 
 def show_backtest_report(result: dict, run_id: int, name: str) -> None:
     m, summary, hits, retro = result["meta"], result["summary"], result["hits"], result["retro"]
+    tf_min = m.get("timeframe_min", 1440)
+    intraday = tf_min < 1440
+    beta = m.get("beta", False)
+    window = f"jendela ±{m['window']} {'candle' if beta else 'hari'}"
     st.divider()
     st.markdown(f"##### Laporan backtest · {name}")
-    st.caption(f"Run #{run_id} · {_dmy(m['start'])} – {_dmy(m['end'])} · {idn(m['bars'], '{:,}')} bar · "
+    st.caption(f"Run #{run_id} · {_dmy(m['start'])} – {_dmy(m['end'])} · {idn(m['bars'], '{:,}')} bar"
+               + (f" × {m['timeframe']}" if beta else "") + " · "
                f"{idn(m['swings'], '{:,}')} swing ({swing_source_label(m.get('denoise', 1))}) · "
-               f"jendela ±{m['window']} hari · filter ≥{m['threshold']:g}% swing dan ≥{m['min_samples']} sampel · "
+               + (f"zona data {_tz_label(m['tz'])} · " if intraday and "tz" in m else "") +
+               f"{window} · filter ≥{m['threshold']:g}% swing dan ≥{m['min_samples']} sampel · "
                f"tersimpan di `{BACKTEST_DB.relative_to(ROOT).as_posix()}`")
     k = st.columns(3)
     k[0].metric("Jenis Event Astrology Diuji", idn(m['event_types'], "{:,}"))
@@ -648,7 +712,7 @@ def show_backtest_report(result: dict, run_id: int, name: str) -> None:
 
     tabs = st.tabs(["🔭 Aspek & fase", "℞ Retrograde"] + [f"{SIGN_TAB_ICON[b]} {b} in Sign" for b in SIGN_BODIES])
     with tabs[0]:
-        show_event_section(summary, hits, run_id)
+        show_event_section(summary, hits, run_id, intraday)
     with tabs[1]:
         show_retro_section(retro)
     for tab, body in zip(tabs[2:], SIGN_BODIES):
@@ -663,7 +727,7 @@ TREND_NOTE = ("Trend: Uptrend = 2× Higher High dan 2× Higher Low berturut-turu
               "dari 7 bar. Trend di suatu bar hanya memakai swing yang sudah terbentuk sebelum bar itu.")
 
 
-def show_event_section(summary: pd.DataFrame, hits: pd.DataFrame, run_id: int) -> None:
+def show_event_section(summary: pd.DataFrame, hits: pd.DataFrame, run_id: int, intraday: bool = False) -> None:
     st.markdown("**Event dengan swing ≥ filter** · aspek planet, fase bulan, stasiun Mercury/Venus")
     show_all = st.toggle("Tampilkan semua event (termasuk yang tidak lolos)", key=f"bt_all_{run_id}")
     table = summary if show_all else summary[summary["passed"]]
@@ -682,19 +746,19 @@ def show_event_section(summary: pd.DataFrame, hits: pd.DataFrame, run_id: int) -
                "SH → SL = perubahan dari High swing high ke Low swing low berikutnya; "
                "SL → SH = dari Low swing low ke High swing high berikutnya.")
     pick = st.selectbox("Rincian kejadian untuk event", table["event"].tolist(), key=f"bt_pick_{run_id}")
-    show_occurrences(hits[hits["event"] == pick])
+    show_occurrences(hits[hits["event"] == pick], intraday)
 
 
-def show_occurrences(occ: pd.DataFrame) -> None:
+def show_occurrences(occ: pd.DataFrame, intraday: bool = False) -> None:
     sw_label = {TAG_SWING_HIGH: "^ Swing high", TAG_SWING_LOW: "v Swing low", "": "—"}
     # text columns so a missing value reads "—" instead of "None"
     num = lambda x, fmt="{:,.2f}": "—" if x is None or pd.isna(x) else idn(x, fmt)
     st.dataframe(pd.DataFrame({
         "Waktu event (WIB)": [_dmy(t, True) for t in occ["time"]],
         "Swing": occ["swing"].map(sw_label),
-        "Tanggal swing": [_dmy(x) for x in occ["swing_date"]],
+        "Tanggal swing": [_dmy(x, intraday) for x in occ["swing_date"]],
         "Harga swing": [num(x) for x in occ["price"]],
-        "Swing berikutnya": [_dmy(x) for x in occ["next_date"]],
+        "Swing berikutnya": [_dmy(x, intraday) for x in occ["next_date"]],
         "Harga berikutnya": [num(x) for x in occ["next_price"]],
         "Perubahan": [num(x, "{:+.2f}%") for x in occ["pct"]],
         "Bar": [num(x, "{:.0f}") for x in occ["bars"]]}).iloc[::-1],
@@ -778,9 +842,12 @@ def show_sign_section(result: dict, body: str, run_id: int) -> None:
         "% Turun": "{:.0f}%", "% Trend berubah": "{:.0f}%",
         "% Swing saat masuk": "{:.1f}%", "Lift masuk": "{:.2f}×"}),
         hide_index=True, use_container_width=True)
+    tf_min = result["meta"].get("timeframe_min", 1440)
+    bar_rule = ("Sebuah bar harian dihitung milik rasi tempat {b} berada pada jam 12:00 WIB" if tf_min == 1440 else
+                "Sebuah candle dihitung milik rasi tempat {b} berada di tengah candle itu (WIB)").format(b=body)
     st.caption(f"Kolom *saat masuk* menilai momen {body} masuk rasi seperti event lain: ada swing dalam "
-               "±jendela hari? Lolos = memenuhi filter % swing dan sampel minimal. Sebuah bar harian dihitung milik "
-               f"rasi tempat {body} berada pada jam 12:00 WIB; periode tanpa bar bursa (mis. Moon di akhir pekan) "
+               f"±jendela {'candle' if result['meta'].get('beta') else 'hari'}? Lolos = memenuhi filter % swing dan sampel minimal. "
+               f"{bar_rule}; periode tanpa bar bursa (mis. Moon di akhir pekan) "
                f"tidak dihitung. ⚠️ = jumlah periode di bawah sampel minimal ({min_n}), hasilnya kurang bisa dipercaya.")
     st.download_button("⬇ Download CSV", view.to_csv(index=False).encode("utf-8"),
                        file_name=f"backtest_{run_id}_{body.lower()}_in_sign.csv", mime="text/csv",
@@ -938,7 +1005,7 @@ def render_release_token() -> None:
     if done := st.session_state.pop("release_done", None):
         st.success(f"Token **{done}** sudah di-release. Login berikutnya akan mendaftarkan device baru.")
     devices = load_devices()
-    for user in sorted(DEVICE_LOCKED):
+    for user in device_locked_users():
         known = devices.get(user)
         with st.container(border=True):
             c = st.columns([1.4, 2, 1.7, 1.7, 2.2], vertical_alignment="center")
@@ -965,6 +1032,70 @@ def render_release_token() -> None:
                             on_click=st.session_state.__setitem__, args=("release_confirm", user))
 
 
+@st.dialog("✏️ Edit akun", on_dismiss=lambda: st.session_state.pop("acct_edit", None))
+def edit_account_dialog(user: str) -> None:
+    """Popup: change the account's username and/or password. Open while
+    st.session_state["acct_edit"] names the account; closing clears it."""
+    with st.form("edit_account", border=False):
+        new = st.text_input("Username", value=user)
+        pw = st.text_input("Password baru", type="password", autocomplete="new-password",
+                           placeholder="Kosongkan bila password tidak diganti")
+        pw2 = st.text_input("Ulangi password baru", type="password", autocomplete="new-password")
+        st.caption(f"Password minimal {MIN_PASSWORD} karakter. Role dan device terdaftar ikut pindah ke username baru.")
+        c = st.columns(2)
+        save = c[0].form_submit_button("💾 Simpan", type="primary", width="stretch")
+        cancel = c[1].form_submit_button("Batal", width="stretch")
+    if cancel:
+        st.session_state.pop("acct_edit", None)
+        st.rerun()
+    if not save:
+        return
+    if pw != pw2:
+        st.error("Password baru dan ulangannya tidak sama.")
+        return
+    try:
+        new = update_account(user, new, pw or None)
+    except ValueError as exc:
+        st.error(str(exc))
+        return
+    st.session_state.pop("acct_edit", None)
+    changed = ([f"username {user} → {new}"] if new != user else []) + (["password"] if pw else [])
+    if not changed:
+        st.rerun()
+    log_activity("Edit akun", f"{user}: {', '.join(changed)}")
+    if user == st.session_state.get("auth_user"):
+        st.session_state["auth_user"] = new        # the admin renamed their own account
+    st.session_state["account_done"] = f"Akun **{new}** sudah diperbarui: {', '.join(changed)}."
+    st.rerun()
+
+
+def render_manage_account() -> None:
+    """Administrator view: every account with its role, and an Edit popup for username and password."""
+    if not is_admin(auth_user):
+        st.error("Menu ini hanya untuk administrator.")
+        return
+    st.caption("Daftar akun yang bisa login ke ChronoGaze. Klik **Edit** untuk mengganti username atau password.")
+    if done := st.session_state.pop("account_done", None):
+        st.success(done)
+    widths = [2.4, 2.4, 1.2]
+    h = st.columns(widths)
+    h[0].markdown("**Username**")
+    h[1].markdown("**Role**")
+    for user in load_users():
+        r = roles_of(user)
+        role = "🛡️ Administrator" if r["admin"] else "👤 User"
+        with st.container(border=True):
+            c = st.columns(widths, vertical_alignment="center")
+            c[0].markdown(f"**{user}**" + ("  \n<small>akun Anda</small>" if user == auth_user else ""),
+                          unsafe_allow_html=True)
+            c[1].markdown(role + ("  \n<small>🔒 hanya device pertama</small>" if r["device_locked"] else ""),
+                          unsafe_allow_html=True)
+            c[2].button("✏️ Edit", key=f"acct_edit_{user}", width="stretch",
+                        on_click=st.session_state.__setitem__, args=("acct_edit", user))
+    if st.session_state.get("acct_edit") in load_users():
+        edit_account_dialog(st.session_state["acct_edit"])
+
+
 def render_user_log() -> None:
     """Administrator view: every user's activity, newest first, with filters."""
     if not is_admin(auth_user):
@@ -989,6 +1120,156 @@ def render_user_log() -> None:
                                 "user": "User", "action": "Aktivitas", "detail": "Detail", "ip": "IP"})
 
 
+# ---------------------------------------------------------------- database (administrator)
+DB_STATUS_LABEL = {"updated": "✅ diperbarui", "up_to_date": "☑️ sudah terbaru", "downloaded": "⬇️ download penuh",
+                   "skipped": "⏭️ dilewati", "error": "❌ gagal"}
+
+
+def _last_line_date(path: Path) -> str:
+    """Date of a price CSV's last row, read from the end of the file."""
+    try:
+        with open(path, "rb") as f:
+            f.seek(0, 2)
+            f.seek(max(0, f.tell() - 400))
+            return f.read().decode("utf-8", "ignore").strip().splitlines()[-1].split(",")[0][:10]
+    except (OSError, IndexError):
+        return ""
+
+
+def _start_db_update() -> None:
+    """Button callback: run the database update in a background thread."""
+    import threading
+
+    def run():
+        try:
+            update_database(trigger=f"manual · {auth_user}")
+        except RuntimeError:
+            pass   # another run is already going; its progress is shown
+    threading.Thread(target=run, daemon=True, name="db-update-manual").start()
+    log_activity("Database", "update manual")
+
+
+@st.fragment(run_every=3)
+def db_update_panel() -> None:
+    """Schedule, the running update's progress, and the last run's result (refreshes itself)."""
+    now = now_wib()
+    status, prog = db_status(), db_progress()
+    last = status.get("last_run")
+    c = st.columns(3)
+    c[0].metric("Jadwal (WIB, setiap hari)", " & ".join(DB_SCHEDULE))
+    c[1].metric("Update berikutnya", f"{next_slot(now):%d/%m %H:%M}")
+    c[2].metric("Update terakhir", _dmy(pd.Timestamp(last["finished"]), True) if last else "—",
+                help=f"Dipicu: {last['trigger']} · {last['seconds']} detik" if last else None)
+    if prog["running"]:
+        total = max(prog.get("total", 0), 1)
+        st.progress(prog.get("done", 0) / total,
+                    text=f"Update berjalan ({prog.get('trigger', '')}) · {prog.get('done', 0)}/{total} · {prog.get('current', '')}")
+    else:
+        st.button("🔄 Update sekarang", type="primary", on_click=_start_db_update,
+                  help="Perbarui semua file yang tercatat di Tag DB sekarang juga, tanpa menunggu jadwal.")
+    if err := status.get("last_error"):
+        st.warning(f"Error terakhir penjadwal: {err}")
+    if not last:
+        st.info("Belum pernah ada update. Update pertama berjalan pada jadwal berikutnya, atau tekan **Update sekarang**.")
+        return
+    n = last["counts"]
+    st.caption(" · ".join(f"{DB_STATUS_LABEL[k]} {idn(v, '{:,}')}" for k, v in n.items() if v)
+               + f" · mulai {last['started'][11:16]} WIB, {last['seconds']} detik")
+    res = pd.DataFrame(last["results"])
+    if res.empty:
+        return
+    only_bad = st.toggle("Hanya yang gagal / dilewati / ada peringatan", value=bool(n.get("error") or n.get("skipped")))
+    if only_bad:
+        res = res[res["status"].isin(["error", "skipped"]) | res["warnings"].map(bool)]
+    st.dataframe(pd.DataFrame({"File": res["file"], "Ticker Yahoo": res["symbol"],
+                               "Status": res["status"].map(DB_STATUS_LABEL), "Data terakhir": res["last"],
+                               "Bar baru": res["added"],
+                               "Keterangan": res["message"] + res["warnings"].map(lambda w: (" ⚠️ " + " ".join(w)) if w else "")}),
+                 hide_index=True, use_container_width=True, height=380)
+
+
+def render_db_files() -> None:
+    """Every price file Tag DB records, with what data/ holds for it."""
+    try:
+        entries = load_db_files()
+    except Exception as exc:
+        st.error(f"Tag DB.xlsx tidak bisa dibaca: {exc}")
+        return
+    if not entries:
+        st.warning("Belum ada kolom **file_name** terisi di Tag DB.xlsx (sheet IDX Tag / Other Tag).")
+        return
+    rows = []
+    for e in entries:
+        path = DATA_DIR / e["file"]
+        rows.append({"File": e["file"], "Ticker Yahoo": e["symbol"], "Nama": e["name"], "Sheet": e["sheet"],
+                     "Ada di data/": "✅" if path.exists() else "❌",
+                     "Data terakhir": _last_line_date(path) if path.exists() else ""})
+    df = pd.DataFrame(rows)
+    q = st.text_input("Cari", placeholder="kode, nama, atau file", key="db_files_q")
+    if q:
+        df = df[df.apply(lambda r: q.lower() in " ".join(map(str, r.values)).lower(), axis=1)]
+    st.caption(f"{idn(len(rows), '{:,}')} file tercatat di Tag DB · "
+               f"{sum(r['Ada di data/'] == '❌' for r in rows)} belum ada di `data/` (di-download penuh saat update berikutnya)")
+    st.dataframe(df, hide_index=True, use_container_width=True, height=460)
+
+
+def render_db_download() -> None:
+    """The OHLCV downloader: full daily history per ticker, split into parts and merged."""
+    from shared.ohlc_downloader import clean_tickers, download_symbol, find_name_collisions, output_filename
+    st.caption("Download OHLCV harian dari Yahoo Finance, dari bar paling awal sampai terkini. Rentang panjang "
+               "dipecah per bagian lalu digabung. Disimpan di `data/` dengan nama kode tanpa `.JK` "
+               "(BBCA.JK → BBCA.csv); file bernama sama ditimpa.")
+    with st.form("db_dl_form"):
+        text = st.text_area("Ticker Yahoo (pisah koma, spasi, atau baris baru)", placeholder="BBCA.JK, ^JKSE, BTC-USD",
+                            height=100)
+        c = st.columns(3)
+        years = int(c[0].number_input("Panjang per bagian (tahun)", 1, 50, 10))
+        adjusted = c[1].checkbox("Harga disesuaikan dividen & split", value=False,
+                                 help="Mati = harga mentah (sama dengan isi data/ sekarang).")
+        adj_close = c[2].checkbox("Tambah kolom Adj Close", value=False, disabled=adjusted)
+        go = st.form_submit_button("⬇️ Download", type="primary")
+    if not go:
+        return
+    tickers = clean_tickers([text])
+    if not tickers:
+        st.warning("Isi minimal satu ticker.")
+        return
+    if clash := find_name_collisions(tickers):
+        st.error(" ".join(f"{' dan '.join(v)} sama-sama akan disimpan sebagai {k}." for k, v in clash.items()))
+        return
+    log_activity("Database", "download " + ", ".join(tickers[:10]) + (" …" if len(tickers) > 10 else ""))
+    bar = st.progress(0.0)
+    out = []
+    for i, sym in enumerate(tickers):
+        bar.progress(i / len(tickers), text=f"{sym} ({i + 1}/{len(tickers)})…")
+        try:
+            r = download_symbol(sym, DATA_DIR, years=years, adjusted=adjusted, adj_close=adj_close and not adjusted,
+                                log=lambda m: None)
+            out.append({"Ticker": sym, "File": output_filename(sym), "Status": "✅", "Bar": r.rows,
+                        "Dari": str(r.first)[:10], "Sampai": str(r.last)[:10],
+                        "Catatan": ("menimpa file lama · " if r.replaced else "") + " | ".join(r.notes)})
+        except Exception as exc:
+            out.append({"Ticker": sym, "File": output_filename(sym), "Status": "❌", "Catatan": str(exc)})
+    bar.progress(1.0, text="Selesai")
+    st.dataframe(pd.DataFrame(out), hide_index=True, use_container_width=True)
+    st.caption("Agar ikut auto update, catat nama file-nya di kolom **file_name** Tag DB.xlsx "
+               "(sheet IDX Tag, atau Other Tag beserta yahoo_symbol).")
+
+
+def render_database() -> None:
+    """Administrator view: price database in data/ (auto update, file list, downloader)."""
+    if not is_admin(auth_user):
+        st.error("Menu ini hanya untuk administrator.")
+        return
+    tabs = st.tabs(["🔄 Auto update", "📋 Daftar file", "⬇️ Download OHLCV"])
+    with tabs[0]:
+        db_update_panel()
+    with tabs[1]:
+        render_db_files()
+    with tabs[2]:
+        render_db_download()
+
+
 # ---------------------------------------------------------------- navigation
 # Sidebar navigation: a tree with one folder per tool and its views below it.
 # Only the chosen view is drawn below the chart.
@@ -1002,8 +1283,9 @@ NAV_GROUPS = [
 ]
 COMING_SOON = {"gann", "bazi"}
 if is_admin(auth_user):
-    NAV_GROUPS.append(("userlog", "🛡️ User Log", []))   # administrator only
-    NAV_GROUPS.append(("release", "🔓 Release Token", []))
+    NAV_GROUPS.append(("admin", "🛡️ Administrator", [   # administrator only
+        ("📜 User Log", "userlog"), ("👥 Manage Account", "accounts"), ("🔓 Release Token", "release"),
+        ("🗄️ Database", "database")]))
 
 
 def update_message(name: str, res) -> tuple[str, str]:
@@ -1113,6 +1395,26 @@ def prepare_new_data(tagged: pd.DataFrame, name: str) -> None:
     st.session_state["tg_weights_notice"] = True
 
 
+@st.cache_data
+def ticker_names(mtime: float) -> dict[str, str]:
+    """{"BBCA.csv": "PT Bank Central Asia Tbk", ...} from Tag DB.xlsx, so the file picker can be
+    searched by long name too. `mtime` reloads an edited workbook."""
+    try:
+        return {e["file"]: e["name"] for e in load_db_files()} if mtime else {}
+    except Exception:
+        return {}
+
+
+@st.cache_data
+def ticker_symbols(mtime: float) -> dict[str, str]:
+    """{"^DJI.csv": "^DJI", "BBCA.csv": "BBCA.JK", ...}: the Yahoo symbol Tag DB.xlsx records per file,
+    so the Load update works for indices, futures, crypto and forex too."""
+    try:
+        return {e["file"]: e["symbol"] for e in load_db_files()} if mtime else {}
+    except Exception:
+        return {}
+
+
 def load_data_menu() -> None:
     """Folder/upload picker and the two load buttons. On success the app reruns
     so the (then collapsed) menu and the chart show the new data."""
@@ -1121,7 +1423,9 @@ def load_data_menu() -> None:
     if source == "Folder data/":
         files = sorted(DATA_DIR.glob("*.csv")) if DATA_DIR.exists() else []
         if files:
-            pick = st.selectbox("Pilih file", files, format_func=lambda p: p.name)
+            names = ticker_names(tag_db_mtime())
+            pick = st.selectbox("Pilih file", files, placeholder="Cari kode atau nama ticker",
+                                format_func=lambda p: f"{p.stem} - {names[p.name]}" if names.get(p.name) else p.name)
             auto_update = st.checkbox("🔄 Update dari Yahoo Finance saat Load", value=True, key="auto_update",
                                       help="Bar tanggal terakhir di file diganti data Yahoo, lalu bar yang lebih "
                                            "baru ditambahkan. Baris lama tidak diubah.")
@@ -1130,7 +1434,7 @@ def load_data_menu() -> None:
                 loader = show_loader(f"Memuat {pick.stem}…")
                 st.session_state.pop("update_msg", None)
                 if auto_update:
-                    res = update_price_file(pick)
+                    res = update_price_file(pick, symbol=ticker_symbols(tag_db_mtime()).get(pick.name))
                     st.session_state["update_msg"] = update_message(pick.stem, res)
                 chosen = (pick.stem, pick.read_bytes(), market)
         else:
@@ -1312,8 +1616,12 @@ page = TIME_GEOMETRY_PAGE if nav == NAV_TIME_GEOMETRY else ASTRONOMY_PAGE
 st.subheader(f"{nav} · {nav_view_label}" if nav_view_label else nav)
 if nav_view == "userlog":
     render_user_log()
+elif nav_view == "accounts":
+    render_manage_account()
 elif nav_view == "release":
     render_release_token()
+elif nav_view == "database":
+    render_database()
 elif nav_view in COMING_SOON:
     st.markdown('<div style="display:flex;align-items:center;justify-content:center;min-height:420px">'
                 '<span style="font-size:64px;font-weight:700;letter-spacing:.02em;opacity:.75">Coming Soon</span>'
@@ -1358,6 +1666,8 @@ else:
     _, view, height, css = next(v for v in ASTRO_VIEWS if v[1] == nav_view)
     if view == "backtest":
         render_backtest()
+    elif view == "backtest_beta":
+        render_backtest(beta=True)
     else:
         html = page.read_text(encoding="utf-8")
         components.html(astronomy_view(html, view, css), height=height, scrolling=True)
