@@ -108,3 +108,10 @@ def test_unknown_and_network_failure(tmp_path):
         raise ConnectionError("offline")
     r = update_price_file(p2, boom)
     assert r.status == "error" and p2.read_text() == TV
+
+
+def test_yahoo_symbol_keeps_yahoo_style_names():
+    from shared.price_update import yahoo_symbol
+    for s in ["^XAU", "^JKSE", "GC=F", "IDR=X", "EURUSD=X", "BTC-USD", "HYPE32196-USD"]:
+        assert yahoo_symbol(s) == s
+    assert yahoo_symbol("BBCA") == "BBCA.JK" and yahoo_symbol("DB Index") is None
