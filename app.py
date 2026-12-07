@@ -8,6 +8,7 @@ open-source Lightweight Charts library.
 """
 import json
 import uuid
+from html import escape as html_escape
 from pathlib import Path
 
 import pandas as pd
@@ -468,15 +469,32 @@ def render_backtest() -> None:
         return
     first, last = df["Date"].iloc[0].date(), df["Date"].iloc[-1].date()
     with st.form(f"bt_form_{name}"):
-        c = st.columns([1.2, 1.2, 1, 1, 1])
-        start = c[0].date_input("Tanggal mulai", value=first, min_value=first, max_value=last, format="DD/MM/YYYY")
-        end = c[1].date_input("Tanggal akhir", value=last, min_value=first, max_value=last, format="DD/MM/YYYY")
-        window = c[2].number_input("Jendela swing (± hari)", min_value=0, max_value=10, value=1, step=1,
-                                   help="Swing dihitung terjadi saat event bila ada swing dalam ± hari kalender ini.")
-        threshold = c[3].number_input("Filter % swing minimal", min_value=0, max_value=100, value=60, step=5)
-        min_samples = c[4].number_input("Sampel minimal", min_value=1, max_value=1000, value=10, step=1,
-                                        help="Event yang terjadi lebih sedikit dari ini tidak lolos filter.")
-        go = st.form_submit_button("▶ Backtest", type="primary")
+        # three groups (what data, which swings, what the report keeps), two short-labelled inputs each,
+        # so labels never wrap and every input lines up; columns stack on narrow screens
+        g = st.columns(3, gap="large")
+        with g[0]:
+            st.markdown("**Periode data**")
+            start = st.date_input("Mulai", value=first, min_value=first, max_value=last, format="DD/MM/YYYY")
+            end = st.date_input("Sampai", value=last, min_value=first, max_value=last, format="DD/MM/YYYY")
+        with g[1]:
+            st.markdown("**Swing**")
+            period = int(st.number_input(
+                "Denoised Swing (candle)", min_value=1, max_value=DENOISE_MAX, value=1, step=1, key=f"bt_period_{name}",
+                help="Swing yang dipakai backtest. 1 = Swing biasa. Angka lebih besar menyaring swing kecil: "
+                     "hanya swing yang tetap muncul setelah setiap N candle digabung jadi satu yang dihitung. "
+                     "Trend di laporan Retrograde dan in Sign juga dibaca dari swing ini."))
+            window = st.number_input("Jendela waktu (± hari)", min_value=0, max_value=10, value=1, step=1,
+                                     help="Swing dihitung terjadi saat event bila ada swing dalam ± hari kalender ini.")
+        with g[2]:
+            st.markdown("**Filter laporan**")
+            threshold = st.number_input("Minimal % swing", min_value=0, max_value=100, value=60, step=5,
+                                        help="Event lolos bila persentase kejadian yang punya swing minimal sebesar ini.")
+            min_samples = st.number_input("Minimal sampel", min_value=1, max_value=1000, value=10, step=1,
+                                          help="Event yang terjadi lebih sedikit dari ini tidak lolos filter.")
+        b = st.columns([1, 3])
+        go = b[0].form_submit_button("▶ Jalankan backtest", type="primary", use_container_width=True)
+        b[1].caption(f"Data tersedia {first:%d/%m/%Y} – {last:%d/%m/%Y}. Hasil setiap run otomatis disimpan "
+                     f"di `{BACKTEST_DB.relative_to(ROOT).as_posix()}`.")
     # a click on an Emiten in the Calendar loads that stock and runs the backtest once
     if st.session_state.pop("bt_autorun", False):
         go = True
@@ -489,7 +507,10 @@ def render_backtest() -> None:
         with st.spinner("Membangun database posisi planet (sekali saja, ±1 menit)…" if first_time
                         else "Menjalankan backtest…"):
             try:
-                result = run_backtest(df, start, end, window, threshold, min_samples, eph=ephemeris())
+                # swings come from the whole data set, so Denoised blocks line up with the chart's
+                result = run_backtest(swings_tagged(df, period), start, end, window, threshold, min_samples,
+                                      eph=ephemeris())
+                result["meta"]["denoise"] = period
                 run_id = save_run(result, name, st.session_state["market"])
                 nxt = strong_event_dates(result["summary"], min_samples)
             except Exception as exc:
@@ -499,8 +520,7 @@ def render_backtest() -> None:
         st.rerun()   # so the chart above draws the next event dates
     bt = st.session_state.get("backtest")
     if not bt or bt["name"] != name:
-        st.caption("Atur rentang dan filter, lalu tekan **Backtest**. Hasil setiap run otomatis disimpan "
-                   f"di `{BACKTEST_DB.relative_to(ROOT).as_posix()}`.")
+        st.caption("Atur periode, swing, dan filter, lalu tekan **Jalankan backtest**.")
         return
     show_backtest_report(bt["result"], bt["run_id"], name)
     show_next_events(bt.get("next"), bt["result"]["meta"])
@@ -617,7 +637,8 @@ def show_backtest_report(result: dict, run_id: int, name: str) -> None:
     m, summary, hits, retro = result["meta"], result["summary"], result["hits"], result["retro"]
     st.divider()
     st.markdown(f"##### Laporan backtest · {name}")
-    st.caption(f"Run #{run_id} · {_dmy(m['start'])} – {_dmy(m['end'])} · {idn(m['bars'], '{:,}')} bar · {idn(m['swings'], '{:,}')} swing · "
+    st.caption(f"Run #{run_id} · {_dmy(m['start'])} – {_dmy(m['end'])} · {idn(m['bars'], '{:,}')} bar · "
+               f"{idn(m['swings'], '{:,}')} swing ({swing_source_label(m.get('denoise', 1))}) · "
                f"jendela ±{m['window']} hari · filter ≥{m['threshold']:g}% swing dan ≥{m['min_samples']} sampel · "
                f"tersimpan di `{BACKTEST_DB.relative_to(ROOT).as_posix()}`")
     k = st.columns(3)
@@ -693,7 +714,7 @@ def show_retro_section(retro: pd.DataFrame) -> None:
         st.info("Tidak ada periode retrograde yang utuh di dalam rentang ini.")
         return
     if "open_start" not in retro.columns:
-        st.warning("Hasil ini dari run lama (Close → Close). Tekan **Backtest** lagi untuk menghitung Open → Close.")
+        st.warning("Hasil ini dari run lama (Close → Close). Tekan **Jalankan backtest** lagi untuk menghitung Open → Close.")
     planets = retro["planet"].unique().tolist()
     for col, planet in zip(st.columns(len(planets)), planets):
         g = retro[retro["planet"] == planet]
@@ -718,7 +739,7 @@ def show_retro_section(retro: pd.DataFrame) -> None:
 
 def show_sign_section(result: dict, body: str, run_id: int) -> None:
     if "sign_summary" not in result:
-        st.info("Run ini dibuat sebelum fitur *in Sign* ada. Tekan **Backtest** lagi untuk menghitungnya.")
+        st.info("Run ini dibuat sebelum fitur *in Sign* ada. Tekan **Jalankan backtest** lagi untuk menghitungnya.")
         return
     summ = result["sign_summary"]
     summ = summ[summ["planet"] == body]
@@ -1000,6 +1021,98 @@ def update_message(name: str, res) -> tuple[str, str]:
     return level, text
 
 
+LOADER_HTML = """<style>
+.cg-loader { position:fixed; inset:0; z-index:999999; display:flex; flex-direction:column; align-items:center;
+  justify-content:center; gap:22px; background:rgba(14,17,23,.55); backdrop-filter:blur(2px); }
+/* 3.4s loop: five coins fall one by one, each its own way, then the stack slides away as one */
+.cg-coins { position:relative; width:220px; height:150px; overflow:hidden; }
+.cg-stack { position:absolute; inset:0; animation:cg-slide 3.4s ease-in-out infinite; }
+.cg-coin { position:absolute; left:80px; width:60px; height:18px; border-radius:50%; opacity:0;
+  background:radial-gradient(ellipse at 40% 35%, #ffe58a, #f2b632 60%, #c98a12);
+  box-shadow:0 5px 0 #a8700c, inset 0 0 0 2px rgba(255,255,255,.3);
+  animation-duration:3.4s; animation-iteration-count:infinite; animation-fill-mode:both; }
+.cg-coin:nth-child(1) { bottom:5px;  animation-name:cg-drop; }
+.cg-coin:nth-child(2) { bottom:16px; animation-name:cg-spin; }
+.cg-coin:nth-child(3) { bottom:27px; animation-name:cg-arc; }
+.cg-coin:nth-child(4) { bottom:38px; animation-name:cg-wobble; }
+.cg-coin:nth-child(5) { bottom:49px; animation-name:cg-squash; }
+/* 1: straight drop with a small bounce */
+@keyframes cg-drop {
+  0% { transform:translateY(-120px); opacity:0; animation-timing-function:ease-in; }
+  2% { opacity:1; }
+  8% { transform:translateY(0); animation-timing-function:ease-out; }
+  10% { transform:translateY(-10px); animation-timing-function:ease-in; }
+  12%, 100% { transform:translateY(0); opacity:1; } }
+/* 2: spins (flips) on the way down */
+@keyframes cg-spin {
+  0%, 12% { transform:translateY(-130px) scaleX(1); opacity:0; }
+  13% { opacity:1; }
+  16% { transform:translateY(-90px) scaleX(-1); }
+  19% { transform:translateY(-45px) scaleX(1); }
+  22% { transform:translateY(-12px) scaleX(-1); }
+  24%, 100% { transform:translateY(0) scaleX(1); opacity:1; } }
+/* 3: comes in on an arc from the left, tilted */
+@keyframes cg-arc {
+  0%, 24% { transform:translate(-90px,-120px) rotate(-35deg); opacity:0; }
+  25% { opacity:1; }
+  30% { transform:translate(-30px,-60px) rotate(-15deg); }
+  35% { transform:translate(4px,0) rotate(6deg); }
+  37%, 100% { transform:translate(0,0) rotate(0); opacity:1; } }
+/* 4: drops from the right and wobbles into place */
+@keyframes cg-wobble {
+  0%, 37% { transform:translate(70px,-125px) rotate(25deg); opacity:0; }
+  38% { opacity:1; }
+  44% { transform:translate(0,0) rotate(-12deg); }
+  46% { transform:rotate(9deg); }
+  48% { transform:rotate(-5deg); }
+  50%, 100% { transform:translate(0,0) rotate(0); opacity:1; } }
+/* 5: fast drop, squashes on impact, springs back */
+@keyframes cg-squash {
+  0%, 50% { transform:translateY(-140px) scale(1,1); opacity:0; animation-timing-function:ease-in; }
+  51% { opacity:1; }
+  56% { transform:translateY(3px) scale(1.25,.6); }
+  59% { transform:translateY(-14px) scale(.9,1.15); }
+  62%, 100% { transform:translateY(0) scale(1,1); opacity:1; } }
+/* the finished stack slides out as one, then the loop restarts */
+@keyframes cg-slide {
+  0%, 70% { transform:translateX(0); opacity:1; }
+  86% { transform:translateX(150px); opacity:0; }
+  99.9% { transform:translateX(150px); opacity:0; }
+  100% { transform:translateX(0); opacity:0; } }
+.cg-loader-text { color:#fff; font-size:15px; text-shadow:0 1px 3px rgba(0,0,0,.6); }
+</style>
+<div class="cg-loader"><div class="cg-coins"><div class="cg-stack"><div class="cg-coin"></div>
+<div class="cg-coin"></div><div class="cg-coin"></div><div class="cg-coin"></div><div class="cg-coin"></div></div></div>
+<div class="cg-loader-text">{text}</div></div>"""
+
+
+def show_loader(text: str):
+    """Full-page loading overlay (five coins falling onto a stack, which then slides away) until the
+    returned placeholder is emptied or the app reruns."""
+    ph = st.empty()
+    ph.markdown(LOADER_HTML.replace("{text}", html_escape(text)), unsafe_allow_html=True)
+    return ph
+
+
+def prepare_new_data(tagged: pd.DataFrame, name: str) -> None:
+    """New chart data: drop the old Astronomy backtest result, then run the Time Geometry
+    backtest on the new data and apply its setting to the Calculator."""
+    for key in ("backtest", "tg_backtest", "tg_weights", "tg_weights_notice"):
+        st.session_state.pop(key, None)
+    if not is_daily(tagged):
+        return
+    period = int(st.session_state.get("tgbt_period", 1))
+    try:
+        result = run_tg_backtest(swings_tagged(tagged, period), history=TG_LAST_N)
+    except ValueError:   # too few swings to score
+        return
+    run_key = (name, len(tagged), str(tagged["Date"].iloc[-1]), period)
+    st.session_state["tg_backtest"] = {"key": run_key, "result": result}
+    st.session_state["tg_weights"] = {"id": uuid.uuid4().hex, "label": f"{name} · {swing_source_label(period)}",
+                                      **result["setting"]}
+    st.session_state["tg_weights_notice"] = True
+
+
 def load_data_menu() -> None:
     """Folder/upload picker and the two load buttons. On success the app reruns
     so the (then collapsed) menu and the chart show the new data."""
@@ -1014,10 +1127,10 @@ def load_data_menu() -> None:
                                            "baru ditambahkan. Baris lama tidak diubah.")
             market = load_buttons()
             if market:
+                loader = show_loader(f"Memuat {pick.stem}…")
                 st.session_state.pop("update_msg", None)
                 if auto_update:
-                    with st.spinner(f"Update {pick.stem} dari Yahoo Finance…"):
-                        res = update_price_file(pick)
+                    res = update_price_file(pick)
                     st.session_state["update_msg"] = update_message(pick.stem, res)
                 chosen = (pick.stem, pick.read_bytes(), market)
         else:
@@ -1027,6 +1140,7 @@ def load_data_menu() -> None:
         if up is not None:
             market = load_buttons()
             if market:
+                loader = show_loader(f"Memuat {Path(up.name).stem}…")
                 chosen = (Path(up.name).stem, up.getvalue(), market)
     st.caption("Kolom: Date, Open, High, Low, Close (Volume opsional).")
 
@@ -1040,7 +1154,9 @@ def load_data_menu() -> None:
     except Exception as exc:  # show the reason instead of crashing the app
         st.session_state["error"] = f"Gagal load **{name}**: {exc}"
         log_activity("Load data gagal", f"{name}: {exc}")
+        loader.empty()
         return
+    prepare_new_data(tagged, name)
     st.session_state.update(df=tagged, name=name, market=market)
     st.session_state.pop("error", None)
     log_activity("Load data", f"{name} · {MARKETS[market]}")
@@ -1117,15 +1233,18 @@ def open_stock_from_calendar() -> None:
         return
     if not re.fullmatch(r"[A-Z0-9]{2,8}", code):
         return
+    loader = show_loader(f"Mengunduh {code} dari Yahoo Finance…")
     try:
-        with st.spinner(f"Mengunduh seluruh data harga {code} dari Yahoo Finance…"):
-            path = download_full_history(code, DATA_DIR)
-            tagged = tag_bars(load_ohlc_csv(path))
+        path = download_full_history(code, DATA_DIR)
+        tagged = tag_bars(load_ohlc_csv(path))
         CACHE_DIR.mkdir(exist_ok=True)
         tagged.to_csv(CACHE_DIR / f"{path.stem}_tags.csv", index=False)
+        prepare_new_data(tagged, path.stem)
     except Exception as exc:
         st.session_state["error"] = f"Gagal download **{code}** dari Yahoo Finance: {exc}"
         return
+    finally:
+        loader.empty()
     log_activity("Load dari Calendar", f"{path.stem} · IHSG")
     st.session_state.update(df=tagged, name=path.stem, market="ihsg", nav_sel="backtest",
                             nav_open_astro=True, bt_autorun=True)
