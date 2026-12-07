@@ -7,6 +7,7 @@ and shows it as an interactive candlestick chart drawn with TradingView's
 open-source Lightweight Charts library.
 """
 import json
+from contextlib import contextmanager
 import uuid
 from html import escape as html_escape
 from pathlib import Path
@@ -551,8 +552,8 @@ def render_backtest(beta: bool = False) -> None:
             st.error("Tanggal akhir harus setelah tanggal mulai.")
             return
         first_time = not EPHEMERIS_DB.exists()
-        with st.spinner("Membangun database posisi planet (sekali saja, ±1 menit)…" if first_time
-                        else "Menjalankan backtest…"):
+        with loading("Membangun database posisi planet (sekali saja, ±1 menit)…" if first_time
+                     else "Menjalankan backtest astrologi…"):
             try:
                 # swings come from the whole data set, so Denoised blocks line up with the chart's
                 data = swings_tagged(df, period)
@@ -921,7 +922,7 @@ def render_tg_backtest() -> None:
     run_key = (name, len(df), str(df["Date"].iloc[-1]), period)
     if st.button("▶ Start Backtest", type="primary", key="tgbt_go"):
         log_activity("Time Geometry Backtest", name)
-        with st.spinner("Menghitung poin tiap var F…"):
+        with loading("Backtest Time Geometry: menghitung poin tiap var F…"):
             try:
                 result = run_tg_backtest(tagged, history=TG_LAST_N)
             except ValueError as exc:
@@ -1362,18 +1363,51 @@ LOADER_HTML = """<style>
   99.9% { transform:translateX(150px); opacity:0; }
   100% { transform:translateX(0); opacity:0; } }
 .cg-loader-text { color:#fff; font-size:15px; text-shadow:0 1px 3px rgba(0,0,0,.6); }
+@keyframes cg-fadein { from { opacity:0; visibility:hidden; } to { opacity:1; visibility:visible; } }
 </style>
 <div class="cg-loader"><div class="cg-coins"><div class="cg-stack"><div class="cg-coin"></div>
 <div class="cg-coin"></div><div class="cg-coin"></div><div class="cg-coin"></div><div class="cg-coin"></div></div></div>
 <div class="cg-loader-text">{text}</div></div>"""
 
 
-def show_loader(text: str):
+def show_loader(text: str, delay: float = 0):
     """Full-page loading overlay (five coins falling onto a stack, which then slides away) until the
-    returned placeholder is emptied or the app reruns."""
+    returned placeholder is emptied or the app reruns. With `delay` (seconds) it fades in only
+    when the work takes that long, so quick (cached) work never flashes it."""
     ph = st.empty()
-    ph.markdown(LOADER_HTML.replace("{text}", html_escape(text)), unsafe_allow_html=True)
+    html = LOADER_HTML.replace("{text}", html_escape(text))
+    if delay:
+        html = html.replace('<div class="cg-loader">',
+                            f'<div class="cg-loader" style="animation:cg-fadein .25s {delay:g}s both">', 1)
+    ph.markdown(html, unsafe_allow_html=True)
     return ph
+
+
+@contextmanager
+def loading(text: str, delay: float = 0):
+    """`with loading("…"):` shows the coin loader while the block runs."""
+    ph = show_loader(text, delay)
+    try:
+        yield
+    finally:
+        ph.empty()
+
+
+# The same coins, drawn on every run but shown by CSS alone: only while Streamlit marks the app
+# as running (page switch, calculation, backtest, first Calendar trend scan, ...) for longer than
+# 0.6 s, so quick reruns never flash it. It disappears by itself when the run ends, even on an
+# error. A loader from show_loader() (with its own text) takes its place.
+BUSY_HTML = """<style>
+.cg-busy { opacity:0; visibility:hidden; pointer-events:none; transition:opacity .15s, visibility 0s .15s; }
+.cg-busy .cg-stack, .cg-busy .cg-coin { animation-play-state:paused; }
+[data-testid="stApp"]:is([data-test-script-state="running"], [data-test-script-state="rerunRequested"]) .cg-busy {
+  opacity:1; visibility:visible; pointer-events:auto; transition:opacity .25s .6s, visibility 0s .6s; }
+[data-testid="stApp"]:is([data-test-script-state="running"], [data-test-script-state="rerunRequested"]) .cg-busy :is(.cg-stack, .cg-coin) {
+  animation-play-state:running; }
+[data-testid="stApp"]:has(.cg-loader:not(.cg-busy)) .cg-busy { display:none; }
+.st-key-cg_busy { position:absolute; width:0; height:0; overflow:visible; }
+</style>""" + LOADER_HTML.replace('class="cg-loader"', 'class="cg-loader cg-busy"').replace(
+    "{text}", "Program sedang berjalan, mohon tunggu…")
 
 
 def prepare_new_data(tagged: pd.DataFrame, name: str) -> None:
@@ -1563,6 +1597,9 @@ BRIDGE_CSS = "<style>.st-key-cg_bridge { display:none !important; }</style>"
 if "df" in st.session_state and "market" not in st.session_state:
     del st.session_state["df"]
 
+with st.container(key="cg_busy"):
+    st.markdown(BUSY_HTML, unsafe_allow_html=True)
+
 with st.sidebar:
     st.markdown(BRIDGE_CSS, unsafe_allow_html=True)
     lc, rc = st.columns([3, 2], vertical_alignment="center")
@@ -1670,4 +1707,8 @@ else:
         render_backtest(beta=True)
     else:
         html = page.read_text(encoding="utf-8")
-        components.html(astronomy_view(html, view, css), height=height, scrolling=True)
+        # the Calendar reads every stock's trend: about a minute the first time after a server start
+        with loading("Menghitung trend semua saham untuk Calendar (pertama kali setelah server "
+                     "dijalankan bisa ±1 menit)…" if view == "calendar" else "Memuat halaman…", delay=0.6):
+            view_html = astronomy_view(html, view, css)
+        components.html(view_html, height=height, scrolling=True)
