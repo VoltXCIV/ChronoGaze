@@ -19,6 +19,7 @@ import streamlit.components.v1 as components
 from shared.activity_log import distinct as log_distinct, log_event, now_wib, read_log
 from shared.auth import (MIN_PASSWORD, client_ip, device_locked_users, is_admin, load_devices, load_users,
                          logout, require_login, reset_device, roles_of, update_account)
+from shared import astro_tested
 from shared.backtest import (DB_PATH as BACKTEST_DB, NEXT_MIN_PCT, SIGN_BODIES, SIGNS, bar_timeframe,
                              next_occurrences, run_backtest, save_run, timeframe_label)
 from shared.csv_loader import load_ohlc_csv
@@ -29,12 +30,13 @@ from shared.moon_phases import EMOJI, load_moon_db, load_sign_sectors, nearest_b
 from shared.tag_db import load_idx_tags, load_moon_sign_tags, load_planet_sign_tags
 from shared.tg_backtest import RATIOS as TG_RATIOS, run_tg_backtest
 from shared.sun_signs import SYMBOLS as SUN_SYMBOLS, TAG_DB_PATH, load_sun_ingress_db, load_sun_sign_tags, sun_sign_segments
-from shared.price_store import PRICES_DIR, download_full_history, price_files, trend_of_file
+from shared.price_store import download_full_history
 from shared.price_update import update_price_file
-from shared.db_update import SCHEDULE as DB_SCHEDULE, next_slot, progress as db_progress, read_status as db_status,     start_scheduler, update_database
+from shared.db_update import SCHEDULE as DB_SCHEDULE, next_slot, progress as db_progress, read_status as db_status,     run_trends, start_scheduler, update_database
 from shared.tag_db import load_db_files
-from shared.trend_api import start_trend_api
-from shared.trend import stock_trend
+from shared.trend_update import (RETRY_MINUTES as TREND_RETRY, SCHEDULE as TREND_SCHEDULE,
+                                 progress as trend_progress, read_trends as read_tag_trends,
+                                 update_trends as trend_update_run)
 from shared.version import version_label
 from shared.swing_detector import (TAG_SWING_HIGH, TAG_SWING_LOW, denoised_swings, mother_candle_mask,
                                    swing_moves, tag_bars)
@@ -187,21 +189,28 @@ def idx_tags(mtime: float) -> list[dict]:
     return [s for s in load_idx_tags() if s["tier"]] if mtime else []
 
 
-@st.cache_data
-def _stock_trend(path: str, mtime: float) -> dict:
-    return trend_of_file(Path(path), DATA_DIR)
+@st.cache_data(show_spinner=False)
+def stock_trends(mtime: float) -> dict[str, dict]:
+    """Current trend per code as stored in Tag DB.xlsx by the daily trend update (16:10 WIB,
+    shared.trend_update); the Calendar no longer computes trends itself. `mtime` re-reads it."""
+    try:
+        return read_tag_trends() if mtime else {}
+    except Exception:          # workbook mid-save, ...
+        return {}
 
 
-def stock_trends() -> dict[str, dict]:
-    """Current trend (shared.trend rules) per IDX code that has a daily price CSV
-    (data/ or db/prices/, see shared.price_store.price_files)."""
-    return {code: _stock_trend(str(f), f.stat().st_mtime) for code, f in price_files(DATA_DIR, PRICES_DIR).items()}
+@st.cache_data(show_spinner=False)
+def _proven_events(mtime: float) -> dict:
+    return astro_tested.calendar_index()
 
 
-@st.cache_resource
-def trend_api_port() -> int:
-    """Local service the Calendar asks on hover for a stock with no price data yet."""
-    return start_trend_api()
+def proven_events() -> dict:
+    """Astro Tested Event rows by event, for the Calendar's "Bounce Prediction" (re-read when the file changes)."""
+    path = astro_tested.PATH
+    try:
+        return _proven_events(path.stat().st_mtime if path.exists() else 0.0)
+    except Exception:          # file open in Excel mid-save, bad sheet, ...
+        return {}
 
 
 def astronomy_view(html: str, page: str, css: str) -> str:
@@ -215,11 +224,12 @@ def astronomy_view(html: str, page: str, css: str) -> str:
     elif page == "calendar":
         rules = json.dumps(planet_sign_tags(tag_db_mtime())).replace("</", "<\\/")
         stocks = json.dumps(idx_tags(tag_db_mtime())).replace("</", "<\\/")
-        trends = json.dumps(stock_trends()).replace("</", "<\\/")
+        trends = json.dumps(stock_trends(tag_db_mtime())).replace("</", "<\\/")
         moon = json.dumps(moon_sign_tags(tag_db_mtime())).replace("</", "<\\/")
         sun = json.dumps(sun_sign_tags(tag_db_mtime())).replace("</", "<\\/")
-        extra += f"<script>window.CHRONOGAZE_MOON_SIGNS={moon};window.CHRONOGAZE_SUN_SIGNS={sun};"
-        extra += f"window.CHRONOGAZE_PLANET_SIGNS={rules};window.CHRONOGAZE_IDX={stocks};window.CHRONOGAZE_TRENDS={trends};window.CHRONOGAZE_TREND_API='http://127.0.0.1:{trend_api_port()}';{ASTRO_PATCH_ASPECT_CALENDAR}</script>"
+        proven = json.dumps(proven_events()).replace("</", "<\\/")
+        extra += f"<script>window.CHRONOGAZE_MOON_SIGNS={moon};window.CHRONOGAZE_SUN_SIGNS={sun};window.CHRONOGAZE_PROVEN={proven};"
+        extra += f"window.CHRONOGAZE_PLANET_SIGNS={rules};window.CHRONOGAZE_IDX={stocks};window.CHRONOGAZE_TRENDS={trends};{ASTRO_PATCH_ASPECT_CALENDAR}</script>"
     else:
         sectors = json.dumps(moon_sign_tags(tag_db_mtime())).replace("</", "<\\/")
         extra += f"<script>window.CHRONOGAZE_SECTORS={sectors};{ASTRO_PATCH_MOON_SECTORS}</script>"
@@ -723,9 +733,12 @@ def show_backtest_report(result: dict, run_id: int, name: str) -> None:
 
 SIGN_TAB_ICON = {"Moon": "☽", "Sun": "☉", "Mercury": "☿", "Venus": "♀"}
 SIGN_SYMBOL = dict(zip(SIGNS, "♈♉♊♋♌♍♎♏♐♑♒♓"))
-TREND_NOTE = ("Trend: Uptrend = 2× Higher High dan 2× Higher Low berturut-turut; Downtrend = 2× Lower High dan "
-              "2× Lower Low; Sideways = swing high dan swing low masing-masing dalam rentang ≤3% selama lebih "
-              "dari 7 bar. Trend di suatu bar hanya memakai swing yang sudah terbentuk sebelum bar itu.")
+TREND_NOTE = ("Trend (teori Dow): Uptrend = swing high terakhir HH dan swing low terakhir HL; Downtrend = LH dan "
+              "LL. Trend bertahan sampai ada reversal: Uptrend berakhir saat Close di bawah HL terakhir, "
+              "Downtrend saat Close di atas LH terakhir; setelah itu Transition sampai pola baru terbentuk. "
+              "Sideways = 4 swing terakhir campur (HH/LH/HL/LL) dalam range ≤10%. Swing yang beda ≤0,3% "
+              "dianggap equal (EH/EL) dan netral. Trend di suatu bar hanya memakai swing yang sudah "
+              "terbentuk sebelum bar itu.")
 
 
 def show_event_section(summary: pd.DataFrame, hits: pd.DataFrame, run_id: int, intraday: bool = False) -> None:
@@ -1150,6 +1163,39 @@ def _start_db_update() -> None:
     log_activity("Database", "update manual")
 
 
+def _start_trend_update() -> None:
+    """Button callback: write every file's trend into Tag DB now, in a background thread."""
+    import threading
+    threading.Thread(target=run_trends, args=(f"manual · {auth_user}",), daemon=True,
+                     name="trend-update-manual").start()
+    log_activity("Database", "update trend manual")
+
+
+def trend_panel(status: dict) -> None:
+    """Daily trend update (16:10 WIB) into Tag DB: last run, pending retry, progress, button."""
+    st.markdown(f"**📈 Trend ke Tag DB** · setiap hari {TREND_SCHEDULE} WIB, setelah update harga")
+    tl, prog = status.get("trend_last_run"), trend_progress()
+    if prog["running"]:
+        total = max(prog.get("total", 0), 1)
+        st.progress(prog.get("done", 0) / total, text=f"Menghitung trend ({prog.get('trigger', '')}) · "
+                                                      f"{prog.get('done', 0)}/{total} · {prog.get('current', '')}")
+    else:
+        st.button("📈 Update trend sekarang", on_click=_start_trend_update, key="trend_now",
+                  help="Hitung trend semua file di Tag DB sekarang dan tulis ke kolom trend di Tag DB. "
+                       "Tutup Tag DB.xlsx di Excel dulu.")
+    if tl:
+        counts = " · ".join(f"{k} {idn(v, '{:,}')}" for k, v in sorted(tl["counts"].items()))
+        st.caption(f"Terakhir: {_dmy(pd.Timestamp(tl['finished']), True)} ({tl['trigger']}, {tl['seconds']} detik) · "
+                   f"{idn(tl['rows'], '{:,}')} baris · {counts}")
+    else:
+        st.caption("Trend belum pernah ditulis ke Tag DB.")
+    if status.get("trend_pending"):
+        st.warning(f"Update trend jadwal {status['trend_pending'][-5:]} belum berhasil dan dicoba lagi setiap "
+                   f"{TREND_RETRY} menit" + (f": {status['trend_error']}" if status.get("trend_error") else "."))
+    elif err := status.get("trend_error"):
+        st.warning(f"Update trend terakhir gagal: {err}. Tag DB.xlsx mungkin sedang terbuka di Excel.")
+
+
 @st.fragment(run_every=3)
 def db_update_panel() -> None:
     """Schedule, the running update's progress, and the last run's result (refreshes itself)."""
@@ -1170,6 +1216,7 @@ def db_update_panel() -> None:
                   help="Perbarui semua file yang tercatat di Tag DB sekarang juga, tanpa menunggu jadwal.")
     if err := status.get("last_error"):
         st.warning(f"Error terakhir penjadwal: {err}")
+    trend_panel(status)
     if not last:
         st.info("Belum pernah ada update. Update pertama berjalan pada jadwal berikutnya, atau tekan **Update sekarang**.")
         return
@@ -1211,7 +1258,132 @@ def render_db_files() -> None:
         df = df[df.apply(lambda r: q.lower() in " ".join(map(str, r.values)).lower(), axis=1)]
     st.caption(f"{idn(len(rows), '{:,}')} file tercatat di Tag DB · "
                f"{sum(r['Ada di data/'] == '❌' for r in rows)} belum ada di `data/` (di-download penuh saat update berikutnya)")
-    st.dataframe(df, hide_index=True, use_container_width=True, height=460)
+
+    # selection: a checkbox column; the chosen files live in session state so they survive the search
+    sel: set = st.session_state.setdefault("db_sel", set())
+    ver = st.session_state.setdefault("db_sel_ver", 0)
+    c = st.columns([1.3, 1.3, 4], vertical_alignment="center")
+    if c[0].button("☑️ Select all", key="db_sel_all", width="stretch",
+                   help="Pilih semua baris yang tampil (ikut filter Cari)."):
+        sel.update(df["File"])
+        st.session_state["db_sel_ver"] = ver = ver + 1
+    if c[1].button("⬜ Deselect all", key="db_sel_none", width="stretch", help="Kosongkan semua pilihan."):
+        sel.clear()
+        st.session_state["db_sel_ver"] = ver = ver + 1
+    view = df.copy()
+    view.insert(0, "Pilih", view["File"].isin(sel))
+    # the editor keeps its edits per row position: a new key whenever the rows or the selection reset
+    edited = st.data_editor(view, hide_index=True, use_container_width=True, height=460,
+                            key=f"db_files_ed_{ver}_{abs(hash(q))}",
+                            disabled=[col for col in view.columns if col != "Pilih"],
+                            column_config={"Pilih": st.column_config.CheckboxColumn("✔", width="small")})
+    for f, on in zip(edited["File"], edited["Pilih"]):
+        (sel.add if on else sel.discard)(f)
+    c[2].caption(f"**{idn(len(sel), '{:,}')}** file dipilih")
+
+    b = st.columns([1, 1, 1.4])
+    b[0].button(f"🔭 Backtest (Astro) Selected Ticker ({idn(len(sel), '{:,}')})", type="primary",
+                key="db_astro_bt", disabled=not sel, on_click=st.session_state.__setitem__,
+                args=("db_astro_run", True), width="stretch")
+    b[1].button(f"📈 Detect Trend Selected File ({idn(len(sel), '{:,}')})", key="db_trend_bt",
+                disabled=not sel, on_click=st.session_state.__setitem__, args=("db_trend_run", True),
+                width="stretch",
+                help="Hitung trend saat ini (Denoised Swing 3 candle, aturan trend Dow) untuk file terpilih dan "
+                     "tulis ke kolom trend di Tag DB. Baris file lain tidak diubah. Tutup Tag DB.xlsx di Excel dulu.")
+    st.caption(f"Backtest astro (data penuh, Swing biasa, jendela ±{astro_tested.WINDOW} hari) untuk tiap ticker "
+               f"terpilih. Yang disimpan (semua **≥ {astro_tested.MIN_SAMPLES} sampel**): Aspect dan Retrograde dengan "
+               f"**% swing > {astro_tested.MIN_PCT:g}%**, Moon in Sign dengan **trend berubah "
+               f"≥ {astro_tested.MIN_TREND_PCT:g}%** dari periode di rasi itu. Disimpan ke "
+               f"`{astro_tested.PATH.name}`. Baris yang diisi manual (Sumber = Manual) serta kolom Aktif dan "
+               "Catatan tidak diubah. Sekitar 1–2 detik per ticker.")
+    if st.session_state.pop("db_astro_run", False):
+        entries_by_file = {e["file"]: e for e in entries}
+        run_astro_tested([entries_by_file[f] for f in sorted(sel) if f in entries_by_file])
+    if st.session_state.pop("db_trend_run", False):
+        run_trend_selected(set(sel))
+    if msg := st.session_state.get("db_astro_msg"):
+        getattr(st, msg[0])(msg[1])
+    if msg := st.session_state.get("db_trend_msg"):
+        getattr(st, msg[0])(msg[1])
+
+
+def run_trend_selected(files: set[str]) -> None:
+    """Detect the trend of the chosen price files and write it into their Tag DB rows."""
+    log_activity("Detect trend", f"{len(files)} file")
+    ph, bar = st.empty(), st.progress(0.0)
+
+    def step(done: int, total: int, file: str) -> None:
+        ph.markdown(LOADER_HTML.replace("{text}", html_escape(f"Detect trend {done + 1}/{total}: {file}…")),
+                    unsafe_allow_html=True)
+        bar.progress((done + 1) / max(total, 1), text=f"{done + 1}/{total} · {file}")
+
+    try:
+        ok = run_trends(f"manual · {auth_user} · {len(files)} file terpilih",
+                        lambda trigger: trend_update_run(trigger=trigger, only=files, on_progress=step))
+    finally:
+        ph.empty()
+        bar.empty()
+    tl = db_status().get("trend_last_run") if ok else None
+    if not ok:
+        err = db_status().get("trend_error", "")
+        st.session_state["db_trend_msg"] = (
+            "error", f"Trend tidak bisa disimpan ke Tag DB: {err}. Tutup Tag DB.xlsx di Excel lalu coba lagi.")
+    else:
+        counts = ", ".join(f"{k} {idn(v, '{:,}')}" for k, v in sorted(tl["counts"].items()))
+        st.session_state["db_trend_msg"] = (
+            "success", f"Trend **{idn(tl['rows'], '{:,}')}** baris diperbarui di Tag DB ({counts})"
+                       + (f"; {tl['missing']} file belum ada di `data/`" if tl.get("missing") else "") + ".")
+
+
+def run_astro_tested(entries: list[dict]) -> None:
+    """Backtest the chosen price files and merge their passing events into Astro Tested Event.xlsx.
+    Saves every 50 tickers too, so a long run that is interrupted keeps what it finished."""
+    tested_at = now_wib().strftime("%Y-%m-%d %H:%M")
+    log_activity("Astro Tested Event", f"{len(entries)} ticker")
+    rows, tested, skipped, failed = [], set(), [], []
+
+    def flush() -> None:
+        astro_tested.save(astro_tested.merge(astro_tested.load(), rows, tested))
+
+    ph, bar = st.empty(), st.progress(0.0)
+    try:
+        eph = ephemeris()
+        for i, e in enumerate(entries, start=1):
+            ticker = Path(e["file"]).stem
+            ph.markdown(LOADER_HTML.replace("{text}", html_escape(
+                f"Backtest astro {i}/{len(entries)}: {ticker}…")), unsafe_allow_html=True)
+            bar.progress(i / len(entries), text=f"{i}/{len(entries)} · {ticker}")
+            path = DATA_DIR / e["file"]
+            if not path.exists():
+                skipped.append(ticker)
+                continue
+            try:
+                data = tag_bars(load_ohlc_csv(path))
+                if not is_daily(data):
+                    skipped.append(ticker)
+                    continue
+                rows += astro_tested.backtest_ticker(data, ticker, e.get("symbol", ""), tested_at, eph=eph)
+                tested.add(ticker)
+            except Exception as exc:   # one bad file must not stop the batch
+                failed.append(f"{ticker} ({exc})")
+            if i % 50 == 0:
+                flush()
+        flush()
+    except PermissionError:
+        st.session_state["db_astro_msg"] = (
+            "error", f"`{astro_tested.PATH.name}` tidak bisa ditulis: tutup file itu di Excel lalu jalankan lagi.")
+        return
+    finally:
+        ph.empty()
+        bar.empty()
+    text = (f"Selesai: **{len(tested)}** ticker di-backtest, **{idn(len(rows), '{:,}')}** event lolos disimpan ke "
+            f"`{astro_tested.PATH.name}`.")
+    if skipped:
+        text += f" Dilewati (file tidak ada atau bukan data harian): {', '.join(skipped[:20])}" + \
+                (" …" if len(skipped) > 20 else "") + "."
+    if failed:
+        text += f" Gagal: {'; '.join(failed[:10])}" + (" …" if len(failed) > 10 else "") + "."
+    st.session_state["db_astro_msg"] = ("warning" if failed else "success", text)
 
 
 def render_db_download() -> None:
@@ -1397,7 +1569,10 @@ def loading(text: str, delay: float = 0):
 # as running (page switch, calculation, backtest, first Calendar trend scan, ...) for longer than
 # 0.6 s, so quick reruns never flash it. It disappears by itself when the run ends, even on an
 # error. A loader from show_loader() (with its own text) takes its place.
-BUSY_HTML = """<style>
+#
+# One <style> block only: markdown ends an HTML block at the line holding "</style>", so a
+# second "<style>" glued onto that line made the rest of the CSS show up as page text.
+BUSY_CSS = """
 .cg-busy { opacity:0; visibility:hidden; pointer-events:none; transition:opacity .15s, visibility 0s .15s; }
 .cg-busy .cg-stack, .cg-busy .cg-coin { animation-play-state:paused; }
 [data-testid="stApp"]:is([data-test-script-state="running"], [data-test-script-state="rerunRequested"]) .cg-busy {
@@ -1406,8 +1581,10 @@ BUSY_HTML = """<style>
   animation-play-state:running; }
 [data-testid="stApp"]:has(.cg-loader:not(.cg-busy)) .cg-busy { display:none; }
 .st-key-cg_busy { position:absolute; width:0; height:0; overflow:visible; }
-</style>""" + LOADER_HTML.replace('class="cg-loader"', 'class="cg-loader cg-busy"').replace(
-    "{text}", "Program sedang berjalan, mohon tunggu…")
+"""
+BUSY_HTML = (LOADER_HTML.replace("<style>", "<style>" + BUSY_CSS, 1)
+             .replace('class="cg-loader"', 'class="cg-loader cg-busy"')
+             .replace("{text}", "Program sedang berjalan, mohon tunggu…"))
 
 
 def prepare_new_data(tagged: pd.DataFrame, name: str) -> None:
@@ -1707,8 +1884,6 @@ else:
         render_backtest(beta=True)
     else:
         html = page.read_text(encoding="utf-8")
-        # the Calendar reads every stock's trend: about a minute the first time after a server start
-        with loading("Menghitung trend semua saham untuk Calendar (pertama kali setelah server "
-                     "dijalankan bisa ±1 menit)…" if view == "calendar" else "Memuat halaman…", delay=0.6):
+        with loading("Memuat halaman…", delay=0.6):
             view_html = astronomy_view(html, view, css)
         components.html(view_html, height=height, scrolling=True)

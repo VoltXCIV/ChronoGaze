@@ -6,7 +6,8 @@ same rule as the chart's Load (shared.price_update: the last bar is replaced by 
 newer bars are appended, older rows are never touched). A listed file that does not
 exist yet is downloaded in full (shared.ohlc_downloader, raw prices).
 
-Schedule: every day at 12:10 and 16:10 WIB, while ChronoGaze is running
+Schedule: every day at 12:10 and 16:10 WIB, while ChronoGaze is running; after the 16:10
+slot the trend of every file is written into Tag DB (shared.trend_update)
 (start_scheduler(), started once by app.py). A slot missed because the app was down is
 still run when the app comes back within SLOT_GRACE of it.
 
@@ -225,19 +226,63 @@ def next_slot(now: datetime, schedule=SCHEDULE) -> datetime:
     raise AssertionError("unreachable")
 
 
+def _record_error(exc: Exception, key: str = "last_error") -> None:
+    status = read_status()
+    status[key] = f"{now_wib():%Y-%m-%d %H:%M:%S} {exc}"
+    _write_status(status)
+
+
+def run_pending_trends(now: datetime | None = None, run: Callable | None = None) -> None:
+    """Run the trend update the schedule asked for (status "trend_pending"), at most once every
+    RETRY_MINUTES; it stays pending while Tag DB.xlsx cannot be saved (open in Excel)."""
+    from shared import trend_update
+    now = now or now_wib()
+    status = read_status()
+    pending, tried = status.get("trend_pending"), status.get("trend_tried")
+    if not pending or (tried and now - datetime.fromisoformat(tried) < timedelta(minutes=trend_update.RETRY_MINUTES)):
+        return
+    status["trend_tried"] = f"{now:%Y-%m-%dT%H:%M:%S}"
+    _write_status(status)
+    run_trends(f"jadwal {pending[-5:]} WIB", run)    # on failure it stays pending: tried again later
+
+
+def run_trends(trigger: str, run: Callable | None = None) -> bool:
+    """Run the trend update now and record the outcome in the status file: "trend_last_run" (and
+    nothing pending) on success, "trend_error" on failure (Tag DB open in Excel, ...)."""
+    from shared import trend_update
+    try:
+        summary = (run or trend_update.update_trends)(trigger=trigger)
+    except Exception as exc:
+        _record_error(exc, "trend_error")
+        return False
+    status = read_status()
+    status.update(trend_last_run=summary)
+    for k in ("trend_pending", "trend_tried", "trend_error"):
+        status.pop(k, None)
+    _write_status(status)
+    return True
+
+
 def _scheduler_loop(interval: float) -> None:
+    from shared import trend_update
     while True:
         try:
             slot = due_slot(now_wib(), read_status().get("last_slot"))
             if slot and not _running.locked():
                 status = read_status()
                 status["last_slot"] = slot           # marked first, so a failing run is not retried in a loop
+                if slot[-5:] == trend_update.SCHEDULE:
+                    status["trend_pending"] = slot   # trends after this slot's prices (even if the update fails)
+                    status.pop("trend_tried", None)
                 _write_status(status)
-                update_database(trigger=f"jadwal {slot[-5:]} WIB")
+                try:
+                    update_database(trigger=f"jadwal {slot[-5:]} WIB")
+                except Exception as exc:
+                    _record_error(exc)
+            if not _running.locked():
+                run_pending_trends()
         except Exception as exc:                     # keep the scheduler alive; the error is in the status
-            status = read_status()
-            status["last_error"] = f"{now_wib():%Y-%m-%d %H:%M:%S} {exc}"
-            _write_status(status)
+            _record_error(exc)
         time.sleep(interval)
 
 
