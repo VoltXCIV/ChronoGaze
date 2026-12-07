@@ -26,10 +26,9 @@ import secrets
 import threading
 import re
 import time
-from datetime import datetime
 from pathlib import Path
 
-from shared.activity_log import log_event
+from shared.activity_log import STATE_DIR, log_event, now_wib
 from shared.version import version_label
 
 USERS_PATH = Path(__file__).resolve().parent.parent / "db" / "users.json"
@@ -38,7 +37,7 @@ MAX_FAILS = 5          # failed attempts before a lockout
 LOCK_SECONDS = 60      # lockout length
 ADMINS = {"081318729725"}   # see the admin-only "User Log" menu
 DEVICE_LOCKED = {"TheBillionaire", "test"}   # may only log in from the first device used
-DEVICES_PATH = USERS_PATH.parent / "devices.json"
+DEVICES_PATH = STATE_DIR / "devices.json"
 DEVICE_COOKIE = "cg_device"
 DEVICE_MSG = "Gunakan device lain (device pertama anda) untuk login."
 
@@ -140,7 +139,7 @@ def check_device(username: str, token: str, path: Path | None = None) -> str:
     devices = load_devices(path)
     known = devices.get(username)
     if known is None:
-        devices[username] = {"device": _token_hash(token), "since": datetime.now().strftime("%Y-%m-%d %H:%M:%S")}
+        devices[username] = {"device": _token_hash(token), "since": now_wib().strftime("%Y-%m-%d %H:%M:%S")}
         _save_devices(devices, path)
         return "bound"
     return "ok" if hmac.compare_digest(known["device"], _token_hash(token)) else "other"
