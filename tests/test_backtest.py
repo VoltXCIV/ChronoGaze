@@ -111,3 +111,58 @@ def test_run_includes_signs_and_saves_them(tmp_path):
     with sqlite3.connect(tmp_path / "bt.sqlite") as con:
         assert con.execute("select count(*) from sign_stats where run_id=?", (rid,)).fetchone()[0] == 48
         assert con.execute("select count(*) from sign_periods where run_id=?", (rid,)).fetchone()[0] == len(r["signs"])
+
+
+def _intraday():
+    """Hourly bars 09:00..15:00 (WIB) on two days, the same pattern as _tagged()."""
+    times = [pd.Timestamp(f"2024-01-0{d} {h:02d}:00") for d in (2, 3) for h in range(9, 15)]
+    tags = ["", "SH", "", "SL", "", "", "SH", "", "SL", "", "SH", ""]
+    high = [10, 12, 11, 9, 10, 11, 14, 12, 8, 10, 13, 12]
+    return pd.DataFrame({"Date": times, "Open": high, "High": high, "Low": [h - 2 for h in high],
+                         "Close": high, "Tag": tags})
+
+
+def test_timeframe_is_detected_from_bar_gaps():
+    from shared.backtest import bar_timeframe, timeframe_label
+    assert bar_timeframe(_tagged()["Date"]) == pd.Timedelta(days=1)          # weekend gaps ignored
+    assert bar_timeframe(_intraday()["Date"]) == pd.Timedelta(hours=1)       # overnight gap ignored
+    assert timeframe_label(pd.Timedelta(minutes=5)) == "5 menit"
+    assert timeframe_label(pd.Timedelta(hours=4)) == "4 jam"
+
+
+def test_intraday_window_counts_candles():
+    from shared.backtest import _calendar
+    t = _intraday()
+    cal = _calendar(t, pd.Timedelta(hours=1))
+    ev = pd.DataFrame({"event": ["A", "A", "A"], "kind": ["Aspek"] * 3,
+                       "time": pd.to_datetime(["2024-01-02 11:40",     # 11:00 candle, swing at 10:00 (±1)
+                                               "2024-01-02 12:10",     # 12:00 candle: SL at 12:00 itself
+                                               "2024-01-02 20:00"])})  # overnight: no candle within ±1
+    ev["date"] = ev["time"].dt.normalize()
+    hits, base, _ = evaluate(t, ev, window=1, cal=cal)
+    assert len(hits) == 2
+    assert hits.loc[0, "swing"] == "SH" and hits.loc[0, "swing_date"] == "2024-01-02 10:00"
+    assert hits.loc[1, "swing"] == "SL" and hits.loc[1, "next_date"] == "2024-01-03 09:00"
+    # with ±0 candles only the candle holding the event counts
+    hits0, _, _ = evaluate(t, ev.iloc[:1], window=0, cal=cal)
+    assert hits0.loc[0, "swing"] == ""
+
+
+def test_intraday_sign_period_uses_candle_middle():
+    from shared.backtest import _calendar, evaluate_sign_periods
+    t = _intraday()
+    cal = _calendar(t, pd.Timedelta(hours=1))
+    periods = pd.DataFrame({"planet": ["Moon"], "sign": ["Aries"],
+                            "start": [pd.Timestamp("2024-01-02 10:20")], "end": [pd.Timestamp("2024-01-02 13:40")]})
+    r = evaluate_sign_periods(t, periods, [""] * len(t), cal).iloc[0]
+    # candle middles 10:30, 11:30, 12:30, 13:30 fall inside; 09:30 and 14:30 do not
+    assert r.bars == 4 and r.open_start == 12 and r.close_end == 10
+
+
+def test_intraday_run_saves_timeframe(tmp_path):
+    t = _intraday()
+    r = run_backtest(t, "2024-01-02", "2024-01-03", window=1, threshold=60, min_samples=1, tf=pd.Timedelta(hours=1))
+    assert r["meta"]["timeframe"] == "1 jam" and r["meta"]["bars"] == 12
+    rid = save_run(r, "TEST", "ihsg", tmp_path / "bt.sqlite")
+    with sqlite3.connect(tmp_path / "bt.sqlite") as con:
+        assert con.execute("select timeframe from runs where id=?", (rid,)).fetchone()[0] == "1 jam"

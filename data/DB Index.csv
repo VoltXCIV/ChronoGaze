@@ -1,0 +1,940 @@
+﻿Nama Ticker,Ticker Yahoo,Nama File,Jumlah Bar,Data Pertama,Data Terakhir
+IDX COMPOSITE,^JKSE,^JKSE.csv,8928,1990-04-06,2026-12-07
+HANG SENG INDEX,^HSI,^HSI.csv,9856,1986-12-31,2026-12-07
+Nikkei 225,^N225,^N225.csv,15221,1965-01-05,2026-12-07
+KOSPI Composite Index,^KS11,^KS11.csv,7381,1996-12-11,2026-12-07
+S&P 500,^GSPC,^GSPC.csv,24850,1927-12-30,2026-12-04
+Dow Jones Industrial Average,^DJI,^DJI.csv,8794,1992-01-02,2026-12-04
+NASDAQ Composite,^IXIC,^IXIC.csv,14076,1971-02-05,2026-12-04
+Invesco QQQ Trust,QQQ,QQQ.csv,6979,1999-03-10,2026-12-04
+Gold Futures,GC=F,GC=F.csv,6593,2000-08-30,2026-12-07
+Crude Oil WTI Futures,CL=F,CL=F.csv,6601,2000-08-23,2026-12-07
+Bitcoin USD,BTC-USD,BTC-USD.csv,4465,2014-09-17,2026-12-07
+Hyperliquid USD,HYPE32196-USD,HYPE32196-USD.csv,738,2024-11-29,2026-12-07
+Ethereum USD,ETH-USD,ETH-USD.csv,3316,2017-11-09,2026-12-07
+XRP USD,XRP-USD,XRP-USD.csv,3316,2017-11-09,2026-12-07
+USD/IDR,IDR=X,IDR=X.csv,6426,2001-06-28,2026-12-07
+EUR/USD,EURUSD=X,EURUSD=X.csv,5972,2003-12-01,2026-12-07
+USD/JPY,JPY=X,JPY=X.csv,7806,1996-10-30,2026-12-07
+GBP/USD,GBPUSD=X,GBPUSD=X.csv,5984,2003-12-01,2026-12-07
+USD/CHF,CHF=X,CHF=X.csv,6038,2003-09-17,2026-12-07
+AUD/USD,AUDUSD=X,AUDUSD=X.csv,5348,2006-05-16,2026-12-07
+USD/CAD,CAD=X,CAD=X.csv,6040,2003-09-17,2026-12-07
+NZD/USD,NZDUSD=X,NZDUSD=X.csv,5973,2003-12-01,2026-12-07
+PT Adaro Andalan Indonesia Tbk,AADI.JK,AADI.csv,476,2024-12-05,2026-12-07
+PT Astra Agro Lestari Tbk,AALI.JK,AALI.csv,6374,2001-04-05,2026-12-07
+PT Mahaka Media Tbk,ABBA.JK,ABBA.csv,5213,2005-09-29,2026-12-04
+PT Asuransi Bina Dana Arta Tbk,ABDA.JK,ABDA.csv,6238,2001-10-12,2026-12-07
+PT ABM Investama Tbk,ABMM.JK,ABMM.csv,3687,2011-12-06,2026-12-07
+PT Aspirasi Hidup Indonesia Tbk,ACES.JK,ACES.csv,4679,2007-11-06,2026-12-07
+PT Samcro Hyosung Adilestari Tbk,ACRO.JK,ACRO.csv,690,2024-01-11,2026-12-07
+PT Acset Indonusa Tbk,ACST.JK,ACST.csv,3305,2013-06-24,2026-12-07
+PT Adhi Commuter Properti Tbk,ADCP.JK,ADCP.csv,1145,2022-02-23,2026-12-04
+PT Akasha Wira International Tbk,ADES.JK,ADES.csv,6354,2001-05-03,2026-12-07
+PT Adhi Karya (Persero) Tbk,ADHI.JK,ADHI.csv,5603,2004-03-18,2026-12-04
+PT Adira Dinamika Multi Finance Tbk,ADMF.JK,ADMF.csv,5595,2004-03-31,2026-12-07
+PT. Polychem Indonesia Tbk,ADMG.JK,ADMG.csv,6052,2002-07-01,2026-12-07
+PT Alamtri Minerals Indonesia Tbk,ADMR.JK,ADMR.csv,1182,2022-01-03,2026-12-07
+PT Alamtri Resources Indonesia Tbk,ADRO.JK,ADRO.csv,4514,2008-07-16,2026-12-07
+PT. Anugerah Spareparts Sejahtera Tbk,AEGS.JK,AEGS.csv,774,2023-09-11,2026-12-07
+PT Asia Sejahtera Mina Tbk,AGAR.JK,AGAR.csv,1690,2019-12-02,2026-12-07
+PT Samator Indo Gas Tbk,AGII.JK,AGII.csv,2508,2016-09-28,2026-12-07
+PT Bank Raya Indonesia Tbk,AGRO.JK,AGRO.csv,5538,2004-06-18,2026-12-07
+PT Bank IBK Indonesia Tbk,AGRS.JK,AGRS.csv,2932,2014-12-22,2026-12-07
+PT Asuransi Harta Aman Pratama Tbk,AHAP.JK,AHAP.csv,5737,2003-09-15,2026-12-07
+PT Artha Mahiya Investama Tbk,AIMS.JK,AIMS.csv,6298,2001-07-20,2026-12-07
+PT FKS Food Sejahtera Tbk,AISA.JK,AISA.csv,5956,2002-11-12,2026-12-07
+PT Anugerah Kagum Karya Utama Tbk,AKKU.JK,AKKU.csv,5441,2004-11-01,2026-12-04
+PT Argha Karya Prima Industry Tbk,AKPI.JK,AKPI.csv,6092,2002-05-06,2026-12-07
+PT AKR Corporindo Tbk,AKRA.JK,AKRA.csv,5214,2005-09-29,2026-12-07
+PT Mineral Sumberdaya Mandiri Tbk,AKSI.JK,AKSI.csv,4646,2007-12-28,2026-12-07
+PT Alkindo Naratama Tbk,ALDO.JK,ALDO.csv,3785,2011-07-13,2026-12-07
+PT Ancara Logistics Indonesia Tbk,ALII.JK,ALII.csv,671,2024-02-07,2026-12-07
+PT Alakasa Industrindo Tbk,ALKA.JK,ALKA.csv,6185,2001-12-26,2026-12-07
+PT Alumindo Light Metal Industry Tbk,ALMI.JK,ALMI.csv,6092,2002-05-03,2026-12-04
+PT Tri Banyan Tirta Tbk,ALTO.JK,ALTO.csv,3536,2012-07-10,2026-12-04
+PT Asuransi Multi Artha Guna Tbk,AMAG.JK,AMAG.csv,5155,2005-12-23,2026-12-07
+PT Makmur Berkah Amanda Tbk,AMAN.JK,AMAN.csv,1620,2020-03-13,2026-12-07
+PT Bank Amar Indonesia Tbk,AMAR.JK,AMAR.csv,1666,2020-01-09,2026-12-07
+PT Asahimas Flat Glass Tbk,AMFG.JK,AMFG.csv,6082,2002-05-20,2026-12-07
+PT Ateliers Mecaniques D'Indonesie Tbk,AMIN.JK,AMIN.csv,2694,2015-12-10,2026-12-07
+PT Amman Mineral Internasional Tbk,AMMN.JK,AMMN.csv,818,2023-07-07,2026-12-07
+PT Agung Menjangan Mas Tbk,AMMS.JK,AMMS.csv,1042,2022-08-04,2026-12-07
+PT Ashmore Asset Management Indonesia Tbk,AMOR.JK,AMOR.csv,1439,2020-12-15,2026-12-07
+PT Sumber Alfaria Trijaya Tbk,AMRT.JK,AMRT.csv,4397,2009-01-15,2026-12-07
+"PT Andira Agro, Tbk",ANDI.JK,ANDI.csv,2025,2018-08-20,2026-12-07
+PT Austindo Nusantara Jaya Tbk,ANJT.JK,ANJT.csv,3327,2013-05-08,2026-12-07
+PT Antam (Persero) Tbk,ANTM.JK,ANTM.csv,5214,2005-09-29,2026-12-07
+PT Apexindo Pratama Duta Tbk,APEX.JK,APEX.csv,4646,2007-12-28,2026-12-07
+PT Pacific Strategic Financial Tbk,APIC.JK,APIC.csv,5628,2004-02-13,2026-12-07
+PT Arita Prima Indonesia Tbk,APII.JK,APII.csv,3214,2013-10-29,2026-12-07
+PT Asiaplast Industries Tbk,APLI.JK,APLI.csv,6538,2000-08-18,2026-12-07
+PT Agung Podomoro Land Tbk,APLN.JK,APLN.csv,3949,2010-11-11,2026-12-07
+PT Archi Indonesia Tbk,ARCI.JK,ARCI.csv,1312,2021-06-28,2026-12-07
+PT Dunia Virtual Online Tbk,AREA.JK,AREA.csv,639,2024-04-01,2026-12-07
+PT Argo Pantes Tbk,ARGO.JK,ARGO.csv,5773,2003-07-25,2026-12-07
+PT Atlas Resources Tbk,ARII.JK,ARII.csv,3706,2011-11-08,2026-12-07
+PT Arkha Jayanti Persada Tbk,ARKA.JK,ARKA.csv,1792,2019-07-10,2026-12-04
+PT Arkora Hydro Tbk,ARKO.JK,ARKO.csv,1061,2022-07-08,2026-12-07
+PT Arwana Citramulia Tbk,ARNA.JK,ARNA.csv,5213,2005-09-29,2026-12-07
+PT Arthavest Tbk,ARTA.JK,ARTA.csv,5960,2002-11-05,2026-12-07
+"PT. Ratu Prabu Energi, Tbk",ARTI.JK,ARTI.csv,5831,2003-05-02,2026-12-04
+PT Bank Jago Tbk,ARTO.JK,ARTO.csv,2676,2016-01-12,2026-12-07
+PT Asuransi Bintang Tbk,ASBI.JK,ASBI.csv,6506,2000-10-03,2026-12-07
+PT Asuransi Dayin Mitra Tbk,ASDM.JK,ASDM.csv,6074,2002-05-30,2026-12-07
+PT Astra Graphia Tbk,ASGR.JK,ASGR.csv,5213,2005-09-29,2026-12-07
+PT Cilacap Samudera Fishing Industry Tbk,ASHA.JK,ASHA.csv,1090,2022-05-27,2026-12-07
+PT Astra International Tbk,ASII.JK,ASII.csv,6495,2000-10-17,2026-12-07
+PT Asuransi Jasa Tania Tbk,ASJT.JK,ASJT.csv,5662,2003-12-29,2026-12-07
+PT Autopedia Sukses Lestari Tbk,ASLC.JK,ASLC.csv,1166,2022-01-25,2026-12-07
+PT Asri Karya Lestari Tbk,ASLI.JK,ASLI.csv,694,2024-01-05,2026-12-07
+PT Asuransi Maximus Graha Persada Tbk,ASMI.JK,ASMI.csv,3161,2014-01-16,2026-12-07
+PT Andalan Sakti Primaindo Tbk,ASPI.JK,ASPI.csv,1639,2020-02-17,2026-12-07
+PT Asia Pramulia Tbk,ASPR.JK,ASPR.csv,346,2025-07-08,2026-12-07
+PT Alam Sutera Realty Tbk,ASRI.JK,ASRI.csv,4650,2007-12-18,2026-12-07
+PT Asuransi Ramayana Tbk,ASRM.JK,ASRM.csv,5214,2005-09-29,2026-12-07
+PT Adi Sarana Armada Tbk,ASSA.JK,ASSA.csv,3453,2012-11-12,2026-12-07
+PT Trimitra Prawara Goldland Tbk,ATAP.JK,ATAP.csv,1441,2020-12-11,2026-12-07
+PT Anabatic Technologies Tbk,ATIC.JK,ATIC.csv,2799,2015-07-08,2026-12-07
+PT Atlantis Subsea Indonesia Tbk,ATLA.JK,ATLA.csv,634,2024-04-16,2026-12-07
+PT Astra Otoparts Tbk,AUTO.JK,AUTO.csv,6453,2000-12-14,2026-12-07
+PT Avia Avian Tbk,AVIA.JK,AVIA.csv,1199,2021-12-08,2026-12-07
+PT Era Digital Media Tbk,AWAN.JK,AWAN.csv,864,2023-04-18,2026-12-07
+PT Tera Data Indonusa Tbk,AXIO.JK,AXIO.csv,1053,2022-07-20,2026-12-07
+PT Janu Putra Sejahtera Tbk.,AYAM.JK,AYAM.csv,717,2023-11-30,2026-12-07
+PT Arkayana Lestari Grup Tbk,AYLS.JK,AYLS.csv,1642,2020-02-12,2026-12-07
+PT Bank MNC Internasional Tbk,BABP.JK,BABP.csv,6042,2002-07-15,2026-12-07
+PT Multitrend Indo Tbk,BABY.JK,BABY.csv,776,2023-09-07,2026-12-07
+PT Bank Capital Indonesia Tbk,BACA.JK,BACA.csv,4700,2007-10-04,2026-12-07
+PT Bach Multi Global Tbk.,BACH.JK,BACH.csv,107,2026-07-08,2026-12-07
+PT Bersama Mencapai Puncak Tbk,BAIK.JK,BAIK.csv,668,2024-02-15,2026-12-07
+PT Saranacentral Bajatama Tbk,BAJA.JK,BAJA.csv,3675,2011-12-21,2026-12-07
+PT Bali Towerindo Sentra Tbk,BALI.JK,BALI.csv,3122,2014-03-13,2026-12-07
+PT Bank Aladin Syariah Tbk,BANK.JK,BANK.csv,1409,2021-02-01,2026-12-07
+PT Bekasi Asri Pemula Tbk,BAPA.JK,BAPA.csv,4637,2008-01-14,2026-12-07
+PT Bhakti Agung Propertindo Tbk,BAPI.JK,BAPI.csv,1745,2019-09-16,2026-12-07
+PT Sepatu Bata Tbk.,BATA.JK,BATA.csv,6223,2001-11-01,2026-12-04
+PT Benteng Api Technic Tbk,BATR.JK,BATR.csv,600,2024-06-10,2026-12-07
+PT Mitra Angkasa Sejahtera Tbk,BAUT.JK,BAUT.csv,1163,2022-01-28,2026-12-07
+PT Bayu Buana Tbk,BAYU.JK,BAYU.csv,6223,2001-11-01,2026-12-07
+PT Bank Central Asia Tbk,BBCA.JK,BBCA.csv,5546,2004-06-08,2026-12-07
+PT Allo Bank Indonesia Tbk,BBHI.JK,BBHI.csv,2778,2015-08-12,2026-12-07
+PT Bank KB Indonesia Tbk,BBKP.JK,BBKP.csv,5015,2006-07-10,2026-12-07
+PT Buana Finance Tbk,BBLD.JK,BBLD.csv,6204,2001-11-29,2026-12-07
+PT Bank Mestika Dharma Tbk,BBMD.JK,BBMD.csv,3286,2013-07-08,2026-12-04
+PT Bank Negara Indonesia (Persero) Tbk,BBNI.JK,BBNI.csv,5666,2003-12-23,2026-12-07
+PT Bank Rakyat Indonesia (Persero) Tbk,BBRI.JK,BBRI.csv,5697,2003-11-10,2026-12-07
+PT Pelayaran Nasional Bina Buana Raya Tbk,BBRM.JK,BBRM.csv,3417,2013-01-09,2026-12-07
+PT Krom Bank Indonesia Tbk,BBSI.JK,BBSI.csv,1506,2020-09-07,2026-12-07
+PT Bumi Benowo Sukses Sejahtera Tbk,BBSS.JK,BBSS.csv,1599,2020-04-15,2026-12-07
+PT Bank Tabungan Negara (Persero) Tbk,BBTN.JK,BBTN.csv,4168,2009-12-17,2026-12-07
+PT Bank Neo Commerce Tbk,BBYB.JK,BBYB.csv,2928,2015-01-13,2026-12-07
+PT MNC Kapital Indonesia Tbk,BCAP.JK,BCAP.csv,6328,2001-06-08,2026-12-07
+PT Bank JTrust Indonesia Tbk,BCIC.JK,BCIC.csv,6575,2000-06-28,2026-12-07
+PT Bumi Citra Permai Tbk,BCIP.JK,BCIP.csv,4171,2009-12-11,2026-12-07
+PT Berdikari Pondasi Perkasa Tbk,BDKR.JK,BDKR.csv,893,2023-03-03,2026-12-07
+PT Bank Danamon Indonesia Tbk,BDMN.JK,BDMN.csv,5905,2003-01-22,2026-12-07
+PT Berkah Beton Sadaya Tbk,BEBS.JK,BEBS.csv,1382,2021-03-10,2026-12-04
+PT Estika Tata Tiara Tbk,BEEF.JK,BEEF.csv,1922,2019-01-10,2026-12-07
+PT Jobubu Jarum Minahasa Tbk,BEER.JK,BEER.csv,932,2023-01-06,2026-12-07
+"PT. Bank Pembangunan Daerah Banten, Tbk",BEKS.JK,BEKS.csv,6303,2001-07-13,2026-12-07
+PT Global Digital Niaga Tbk,BELI.JK,BELI.csv,975,2022-11-08,2026-12-07
+PT Trisula Textile Industries Tbk,BELL.JK,BELL.csv,2253,2017-10-04,2026-12-07
+PT Batulicin Nusantara Maritim Tbk,BESS.JK,BESS.csv,1624,2020-03-09,2026-12-07
+PT Bekasi Fajar Industrial Estate Tbk,BEST.JK,BEST.csv,3592,2012-04-10,2026-12-07
+PT BFI Finance Indonesia Tbk,BFIN.JK,BFIN.csv,6346,2001-05-15,2026-12-07
+PT Bank Ganesha Tbk,BGTG.JK,BGTG.csv,2601,2016-05-12,2026-12-07
+PT Bhakti Multi Artha Tbk,BHAT.JK,BHAT.csv,1598,2020-04-15,2026-12-04
+PT MNC Asia Holding Tbk,BHIT.JK,BHIT.csv,6374,2001-04-05,2026-12-07
+PT Binakarya Jaya Abadi Tbk,BIKA.JK,BIKA.csv,2793,2015-07-14,2026-12-04
+PT Bhineka Inovasi Ketahanan Energi Tbk,BIKE.JK,BIKE.csv,1130,2022-03-21,2026-12-07
+"PT. Primarindo Asia Infrastructure, Tbk.",BIMA.JK,BIMA.csv,6213,2001-11-15,2026-12-04
+PT Bank Ina Perdana Tbk,BINA.JK,BINA.csv,3170,2014-01-16,2026-12-07
+PT Perma Plasindo Tbk,BINO.JK,BINO.csv,1208,2021-11-25,2026-12-07
+PT Astrindo Nusantara Infrastruktur Tbk,BIPI.JK,BIPI.csv,4133,2010-02-11,2026-12-07
+PT Bhuwanatala Indah Permai Tbk,BIPP.JK,BIPP.csv,6193,2001-12-13,2026-12-07
+PT Blue Bird Tbk,BIRD.JK,BIRD.csv,2964,2014-11-05,2026-12-07
+PT BISI International Tbk,BISI.JK,BISI.csv,4791,2007-05-28,2026-12-07
+PT Bank Pembangunan Daerah Jawa Barat dan Banten Tbk,BJBR.JK,BJBR.csv,4033,2010-07-08,2026-12-07
+PT Bank Pembangunan Daerah Jawa Timur Tbk,BJTM.JK,BJTM.csv,3535,2012-07-12,2026-12-07
+PT Bukit Darmo Property Tbk,BKDP.JK,BKDP.csv,4777,2007-06-15,2026-12-07
+PT Sentul City Tbk,BKSL.JK,BKSL.csv,5214,2005-09-29,2026-12-07
+PT Bank QNB Indonesia Tbk,BKSW.JK,BKSW.csv,5949,2002-11-21,2026-12-07
+PT Superior Prima Sukses Tbk,BLES.JK,BLES.csv,582,2024-07-08,2026-12-07
+PT Trimitra Trans Persada Tbk,BLOG.JK,BLOG.csv,344,2025-07-10,2026-12-07
+PT Berlian Laju Tanker Tbk,BLTA.JK,BLTA.csv,6155,2002-02-06,2026-12-07
+PT Graha Layar Prima Tbk,BLTZ.JK,BLTZ.csv,2986,2014-10-07,2026-12-07
+PT Berkah Prima Perkasa Tbk,BLUE.JK,BLUE.csv,1795,2019-07-08,2026-12-07
+PT Bank Kasikorn Indonesia Tbk,BMAS.JK,BMAS.csv,3291,2013-07-11,2026-12-07
+PT Lavender Bina Cendikia Tbk,BMBL.JK,BMBL.csv,929,2023-01-11,2026-12-07
+PT Bundamedik Tbk,BMHS.JK,BMHS.csv,1306,2021-07-06,2026-12-07
+PT Bank Mandiri (Persero) Tbk,BMRI.JK,BMRI.csv,5782,2003-07-14,2026-12-07
+PT Bintang Mitra Semestaraya Tbk,BMSR.JK,BMSR.csv,6145,2002-02-20,2026-12-07
+PT Global Mediacom Tbk,BMTR.JK,BMTR.csv,5213,2005-09-29,2026-12-07
+PT Bank Bumi Arta Tbk,BNBA.JK,BNBA.csv,5042,2006-06-01,2026-12-07
+PT Bakrie & Brothers Tbk,BNBR.JK,BNBR.csv,6509,2000-09-28,2026-12-07
+PT Bank CIMB Niaga Tbk,BNGA.JK,BNGA.csv,5934,2002-12-11,2026-12-07
+PT Bank Maybank Indonesia Tbk,BNII.JK,BNII.csv,5456,2004-10-11,2026-12-07
+PT Bank Permata Tbk,BNLI.JK,BNLI.csv,5546,2004-06-08,2026-12-07
+PT Newport Marine Services TBK,BOAT.JK,BOAT.csv,492,2024-11-12,2026-12-07
+PT Formosa Ingredient Factory Tbk,BOBA.JK,BOBA.csv,1226,2021-11-01,2026-12-07
+PT Apollo Global Interactive Tbk,BOGA.JK,BOGA.csv,2450,2016-12-20,2026-12-07
+PT Bali Bintang Sejahtera Tbk,BOLA.JK,BOLA.csv,1809,2019-06-17,2026-12-07
+PT Garuda Metalindo Tbk,BOLT.JK,BOLT.csv,2799,2015-07-07,2026-12-07
+PT. Borneo Olah Sarana Sukses Tbk,BOSS.JK,BOSS.csv,88,2026-07-17,2026-11-19
+PT Woori Finance Indonesia Tbk,BPFI.JK,BPFI.csv,4305,2009-06-01,2026-12-07
+PT Batavia Prosperindo Internasional Tbk,BPII.JK,BPII.csv,2992,2014-09-29,2026-12-07
+PT Batavia Prosperindo Trans Tbk,BPTR.JK,BPTR.csv,2055,2018-07-09,2026-12-07
+PT Indo Kordsa Tbk,BRAM.JK,BRAM.csv,6081,2002-05-20,2026-12-04
+PT Barito Renewables Energy Tbk,BREN.JK,BREN.csv,755,2023-10-09,2026-12-07
+PT Bank Syariah Indonesia Tbk,BRIS.JK,BRIS.csv,2097,2018-05-09,2026-12-07
+PT Bumi Resources Minerals Tbk,BRMS.JK,BRMS.csv,3931,2010-12-09,2026-12-07
+PT Berlina Tbk,BRNA.JK,BRNA.csv,6499,2000-10-12,2026-12-07
+PT Barito Pacific Tbk,BRPT.JK,BRPT.csv,6055,2002-06-26,2026-12-07
+PT Raja Roti Cemerlang Tbk,BRRC.JK,BRRC.csv,455,2025-01-09,2026-12-07
+PT Wulandari Bangun Laksana Tbk,BSBK.JK,BSBK.csv,975,2022-11-08,2026-12-07
+PT Bumi Serpong Damai Tbk,BSDE.JK,BSDE.csv,4542,2008-06-06,2026-12-07
+PT Bank Sinarmas Tbk,BSIM.JK,BSIM.csv,3890,2011-02-08,2026-12-07
+PT Bintang Samudera Mandiri Lines Tbk,BSML.JK,BSML.csv,1193,2021-12-16,2026-12-07
+PT Baramulti Suksessarana Tbk,BSSR.JK,BSSR.csv,3454,2012-11-08,2026-12-07
+PT Bank of India Indonesia Tbk,BSWD.JK,BSWD.csv,6094,2002-05-02,2026-12-07
+PT Bumi Teknokultura Unggul Tbk,BTEK.JK,BTEK.csv,5562,2004-05-14,2026-12-07
+PT Betonjaya Manunggal Tbk,BTON.JK,BTON.csv,6298,2001-07-19,2026-12-07
+PT Bank SMBC Indonesia Tbk,BTPN.JK,BTPN.csv,4597,2008-03-12,2026-12-04
+PT Bank BTPN Syariah Tbk,BTPS.JK,BTPS.csv,2097,2018-05-08,2026-12-07
+PT Segar Kumala Indonesia Tbk,BUAH.JK,BUAH.csv,1039,2022-08-09,2026-12-07
+PT Budi Starch & Sweetener Tbk,BUDI.JK,BUDI.csv,6081,2002-05-20,2026-12-07
+PT Bukalapak.com Tbk.,BUKA.JK,BUKA.csv,1284,2021-08-06,2026-12-07
+PT Bukaka Teknik Utama Tbk.,BUKK.JK,BUKK.csv,2814,2015-06-29,2026-12-07
+PT Buana Lintas Lautan Tbk,BULL.JK,BULL.csv,3820,2011-05-23,2026-12-07
+PT Bumi Resources Tbk,BUMI.JK,BUMI.csv,6329,2001-06-07,2026-12-07
+PT Bukit Uluwatu Villa Tbk,BUVA.JK,BUVA.csv,4030,2010-07-12,2026-12-07
+PT Bank Victoria International Tbk,BVIC.JK,BVIC.csv,6542,2000-08-14,2026-12-07
+PT Eagle High Plantations Tbk,BWPT.JK,BWPT.csv,4203,2009-10-27,2026-12-07
+PT Bayan Resources Tbk.,BYAN.JK,BYAN.csv,4497,2008-08-12,2026-12-07
+PT Cahayaputra Asa Keramik Tbk,CAKK.JK,CAKK.csv,1972,2018-10-31,2026-12-07
+"PT Campina Ice Cream Industry, Tbk.",CAMP.JK,CAMP.csv,2198,2017-12-19,2026-12-07
+PT Capitol Nusantara Indonesia Tbk,CANI.JK,CANI.csv,3161,2014-01-16,2026-12-04
+PT Metro Healthcare Indonesia Tbk,CARE.JK,CARE.csv,1620,2020-03-13,2026-12-07
+PT Industri dan Perdagangan Bintraco Dharma Tbk,CARS.JK,CARS.csv,2373,2017-04-11,2026-12-07
+PT Capital Financial Indonesia Tbk,CASA.JK,CASA.csv,2557,2016-07-19,2026-12-07
+PT Cashlez Worldwide Indonesia Tbk,CASH.JK,CASH.csv,1587,2020-05-04,2026-12-07
+PT Cahaya Aero Services Tbk,CASS.JK,CASS.csv,3688,2011-12-05,2026-12-07
+PT Bangun Kosambi Sukses Tbk,CBDK.JK,CBDK.csv,453,2025-01-13,2026-12-07
+PT Citra Buana Prasida Tbk,CBPE.JK,CBPE.csv,932,2023-01-06,2026-12-07
+PT Cakra Buana Resources Energi Tbk,CBRE.JK,CBRE.csv,931,2023-01-09,2026-12-07
+PT Citra Borneo Utama Tbk,CBUT.JK,CBUT.csv,975,2022-11-08,2026-12-07
+PT Communication Cable Systems Indonesia Tbk,CCSI.JK,CCSI.csv,1809,2019-06-18,2026-12-07
+PT Chandra Daya Investasi TBK.,CDIA.JK,CDIA.csv,345,2025-07-09,2026-12-07
+PT Wilmar Cahaya Indonesia Tbk.,CEKA.JK,CEKA.csv,6353,2001-05-03,2026-12-07
+PT Centratama Telekomunikasi Indonesia Tbk,CENT.JK,CENT.csv,6223,2001-11-01,2026-12-07
+PT. Clipan Finance Indonesia Tbk,CFIN.JK,CFIN.csv,5789,2003-07-02,2026-12-07
+PT Citra Nusantara Gemilang Tbk,CGAS.JK,CGAS.csv,693,2024-01-08,2026-12-07
+PT Diastika Biotekindo Tbk,CHEK.JK,CHEK.csv,344,2025-07-10,2026-12-07
+PT Chemstar Indonesia Tbk,CHEM.JK,CHEM.csv,1061,2022-07-08,2026-12-07
+PT Pelita Teknologi Global Tbk,CHIP.JK,CHIP.csv,910,2023-02-08,2026-12-07
+PT Chitose Internasional Tbk,CINT.JK,CINT.csv,3059,2014-06-27,2026-12-07
+PT Cita Mineral Investindo Tbk,CITA.JK,CITA.csv,6125,2002-03-20,2026-12-07
+PT Natura City Developments Tbk,CITY.JK,CITY.csv,1994,2018-10-01,2026-12-07
+PT Citra Putra Realty Tbk,CLAY.JK,CLAY.csv,1915,2019-01-18,2026-12-07
+PT Sariguna Primatirta Tbk,CLEO.JK,CLEO.csv,2359,2017-05-05,2026-12-07
+PT Colorpak Indonesia Tbk,CLPI.JK,CLPI.csv,6201,2001-12-03,2026-12-07
+PT Citra Marga Nusaphala Persada Tbk,CMNP.JK,CMNP.csv,6280,2001-08-15,2026-12-07
+PT Cemindo Gemilang Tbk,CMNT.JK,CMNT.csv,1263,2021-09-08,2026-12-07
+PT AirAsia Indonesia Tbk,CMPP.JK,CMPP.csv,6063,2002-06-13,2026-12-04
+PT Cisarua Mountain Dairy Tbk,CMRY.JK,CMRY.csv,1201,2021-12-06,2026-12-07
+PT Exploitasi Energi Indonesia Tbk,CNKO.JK,CNKO.csv,5688,2003-11-19,2026-12-04
+PT Nusantara Sejahtera Raya Tbk,CNMA.JK,CNMA.csv,801,2023-08-02,2026-12-07
+PT Black Diamond Resources Tbk,COAL.JK,COAL.csv,1018,2022-09-07,2026-12-04
+PT Wahana Interfood Nusantara Tbk,COCO.JK,COCO.csv,1873,2019-03-20,2026-12-07
+PT Indokripto Koin Semesta Tbk,COIN.JK,COIN.csv,345,2025-07-09,2026-12-07
+PT Charoen Pokphand Indonesia Tbk,CPIN.JK,CPIN.csv,5213,2005-09-29,2026-12-07
+PT Central Proteina Prima Tbk,CPRO.JK,CPRO.csv,4914,2006-11-28,2026-12-07
+PT Toba Surimi Industries Tbk,CRAB.JK,CRAB.csv,1038,2022-08-10,2026-12-07
+PT Carsurin Tbk,CRSN.JK,CRSN.csv,817,2023-07-10,2026-12-07
+PT Catur Sentosa Adiprana Tbk,CSAP.JK,CSAP.csv,4654,2007-12-12,2026-12-07
+PT Cahayasakti Investindo Sukses Tbk,CSIS.JK,CSIS.csv,2355,2017-05-10,2026-12-07
+PT Cipta Selera Murni Tbk,CSMI.JK,CSMI.csv,1602,2020-04-09,2026-12-07
+PT Cisadane Sawit Raya Tbk,CSRA.JK,CSRA.csv,1666,2020-01-09,2026-12-07
+PT Citra Tubindo Tbk,CTBN.JK,CTBN.csv,6064,2002-06-13,2026-12-07
+PT Ciputra Development Tbk,CTRA.JK,CTRA.csv,6484,2000-11-01,2026-12-07
+PT Citatah Tbk,CTTH.JK,CTTH.csv,6289,2001-08-01,2026-12-07
+PT Petrindo Jaya Kreasi Tbk,CUAN.JK,CUAN.csv,890,2023-03-08,2026-12-07
+PT ITSEC Asia Tbk,CYBR.JK,CYBR.csv,797,2023-08-08,2026-12-07
+PT Daaz Bara Lestari Tbk,DAAZ.JK,DAAZ.csv,493,2024-11-11,2026-12-07
+PT Diamond Citra Propertindo Tbk,DADA.JK,DADA.csv,1640,2020-02-14,2026-12-07
+PT Duta Anggada Realty Tbk.,DART.JK,DART.csv,6060,2002-06-19,2026-12-07
+PT Remala Abadi Tbk,DATA.JK,DATA.csv,620,2024-05-07,2026-12-07
+PT Duta Intidaya Tbk,DAYA.JK,DAYA.csv,2568,2016-06-28,2026-12-07
+PT DCI Indonesia Tbk,DCII.JK,DCII.csv,1427,2021-01-06,2026-12-07
+PT Dewata Freightinternational Tbk,DEAL.JK,DEAL.csv,88,2026-07-17,2026-11-19
+PT Danasupra Erapacific Tbk,DEFI.JK,DEFI.csv,6354,2001-05-03,2026-12-07
+PT Caturkarda Depo Bangunan Tbk,DEPO.JK,DEPO.csv,1208,2021-11-25,2026-12-07
+PT Darma Henwa Tbk,DEWA.JK,DEWA.csv,4705,2007-09-26,2026-12-04
+PT Dewi Shri Farmindo Tbk.,DEWI.JK,DEWI.csv,1055,2022-07-18,2026-12-07
+PT Dafam Property Indonesia Tbk,DFAM.JK,DFAM.csv,2106,2018-04-27,2026-12-07
+PT Nusa Konstruksi Enjiniring Tbk,DGIK.JK,DGIK.csv,4648,2007-12-19,2026-12-07
+PT Diagnos Laboratorium Utama Tbk,DGNS.JK,DGNS.csv,1420,2021-01-15,2026-12-07
+PT Delta Giri Wacana Tbk,DGWG.JK,DGWG.csv,453,2025-01-13,2026-12-07
+PT Arkadia Digital Media Tbk,DIGI.JK,DIGI.csv,2003,2018-09-18,2026-12-04
+PT Intiland Development Tbk,DILD.JK,DILD.csv,6121,2002-03-25,2026-12-07
+PT Distribusi Voucher Nusantara Tbk,DIVA.JK,DIVA.csv,1954,2018-11-27,2026-12-07
+PT Central Omega Resources Tbk,DKFT.JK,DKFT.csv,4659,2007-12-05,2026-12-07
+PT Cipta Sarana Medika Tbk,DKHH.JK,DKHH.csv,382,2025-05-08,2026-12-07
+PT Delta Djakarta Tbk,DLTA.JK,DLTA.csv,6073,2002-05-30,2026-12-07
+PT Puradelta Lestari Tbk,DMAS.JK,DMAS.csv,2825,2015-05-29,2026-12-07
+PT Digital Mediatama Maxima Tbk,DMMX.JK,DMMX.csv,1720,2019-10-21,2026-12-07
+PT Diamond Food Indonesia Tbk,DMND.JK,DMND.csv,1657,2020-01-22,2026-12-07
+PT Bank Oke Indonesia Tbk,DNAR.JK,DNAR.csv,3050,2014-07-11,2026-12-07
+PT Indoritel Makmur Internasional Tbk.,DNET.JK,DNET.csv,6456,2000-12-12,2026-12-07
+PT Buma Internasional Grup Tbk,DOID.JK,DOID.csv,6322,2001-06-15,2026-12-07
+PT Era Media Sejahtera Tbk,DOOH.JK,DOOH.csv,856,2023-05-08,2026-12-07
+PT Global Sukses Digital Tbk,DOSS.JK,DOSS.csv,560,2024-08-07,2026-12-07
+PT Duta Pertiwi Nusantara Tbk,DPNS.JK,DPNS.csv,5213,2005-09-29,2026-12-04
+PT Dua Putra Utama Makmur Tbk,DPUM.JK,DPUM.csv,2696,2015-12-08,2026-12-07
+PT Dharma Polimetal Tbk,DRMA.JK,DRMA.csv,1191,2021-12-20,2026-12-07
+PT Dharma Samudera Fishing Industries Tbk,DSFI.JK,DSFI.csv,6426,2001-01-22,2026-12-07
+PT Dharma Satya Nusantara Tbk,DSNG.JK,DSNG.csv,3309,2013-06-14,2026-12-07
+PT Dian Swastatika Sentosa Tbk,DSSA.JK,DSSA.csv,4173,2009-12-10,2026-12-07
+PT Duta Pertiwi Tbk,DUTI.JK,DUTI.csv,6175,2002-01-09,2026-12-07
+PT Darya-Varia Laboratoria Tbk,DVLA.JK,DVLA.csv,6193,2001-12-13,2026-12-07
+PT Dwi Guna Laksana Tbk,DWGL.JK,DWGL.csv,2202,2017-12-13,2026-12-07
+PT Dyandra Media International Tbk,DYAN.JK,DYAN.csv,3365,2013-03-25,2026-12-07
+PT Eastparc Hotel Tbk,EAST.JK,EAST.csv,1794,2019-07-09,2026-12-07
+PT Electronic City Indonesia Tbk,ECII.JK,ECII.csv,3289,2013-07-03,2026-12-07
+PT Indointernet Tbk.,EDGE.JK,EDGE.csv,1403,2021-02-08,2026-12-04
+PT Ekadharma International Tbk,EKAD.JK,EKAD.csv,5214,2005-09-29,2026-12-07
+PT Data Sinergitama Jaya Tbk,ELIT.JK,ELIT.csv,932,2023-01-06,2026-12-07
+PT Pelayaran Nasional Ekalya Purnamasari Tbk,ELPI.JK,ELPI.csv,1040,2022-08-08,2026-12-07
+PT Elnusa Tbk,ELSA.JK,ELSA.csv,4620,2008-02-06,2026-12-07
+PT Bakrieland Development Tbk,ELTY.JK,ELTY.csv,6063,2002-06-13,2026-12-07
+PT Merdeka Gold Resources Tbk,EMAS.JK,EMAS.csv,293,2025-09-23,2026-12-07
+PT Megapolitan Developments Tbk,EMDE.JK,EMDE.csv,3908,2011-01-12,2026-12-07
+PT Esa Medika Mandiri Tbk,EMMI.JK,EMMI.csv,107,2026-07-08,2026-12-07
+PT Elang Mahkota Teknologi Tbk,EMTK.JK,EMTK.csv,4155,2010-01-12,2026-12-07
+PT Champ Resto Indonesia Tbk,ENAK.JK,ENAK.csv,1157,2022-02-08,2026-12-07
+PT Energi Mega Persada Tbk,ENRG.JK,ENRG.csv,5547,2004-06-07,2026-12-07
+PT Morenzo Abadi Perkasa Tbk,ENZO.JK,ENZO.csv,1501,2020-09-14,2026-12-07
+PT Megalestari Epack Sentosaraya Tbk,EPAC.JK,EPAC.csv,1550,2020-07-01,2026-12-07
+PT Enseval Putera Megatrading Tbk.,EPMT.JK,EPMT.csv,5213,2005-09-29,2026-12-07
+PT Erajaya Swasembada Tbk,ERAA.JK,ERAA.csv,3681,2011-12-14,2026-12-07
+PT Sinar Eka Selaras Tbk,ERAL.JK,ERAL.csv,797,2023-08-08,2026-12-07
+PT Eratex Djaja Tbk,ERTX.JK,ERTX.csv,6194,2001-12-13,2026-12-07
+PT Sinergi Inti Plastindo Tbk,ESIP.JK,ESIP.csv,1702,2019-11-14,2026-12-07
+PT ESSA Industries Indonesia Tbk.,ESSA.JK,ESSA.csv,3647,2012-02-01,2026-12-07
+PT Esta Multi Usaha Tbk,ESTA.JK,ESTA.csv,1624,2020-03-09,2026-12-07
+PT Ever Shine Tex Tbk,ESTI.JK,ESTI.csv,6456,2000-12-12,2026-12-07
+PT Estee Gold Feet Tbk,EURO.JK,EURO.csv,1040,2022-08-08,2026-12-07
+PT XLSMART Telecom Sejahtera Tbk,EXCL.JK,EXCL.csv,5214,2005-09-29,2026-12-07
+PT FAP Agri Tbk,FAPA.JK,FAPA.csv,1429,2021-01-04,2026-12-07
+PT Fast Food Indonesia Tbk,FAST.JK,FAST.csv,6454,2000-12-14,2026-12-07
+PT Fajar Surya Wisesa Tbk,FASW.JK,FASW.csv,6344,2001-05-15,2026-12-04
+PT.MD Entertainment Tbk,FILM.JK,FILM.csv,2033,2018-08-07,2026-12-07
+PT Fimperkasa Utama Tbk,FIMP.JK,FIMP.csv,1362,2021-04-09,2026-12-04
+PT Alfa Energi Investama Tbk,FIRE.JK,FIRE.csv,2333,2017-06-12,2026-12-04
+PT FKS Multi Agro Tbk,FISH.JK,FISH.csv,6168,2002-01-18,2026-12-07
+PT Fortune Resources Investment Tbk,FITT.JK,FITT.csv,1813,2019-06-11,2026-12-07
+PT Falmaco Nonwoven Industri Tbk,FLMC.JK,FLMC.csv,1304,2021-07-08,2026-12-07
+PT Fortune Mate Indonesia Tbk,FMII.JK,FMII.csv,6050,2002-07-03,2026-12-07
+PT Multi Garam Utama Tbk,FOLK.JK,FOLK.csv,798,2023-08-07,2026-12-07
+PT Sentra Food Indonesia Tbk,FOOD.JK,FOOD.csv,1922,2019-01-08,2026-12-04
+PT Fore Kopi Indonesia Tbk,FORE.JK,FORE.csv,398,2025-04-14,2026-12-07
+PT Fortune Indonesia Tbk,FORU.JK,FORU.csv,6168,2002-01-17,2026-12-07
+PT Lotte Chemical Titan Tbk,FPNI.JK,FPNI.csv,6123,2002-03-21,2026-12-07
+PT Fuji Finance Indonesia Tbk,FUJI.JK,FUJI.csv,1794,2019-07-09,2026-12-07
+PT Futura Energi Global Tbk,FUTR.JK,FUTR.csv,897,2023-02-27,2026-12-07
+PT Wijaya Cahaya Timber Tbk,FWCT.JK,FWCT.csv,915,2023-02-01,2026-12-07
+PT Gunawan Dianjaya Steel Tbk,GDST.JK,GDST.csv,4164,2009-12-23,2026-12-07
+PT Goodyear Indonesia Tbk,GDYR.JK,GDYR.csv,6063,2002-06-13,2026-12-07
+PT Gema Grahasarana Tbk,GEMA.JK,GEMA.csv,6022,2002-08-12,2026-12-07
+PT Golden Energy Mines Tbk,GEMS.JK,GEMS.csv,3700,2011-11-17,2026-12-07
+PT Gudang Garam Tbk,GGRM.JK,GGRM.csv,6328,2001-06-07,2026-12-07
+PT Gunung Raja Paksi Tbk,GGRP.JK,GGRP.csv,1742,2019-09-19,2026-12-07
+PT Gihon Telekomunikasi Indonesia Tbk,GHON.JK,GHON.csv,2119,2018-04-09,2026-12-07
+PT. Garuda Indonesia (Persero) Tbk,GIAA.JK,GIAA.csv,3888,2011-02-11,2026-12-07
+PT. Gajah Tunggal Tbk,GJTL.JK,GJTL.csv,6073,2002-05-30,2026-12-07
+PT Globe Kita Terang Tbk,GLOB.JK,GLOB.csv,3537,2012-07-10,2026-12-04
+PT Galva Technologies Tbk,GLVA.JK,GLVA.csv,1675,2019-12-23,2026-12-07
+PT Garuda Maintenance Facility Aero Asia Tbk,GMFI.JK,GMFI.csv,2248,2017-10-10,2026-12-07
+PT Gowa Makassar Tourism Development Tbk,GMTD.JK,GMTD.csv,6457,2000-12-11,2026-12-07
+PT Visi Telekomunikasi Infrastruktur Tbk,GOLD.JK,GOLD.csv,4034,2010-07-07,2026-12-07
+PT Intra Golflink Resorts Tbk,GOLF.JK,GOLF.csv,582,2024-07-08,2026-12-07
+PT Garudafood Putra Putri Jaya Tbk,GOOD.JK,GOOD.csv,1988,2018-10-10,2026-12-07
+PT GoTo Gojek Tokopedia Tbk,GOTO.JK,GOTO.csv,1115,2022-04-11,2026-12-07
+PT Perdana Gapuraprima Tbk,GPRA.JK,GPRA.csv,4695,2007-10-10,2026-12-07
+PT Geoprima Solusi Tbk,GPSO.JK,GPSO.csv,1265,2021-09-06,2026-12-07
+PT Ingria Pratama Capitalindo Tbk,GRIA.JK,GRIA.csv,797,2023-08-08,2026-12-07
+PT Griptha Putra Persada Tbk,GRPH.JK,GRPH.csv,685,2024-01-18,2026-12-07
+PT Graha Prima Mentari Tbk,GRPM.JK,GRPM.csv,817,2023-07-10,2026-12-07
+PT Equity Development Investment Tbk,GSMF.JK,GSMF.csv,6221,2001-11-06,2026-12-07
+PT Garda Tujuh Buana Tbk,GTBO.JK,GTBO.csv,4277,2009-07-09,2026-12-07
+PT Grahaprima Suksesmandiri Tbk,GTRA.JK,GTRA.csv,876,2023-03-30,2026-12-07
+PT GTS Internasional Tbk,GTSI.JK,GTSI.csv,1263,2021-09-08,2026-12-07
+PT Aman Agrindo Tbk,GULA.JK,GULA.csv,1043,2022-08-03,2026-12-07
+PT Gunanusa Eramandiri Tbk,GUNA.JK,GUNA.csv,581,2024-07-09,2026-12-07
+PT Greenwood Sejahtera Tbk,GWSA.JK,GWSA.csv,3673,2011-12-23,2026-12-07
+PT Gozco Plantations Tbk,GZCO.JK,GZCO.csv,4556,2008-05-15,2026-12-07
+PT Himalaya Energi Perkasa Tbk,HADE.JK,HADE.csv,5587,2004-04-12,2026-12-07
+PT Hasnur Internasional Shipping Tbk,HAIS.JK,HAIS.csv,1268,2021-09-01,2026-12-07
+PT Arsy Buana Travelindo Tbk,HAJJ.JK,HAJJ.csv,872,2023-04-05,2026-12-07
+PT Haloni Jane Tbk,HALO.JK,HALO.csv,910,2023-02-08,2026-12-07
+PT Habco Trans Maritima Tbk,HATM.JK,HATM.csv,1049,2022-07-26,2026-12-07
+PT Minahasa Membangun Hebat Tbk,HBAT.JK,HBAT.csv,798,2023-08-07,2026-12-07
+PT Radana Bhaskara Finance Tbk,HDFA.JK,HDFA.csv,3828,2011-05-10,2026-12-07
+PT Hensel Davest Indonesia Tbk,HDIT.JK,HDIT.csv,1791,2019-07-12,2026-12-07
+PT Medikaloka Hermina Tbk,HEAL.JK,HEAL.csv,2092,2018-05-17,2026-12-07
+PT Jaya Trishindo Tbk,HELI.JK,HELI.csv,2127,2018-03-28,2026-12-07
+PT DFI Retail Nusantara Tbk,HERO.JK,HERO.csv,6312,2001-06-29,2026-12-07
+PT Hexindo Adiperkasa Tbk,HEXA.JK,HEXA.csv,6031,2002-07-29,2026-12-07
+PT Hero Global Investment Tbk,HGII.JK,HGII.csv,455,2025-01-09,2026-12-07
+PT Hillcon Tbk,HILL.JK,HILL.csv,894,2023-03-01,2026-12-04
+PT Humpuss Intermoda Transportasi Tbk.,HITS.JK,HITS.csv,5213,2005-09-29,2026-12-04
+PT Hanjaya Mandala Sampoerna Tbk,HMSP.JK,HMSP.csv,6251,2001-09-25,2026-12-07
+PT Buyung Poetra Sembada Tbk,HOKI.JK,HOKI.csv,2320,2017-07-03,2026-12-07
+PT Grand House Mulia Tbk,HOMI.JK,HOMI.csv,1503,2020-09-10,2026-12-07
+PT Harapan Duta Pertiwi Tbk,HOPE.JK,HOPE.csv,1335,2021-05-24,2026-12-07
+PT Menteng Heritage Realty Tbk,HRME.JK,HRME.csv,1855,2019-04-12,2026-12-07
+PT Hartadinata Abadi Tbk,HRTA.JK,HRTA.csv,2326,2017-06-22,2026-12-07
+PT Harum Energy Tbk,HRUM.JK,HRUM.csv,3975,2010-10-06,2026-12-07
+PT Humpuss Maritim Internasional Tbk,HUMI.JK,HUMI.csv,796,2023-08-09,2026-12-07
+PT Ecocare Indo Pasifik Tbk,HYGN.JK,HYGN.csv,669,2024-02-13,2026-12-07
+PT Karya Pacific Energy Tbk,IATA.JK,IATA.csv,4968,2006-09-13,2026-12-07
+PT Intan Baru Prana Tbk,IBFN.JK,IBFN.csv,2930,2014-12-22,2026-12-04
+PT Indo Boga Sukses Tbk,IBOS.JK,IBOS.csv,1106,2022-04-25,2026-12-07
+PT Inti Bangun Sejahtera Tbk,IBST.JK,IBST.csv,3503,2012-08-31,2026-12-04
+PT Indofood CBP Sukses Makmur Tbk,ICBP.JK,ICBP.csv,6506,2000-10-02,2026-12-07
+PT Island Concepts Indonesia Tbk,ICON.JK,ICON.csv,4832,2007-03-26,2026-12-07
+PT Idea Indonesia Akademi Tbk,IDEA.JK,IDEA.csv,1261,2021-09-09,2026-12-04
+PT Indonesia Pondasi Raya Tbk,IDPR.JK,IDPR.csv,2694,2015-12-10,2026-12-07
+PT Indonesia Fibreboard Industry Tbk,IFII.JK,IFII.csv,1684,2019-12-10,2026-12-07
+PT Ifishdeco Tbk,IFSH.JK,IFSH.csv,1687,2019-12-05,2026-12-07
+PT Champion Pacific Indonesia Tbk,IGAR.JK,IGAR.csv,6472,2000-11-16,2026-12-04
+PT Intikeramik Alamasri Industri Tbk,IKAI.JK,IKAI.csv,6193,2001-12-13,2026-12-07
+PT Era Mandiri Cemerlang Tbk,IKAN.JK,IKAN.csv,1642,2020-02-12,2026-12-07
+PT Sumi Indo Kabel Tbk,IKBI.JK,IKBI.csv,6093,2002-05-03,2026-12-07
+PT Ikapharmindo Putramas Tbk,IKPM.JK,IKPM.csv,733,2023-11-08,2026-12-07
+PT Indomobil Sukses Internasional Tbk,IMAS.JK,IMAS.csv,6194,2001-12-13,2026-12-07
+PT Indomobil Multi Jasa Tbk,IMJS.JK,IMJS.csv,3183,2013-12-11,2026-12-07
+PT Impack Pratama Industri Tbk,IMPC.JK,IMPC.csv,2935,2014-12-17,2026-12-07
+PT Indofarma Tbk,INAF.JK,INAF.csv,6363,2001-04-18,2026-12-04
+PT Indal Aluminium Industry Tbk,INAI.JK,INAI.csv,6092,2002-05-03,2026-12-07
+PT Indo Komoditi Korpora Tbk,INCF.JK,INCF.csv,6062,2002-06-14,2026-12-04
+PT Intanwijaya Internasional Tbk,INCI.JK,INCI.csv,6414,2001-02-08,2026-12-07
+PT Vale Indonesia Tbk,INCO.JK,INCO.csv,5213,2005-09-29,2026-12-07
+PT Indofood Sukses Makmur Tbk,INDF.JK,INDF.csv,6507,2000-10-02,2026-12-07
+PT Royalindo Investa Wijaya Tbk,INDO.JK,INDO.csv,1664,2020-01-13,2026-12-07
+PT. Indo-Rama Synthetics Tbk,INDR.JK,INDR.csv,6074,2002-05-30,2026-12-07
+PT Indospring Tbk,INDS.JK,INDS.csv,6254,2001-09-20,2026-12-07
+PT Tanah Laut Tbk,INDX.JK,INDX.csv,6336,2001-05-28,2026-12-04
+PT. Indika Energy Tbk,INDY.JK,INDY.csv,4540,2008-06-11,2026-12-07
+PT Sinergi Inti Andalan Prima Tbk,INET.JK,INET.csv,808,2023-07-24,2026-12-07
+PT Indah Kiat Pulp & Paper Tbk,INKP.JK,INKP.csv,6453,2000-12-14,2026-12-07
+PT Inocycle Technology Group Tbk,INOV.JK,INOV.csv,1793,2019-07-10,2026-12-07
+PT Bank Artha Graha Internasional Tbk,INPC.JK,INPC.csv,6121,2002-03-25,2026-12-07
+PT Indonesian Paradise Property Tbk,INPP.JK,INPP.csv,5099,2006-03-14,2026-12-07
+PT Indah Prakasa Sentosa Tbk,INPS.JK,INPS.csv,2120,2018-04-06,2026-12-07
+PT Toba Pulp Lestari Tbk,INRU.JK,INRU.csv,4660,2007-12-03,2026-12-04
+PT Intraco Penta Tbk,INTA.JK,INTA.csv,6479,2000-11-07,2026-12-04
+PT Inter Delta Tbk,INTD.JK,INTD.csv,6075,2002-05-29,2026-12-07
+PT Indocement Tunggal Prakarsa Tbk,INTP.JK,INTP.csv,6459,2000-12-06,2026-12-07
+PT Sumber Sinergi Makmur Tbk,IOTF.JK,IOTF.csv,756,2023-10-06,2026-12-07
+PT Era Graharealty Tbk,IPAC.JK,IPAC.csv,1309,2021-06-30,2026-12-04
+PT Indonesia Kendaraan Terminal Tbk,IPCC.JK,IPCC.csv,2054,2018-07-09,2026-12-07
+PT Jasa Armada Indonesia Tbk,IPCM.JK,IPCM.csv,2195,2017-12-22,2026-12-07
+PT Indopoly Swakarsa Industry Tbk,IPOL.JK,IPOL.csv,4032,2010-07-09,2026-12-07
+PT Indo Pureco Pratama Tbk,IPPE.JK,IPPE.csv,1197,2021-12-09,2026-12-04
+PT MNC Vision Networks Tbk,IPTV.JK,IPTV.csv,1795,2019-07-08,2026-12-07
+PT Itama Ranoraya Tbk,IRRA.JK,IRRA.csv,1724,2019-10-15,2026-12-07
+PT Folago Global Nusantara Tbk,IRSX.JK,IRSX.csv,911,2023-02-07,2026-12-07
+PT Isra Presisi Indonesia Tbk,ISAP.JK,ISAP.csv,952,2022-12-09,2026-12-07
+PT Indosat Tbk,ISAT.JK,ISAT.csv,5604,2004-03-18,2026-12-07
+PT Indo American Seafoods Tbk,ISEA.JK,ISEA.csv,582,2024-07-08,2026-12-07
+PT Steel Pipe Industry of Indonesia Tbk,ISSP.JK,ISSP.csv,3385,2013-02-22,2026-12-07
+PT Indonesian Tobacco Tbk,ITIC.JK,ITIC.csv,1797,2019-07-04,2026-12-07
+PT Sumber Energi Andalan Tbk,ITMA.JK,ITMA.csv,4660,2007-12-04,2026-12-07
+PT Indo Tambangraya Megah Tbk,ITMG.JK,ITMG.csv,4650,2007-12-18,2026-12-07
+PT Jhonlin Agro Raya Tbk,JARR.JK,JARR.csv,1042,2022-08-04,2026-12-07
+PT. Jasnita Telekomindo Tbk,JAST.JK,JAST.csv,1832,2019-05-16,2026-12-07
+PT Informasi Teknologi Indonesia Tbk,JATI.JK,JATI.csv,856,2023-05-08,2026-12-07
+PT Jaya Agra Wattie Tbk,JAWA.JK,JAWA.csv,3814,2011-05-30,2026-12-07
+PT Armada Berjaya Trans Tbk,JAYA.JK,JAYA.csv,1892,2019-02-21,2026-12-07
+PT Jembo Cable Company Tbk,JECC.JK,JECC.csv,6224,2001-11-01,2026-12-07
+PT Nitrasanata Dharma,JECX.JK,JECX.csv,108,2026-07-07,2026-12-07
+PT Niramas Utama Tbk.,JELI.JK,JELI.csv,108,2026-07-07,2026-12-07
+PT Graha Andrasentra Propertindo Tbk,JGLE.JK,JGLE.csv,2565,2016-06-29,2026-12-07
+PT Jakarta International Hotels & Development Tbk,JIHD.JK,JIHD.csv,5565,2004-05-12,2026-12-07
+PT Jaya Konstruksi Manggala Pratama Tbk,JKON.JK,JKON.csv,4660,2007-12-04,2026-12-07
+PT Asuransi Jiwa Syariah Jasa Mitra Abadi Tbk,JMAS.JK,JMAS.csv,2198,2017-12-18,2026-12-04
+PT Japfa Comfeed Indonesia Tbk,JPFA.JK,JPFA.csv,6420,2001-01-31,2026-12-07
+"PT Jaya Real Property, Tbk.",JRPT.JK,JRPT.csv,5214,2005-09-29,2026-12-07
+PT Jasa Marga (Persero) Tbk,JSMR.JK,JSMR.csv,4675,2007-11-12,2026-12-07
+PT Jakarta Setiabudi Internasional Tbk,JSPT.JK,JSPT.csv,6092,2002-05-06,2026-12-07
+PT Jasuindo Tiga Perkasa Tbk,JTPE.JK,JTPE.csv,6106,2002-04-16,2026-12-07
+PT Kimia Farma Tbk,KAEF.JK,KAEF.csv,6308,2001-07-05,2026-12-07
+PT Jantra Grupo Indonesia Tbk,KAQI.JK,KAQI.csv,416,2025-03-10,2026-12-07
+PT Meratus Jasa Prima Tbk,KARW.JK,KARW.csv,6153,2002-02-07,2026-12-04
+PT Darmi Bersaudara Tbk,KAYU.JK,KAYU.csv,1796,2019-07-04,2026-12-04
+PT Karya Bersama Anugerah Tbk,KBAG.JK,KBAG.csv,1603,2020-04-08,2026-12-07
+PT KMI Wire and Cable Tbk,KBLI.JK,KBLI.csv,5214,2005-09-29,2026-12-07
+PT Kabelindo Murni Tbk,KBLM.JK,KBLM.csv,6227,2001-10-26,2026-12-07
+PT First Media Tbk,KBLV.JK,KBLV.csv,6379,2001-03-28,2026-12-07
+PT Kedawung Setia Industrial Tbk,KDSI.JK,KDSI.csv,6581,2000-06-20,2026-12-07
+PT Puri Sentul Permai Tbk,KDTN.JK,KDTN.csv,974,2022-11-09,2026-12-07
+PT Kencana Energi Lestari Tbk,KEEN.JK,KEEN.csv,1755,2019-09-02,2026-12-07
+PT Mulia Boga Raya Tbk,KEJU.JK,KEJU.csv,1695,2019-11-25,2026-12-07
+PT Ketrosden Triasmitra,KETR.JK,KETR.csv,973,2022-11-10,2026-12-07
+PT Keramika Indonesia Assosiasi Tbk,KIAS.JK,KIAS.csv,4660,2007-12-03,2026-12-04
+PT Kedaung Indah Can Tbk,KICI.JK,KICI.csv,6093,2002-05-03,2026-12-07
+PT Kawasan Industri Jababeka Tbk,KIJA.JK,KIJA.csv,6251,2001-09-25,2026-12-07
+PT Hoffmen Cleanindo Tbk,KING.JK,KING.csv,904,2023-02-16,2026-12-07
+PT Kino Indonesia Tbk,KINO.JK,KINO.csv,2693,2015-12-11,2026-12-07
+PT Kioson Komersial Indonesia Tbk,KIOS.JK,KIOS.csv,2252,2017-10-05,2026-12-07
+PT Krida Jaringan Nusantara Tbk,KJEN.JK,KJEN.csv,1800,2019-07-01,2026-12-07
+PT Kusuma Kemindo Sentosa Tbk,KKES.JK,KKES.csv,1040,2022-08-08,2026-12-07
+PT Resource Alam Indonesia Tbk,KKGI.JK,KKGI.csv,5214,2005-09-29,2026-12-07
+PT Pelayaran Kurnia Lautan Semesta Tbk,KLAS.JK,KLAS.csv,834,2023-06-12,2026-12-07
+PT Kalbe Farma Tbk.,KLBF.JK,KLBF.csv,5672,2003-12-15,2026-12-07
+PT Klinko Karya Imaji Tbk,KLIN.JK,KLIN.csv,1039,2022-08-09,2026-12-07
+"PT Kurniamitra Duta Sentosa, Tbk",KMDS.JK,KMDS.csv,1506,2020-09-07,2026-12-07
+PT Kirana Megatara Tbk,KMTR.JK,KMTR.csv,2328,2017-06-20,2026-12-07
+PT Kobexindo Tractors Tbk,KOBX.JK,KOBX.csv,3539,2012-07-05,2026-12-07
+PT Kokoh Exa Nusantara Tbk,KOCI.JK,KOCI.csv,756,2023-10-06,2026-12-07
+PT Kokoh Inti Arebama Tbk,KOIN.JK,KOIN.csv,4579,2008-04-09,2026-12-04
+PT Koka Indonesia Tbk,KOKA.JK,KOKA.csv,753,2023-10-11,2026-12-07
+PT Perdana Bangun Pusaka Tbk,KONI.JK,KONI.csv,6141,2002-02-26,2026-12-07
+PT Mitra Energi Persada Tbk,KOPI.JK,KOPI.csv,6351,2001-04-24,2026-12-07
+PT DMS Propertindo Tbk,KOTA.JK,KOTA.csv,1794,2019-07-09,2026-12-07
+PT MNC Tourism Indonesia Tbk,KPIG.JK,KPIG.csv,6638,2000-03-30,2026-12-07
+PT Krakatau Steel (Persero) Tbk,KRAS.JK,KRAS.csv,3949,2010-11-10,2026-12-07
+PT Quantum Clovera Investama Tbk,KREN.JK,KREN.csv,6053,2002-06-28,2026-12-07
+PT Bangun Karya Perkasa Jaya Tbk,KRYA.JK,KRYA.csv,1049,2022-07-26,2026-12-07
+PT Kentanix Supra International Tbk,KSIX.JK,KSIX.csv,456,2025-01-08,2026-12-07
+PT Ace Oldfields Tbk,KUAS.JK,KUAS.csv,1231,2021-10-25,2026-12-07
+PT Green Power Group Tbk,LABA.JK,LABA.csv,1324,2021-06-10,2026-12-07
+PT UBC Medical Indonesia Tbk,LABS.JK,LABS.csv,580,2024-07-10,2026-12-07
+PT Jasa Berdikari Logistics Tbk,LAJU.JK,LAJU.csv,918,2023-01-27,2026-12-07
+PT Trimitra Propertindo Tbk,LAND.JK,LAND.csv,2021,2018-08-23,2026-12-07
+PT Leyand International Tbk,LAPD.JK,LAPD.csv,6299,2001-07-18,2026-12-07
+PT LCK Global Kedaton Tbk,LCKM.JK,LCKM.csv,2177,2018-01-16,2026-12-04
+PT Logindo Samudramakmur Tbk.,LEAD.JK,LEAD.csv,3182,2013-12-11,2026-12-07
+PT Imago Mulia Persada Tbk,LFLO.JK,LFLO.csv,1365,2021-04-07,2026-12-07
+PT MSIG Life Insurance Indonesia Tbk,LIFE.JK,LIFE.csv,1794,2019-07-09,2026-12-07
+PT Link Net Tbk,LINK.JK,LINK.csv,3011,2014-09-01,2026-12-07
+PT Lion Metal Works Tbk,LION.JK,LION.csv,6102,2002-04-22,2026-12-07
+PT Homeco Victoria Makmur Tbk,LIVE.JK,LIVE.csv,670,2024-02-12,2026-12-07
+PT Lupromax Pelumas Indonesia Tbk,LMAX.JK,LMAX.csv,796,2023-08-09,2026-12-07
+PT Langgeng Makmur Industri Tbk,LMPI.JK,LMPI.csv,6454,2000-12-14,2026-12-07
+PT Lionmesh Prima Tbk,LMSH.JK,LMSH.csv,6101,2002-04-22,2026-12-04
+PT Logisticsplus International Tbk,LOPI.JK,LOPI.csv,753,2023-10-11,2026-12-07
+PT Lippo Cikarang Tbk,LPCK.JK,LPCK.csv,6122,2002-03-25,2026-12-07
+PT Lippo General Insurance Tbk,LPGI.JK,LPGI.csv,6345,2001-05-16,2026-12-07
+PT Multi Prima Sejahtera Tbk,LPIN.JK,LPIN.csv,5989,2002-09-25,2026-12-07
+PT Lippo Karawaci Tbk,LPKR.JK,LPKR.csv,5214,2005-09-29,2026-12-07
+PT Star Pacific Tbk,LPLI.JK,LPLI.csv,6454,2000-12-14,2026-12-07
+PT MDS Retailing Tbk,LPPF.JK,LPPF.csv,5213,2005-09-29,2026-12-07
+PT Lenox Pasifik Investama Tbk,LPPS.JK,LPPS.csv,6475,2000-11-15,2026-12-07
+PT Eka Sari Lorena Transport Tbk,LRNA.JK,LRNA.csv,2985,2014-10-07,2026-12-07
+PT Perusahaan Perkebunan London Sumatra Indonesia Tbk,LSIP.JK,LSIP.csv,6101,2002-04-22,2026-12-07
+PT Lautan Luas Tbk,LTLS.JK,LTLS.csv,6420,2001-01-31,2026-12-07
+PT Sentral Mitra Informatika Tbk,LUCK.JK,LUCK.csv,1952,2018-11-28,2026-12-07
+PT Lima Dua Lima Tiga Tbk,LUCY.JK,LUCY.csv,1345,2021-05-05,2026-12-07
+PT Mandiri Herindo Adiperkasa Tbk,MAHA.JK,MAHA.csv,807,2023-07-25,2026-12-07
+PT Malindo Feedmill Tbk,MAIN.JK,MAIN.csv,5121,2006-02-10,2026-12-07
+PT Manggung Polahraya Tbk,MANG.JK,MANG.csv,690,2024-01-11,2026-12-07
+PT Map Aktif Adiperkasa Tbk,MAPA.JK,MAPA.csv,2057,2018-07-05,2026-12-07
+PT Map Boga Adiperkasa Tbk,MAPB.JK,MAPB.csv,2326,2017-06-22,2026-12-07
+PT. Mitra Adiperkasa Tbk,MAPI.JK,MAPI.csv,5434,2004-11-10,2026-12-07
+PT Mahaka Radio Integra Tbk,MARI.JK,MARI.csv,2653,2016-02-11,2026-12-04
+PT Mark Dynamics Indonesia Tbk,MARK.JK,MARK.csv,2311,2017-07-13,2026-12-07
+PT Bank Multiarta Sentosa Tbk,MASB.JK,MASB.csv,1310,2021-06-30,2026-12-07
+PT Maxindo Karya Anugerah Tbk,MAXI.JK,MAXI.csv,834,2023-06-12,2026-12-07
+PT Bank Mayapada Internasional Tbk,MAYA.JK,MAYA.csv,5214,2005-09-29,2026-12-07
+PT Mitrabara Adiperdana Tbk,MBAP.JK,MBAP.csv,2991,2014-09-29,2026-12-07
+PT Merdeka Battery Materials Tbk.,MBMA.JK,MBMA.csv,864,2023-04-18,2026-12-07
+PT Mitrabahtera Segara Sejati Tbk,MBSS.JK,MBSS.csv,3850,2011-04-06,2026-12-07
+PT Martina Berto Tbk,MBTO.JK,MBTO.csv,3907,2011-01-13,2026-12-07
+PT M Cash Integrasi Tbk,MCAS.JK,MCAS.csv,2232,2017-11-01,2026-12-07
+PT Prima Andalan Mandiri Tbk,MCOL.JK,MCOL.csv,1264,2021-09-07,2026-12-07
+PT Bank China Construction Bank Indonesia Tbk,MCOR.JK,MCOR.csv,4766,2007-07-03,2026-12-07
+PT Intermedia Capital Tbk,MDIA.JK,MDIA.csv,3102,2014-04-11,2026-12-07
+PT Daya Intiguna Yasa Tbk,MDIY.JK,MDIY.csv,466,2024-12-19,2026-12-07
+PT Merdeka Copper Gold Tbk,MDKA.JK,MDKA.csv,2812,2015-06-19,2026-12-07
+PT Emdeki Utama Tbk,MDKI.JK,MDKI.csv,2259,2017-09-25,2026-12-07
+PT Medela Potentia Tbk,MDLA.JK,MDLA.csv,397,2025-04-15,2026-12-07
+PT Modernland Realty Tbk,MDLN.JK,MDLN.csv,6203,2001-11-29,2026-12-07
+PT Modern Internasional Tbk,MDRN.JK,MDRN.csv,6101,2002-04-22,2026-12-04
+PT Medco Energi Internasional Tbk,MEDC.JK,MEDC.csv,6591,2000-06-06,2026-12-07
+PT Hetzer Medical Indonesia Tbk,MEDS.JK,MEDS.csv,1038,2022-08-10,2026-12-07
+PT Bank Mega Tbk,MEGA.JK,MEGA.csv,5214,2005-09-29,2026-12-07
+PT Harta Djaya Karya Tbk,MEJA.JK,MEJA.csv,670,2024-02-12,2026-12-07
+PT Menn Teknologi Indonesia Tbk,MENN.JK,MENN.csv,863,2023-04-18,2026-12-04
+PT Merry Riana Edukasi Tbk,MERI.JK,MERI.csv,344,2025-07-10,2026-12-07
+PT Merck Tbk,MERK.JK,MERK.csv,6093,2002-05-03,2026-12-07
+PT Multifiling Mitra Indonesia Tbk,MFMI.JK,MFMI.csv,3916,2010-12-29,2026-12-04
+PT NexAI Digital Infrastruktur Tbk,MGLV.JK,MGLV.csv,1326,2021-06-08,2026-12-07
+PT Magna Investama Mandiri Tbk,MGNA.JK,MGNA.csv,2993,2014-09-29,2026-12-07
+PT Mahkota Group Tbk,MGRO.JK,MGRO.csv,2051,2018-07-12,2026-12-07
+PT Multi Hanna Kreasindo Tbk,MHKI.JK,MHKI.csv,634,2024-04-16,2026-12-07
+PT Multi Indocitra Tbk,MICE.JK,MICE.csv,5157,2005-12-21,2026-12-07
+PT Midi Utama Indonesia Tbk,MIDI.JK,MIDI.csv,3937,2010-11-30,2026-12-07
+PT Mitra Keluarga Karyasehat Tbk,MIKA.JK,MIKA.csv,2870,2015-03-24,2026-12-07
+PT Sanurhasta Mitra Tbk,MINA.JK,MINA.csv,2361,2017-05-02,2026-12-07
+PT SINAR TERANG MANDIRI Tbk,MINE.JK,MINE.csv,416,2025-03-10,2026-12-07
+PT Mitra International Resources Tbk,MIRA.JK,MIRA.csv,5213,2005-09-29,2026-12-07
+PT Mitra Investindo Tbk,MITI.JK,MITI.csv,6501,2000-10-10,2026-12-07
+PT Multikarya Asia Pasifik Raya Tbk,MKAP.JK,MKAP.csv,670,2024-02-12,2026-12-07
+PT Mitra Komunikasi Nusantara Tbk,MKNT.JK,MKNT.csv,2726,2015-10-26,2026-12-04
+PT Metropolitan Kentjana Tbk,MKPI.JK,MKPI.csv,4275,2009-07-13,2026-12-07
+PT Menthobi Karyatama Raya Tbk,MKTR.JK,MKTR.csv,975,2022-11-08,2026-12-07
+PT Multi Bintang Indonesia Tbk,MLBI.JK,MLBI.csv,6154,2002-02-07,2026-12-07
+PT Mulia Industrindo Tbk,MLIA.JK,MLIA.csv,6470,2000-11-22,2026-12-07
+PT Multipolar Tbk,MLPL.JK,MLPL.csv,5214,2005-09-29,2026-12-07
+PT Multipolar Technology Tbk,MLPT.JK,MLPT.csv,3287,2013-07-08,2026-12-07
+PT Multi Medika Internasional Tbk,MMIX.JK,MMIX.csv,955,2022-12-06,2026-12-07
+PT Mega Manunggal Property Tbk,MMLP.JK,MMLP.csv,2816,2015-06-12,2026-12-07
+PT. Media Nusantara Citra Tbk,MNCN.JK,MNCN.csv,4772,2007-06-22,2026-12-07
+PT Madusari Murni Indah Tbk,MOLI.JK,MOLI.csv,2016,2018-08-31,2026-12-07
+PT Mora Telematika Indonesia Tbk,MORA.JK,MORA.csv,1039,2022-08-08,2026-12-04
+PT Mitra Pedagang Indonesia Tbk,MPIX.JK,MPIX.csv,671,2024-02-07,2026-12-07
+PT Mitra Pinasthika Mustika Tbk,MPMX.JK,MPMX.csv,3320,2013-05-29,2026-12-07
+PT Megapower Makmur Tbk,MPOW.JK,MPOW.csv,2316,2017-07-06,2026-12-07
+PT Matahari Putra Prima Tbk,MPPA.JK,MPPA.csv,6499,2000-10-12,2026-12-07
+PT Maha Properti Indonesia Tbk,MPRO.JK,MPRO.csv,1987,2018-10-10,2026-12-07
+PT MPX Logistics International Tbk,MPXL.JK,MPXL.csv,855,2023-05-09,2026-12-07
+PT Mustika Ratu Tbk,MRAT.JK,MRAT.csv,6027,2002-08-05,2026-12-07
+PT Maskapai Reasuransi Indonesia Tbk,MREI.JK,MREI.csv,5213,2005-09-29,2026-12-04
+PT Multisarana Intan Eduka Tbk,MSIE.JK,MSIE.csv,795,2023-08-10,2026-12-07
+PT MNC Digital Entertainment Tbk,MSIN.JK,MSIN.csv,2075,2018-06-08,2026-12-07
+PT Multi Spunindo Jaya Tbk,MSJA.JK,MSJA.csv,691,2024-01-10,2026-12-07
+PT MNC Sky Vision Tbk,MSKY.JK,MSKY.csv,3538,2012-07-09,2026-12-07
+PT Mastersystem Infotama Tbk,MSTI.JK,MSTI.csv,733,2023-11-08,2026-12-07
+PT Metrodata Electronics Tbk,MTDL.JK,MTDL.csv,6576,2000-06-27,2026-12-07
+PT Dayamitra Telekomunikasi Tbk.,MTEL.JK,MTEL.csv,1211,2021-11-22,2026-12-07
+PT Capitalinc Investment Tbk,MTFN.JK,MTFN.csv,5873,2003-03-06,2026-12-04
+PT Metropolitan Land Tbk,MTLA.JK,MTLA.csv,3800,2011-06-20,2026-12-07
+PT Murni Sadar Tbk,MTMH.JK,MTMH.csv,1109,2022-04-20,2026-12-07
+PT Meta Epsi Tbk.,MTPS.JK,MTPS.csv,1856,2019-04-10,2026-12-04
+PT Metro Realty Tbk,MTSM.JK,MTSM.csv,5916,2003-01-06,2026-12-04
+PT Malacca Trust Wuwungan Insurance Tbk,MTWI.JK,MTWI.csv,2248,2017-10-11,2026-12-07
+PT Mutuagung Lestari Tbk,MUTU.JK,MUTU.csv,796,2023-08-09,2026-12-07
+PT Samindo Resources Tbk,MYOH.JK,MYOH.csv,6401,2001-02-26,2026-12-07
+PT Mayora Indah Tbk,MYOR.JK,MYOR.csv,6470,2000-11-22,2026-12-07
+PT Asia Pacific Investama Tbk,MYTX.JK,MYTX.csv,6213,2001-11-15,2026-12-04
+PT Adiwarna Anugerah Abadi Tbk,NAIK.JK,NAIK.csv,491,2024-11-13,2026-12-07
+PT Nanotech Indonesia Global Tbk,NANO.JK,NANO.csv,1137,2022-03-10,2026-12-07
+PT Andalan Perkasa Abadi Tbk,NASA.JK,NASA.csv,2295,2017-08-07,2026-12-07
+PT Wahana Inti Makmur Tbk,NASI.JK,NASI.csv,1196,2021-12-13,2026-12-07
+PT Olympus Strategic Indonesia Tbk,NATO.JK,NATO.csv,1915,2019-01-18,2026-12-07
+PT Hassana Boga Sejahtera Tbk,NAYZ.JK,NAYZ.csv,912,2023-02-06,2026-12-07
+PT Trimegah Bangun Persada Tbk,NCKL.JK,NCKL.csv,868,2023-04-12,2026-12-07
+PT Pelayaran Nelly Dwi Putri Tbk,NELY.JK,NELY.csv,3474,2012-10-11,2026-12-07
+PT Esta Indonesia Tbk,NEST.JK,NEST.csv,559,2024-08-08,2026-12-07
+PT MDTV Media Technologies Tbk,NETV.JK,NETV.csv,1165,2022-01-26,2026-12-07
+PT NFC Indonesia Tbk,NFCX.JK,NFCX.csv,2051,2018-07-12,2026-12-07
+PT Adhi Kartiko Pratama Tbk,NICE.JK,NICE.csv,692,2024-01-09,2026-12-07
+PT Charnic Capital Tbk,NICK.JK,NICK.csv,2101,2018-05-02,2026-12-07
+PT PAM Mineral Tbk,NICL.JK,NICL.csv,1303,2021-07-09,2026-12-07
+PT Pelat Timah Nusantara Tbk,NIKL.JK,NIKL.csv,4170,2009-12-14,2026-12-07
+PT Techno9 Indonesia Tbk,NINE.JK,NINE.csv,956,2022-12-05,2026-12-07
+PT City Retail Developments Tbk,NIRO.JK,NIRO.csv,3494,2012-09-13,2026-12-07
+PT Bank OCBC NISP Tbk,NISP.JK,NISP.csv,5892,2003-02-10,2026-12-07
+PT Bank Nationalnobu Tbk,NOBU.JK,NOBU.csv,3328,2013-05-20,2026-12-07
+PT Nusa Palapa Gemilang Tbk,NPGF.JK,NPGF.csv,1360,2021-04-14,2026-12-07
+PT Nusa Raya Cipta Tbk,NRCA.JK,NRCA.csv,3300,2013-06-27,2026-12-07
+PT Nusantara Sawit Sejahtera Tbk,NSSS.JK,NSSS.csv,888,2023-03-10,2026-12-07
+PT Nusatama Berkah Tbk,NTBK.JK,NTBK.csv,1156,2022-02-09,2026-12-07
+PT Nusantara Almazia Tbk,NZIA.JK,NZIA.csv,1738,2019-09-25,2026-12-07
+PT Maharaksa Biru Energi Tbk,OASA.JK,OASA.csv,2559,2016-07-18,2026-12-07
+PT Brigit Biofarmaka Technologi Tbk,OBAT.JK,OBAT.csv,453,2025-01-13,2026-12-07
+PT OBM Drilchem Tbk,OBMD.JK,OBMD.csv,1199,2021-12-08,2026-12-07
+PT Indo Oil Perkasa Tbk,OILS.JK,OILS.csv,1265,2021-09-06,2026-12-07
+PT Ancora Indonesia Resources Tbk,OKAS.JK,OKAS.csv,5071,2006-04-20,2026-12-07
+PT Atlas Nexus Group Tbk,OLIV.JK,OLIV.csv,1097,2022-05-17,2026-12-07
+PT Jayamas Medica Industri Tbk,OMED.JK,OMED.csv,975,2022-11-08,2026-12-07
+PT Indonesia Prima Property Tbk,OMRE.JK,OMRE.csv,6113,2002-04-05,2026-12-07
+PT Optima Prima Metal Sinergi Tbk,OPMS.JK,OPMS.csv,1740,2019-09-23,2026-12-07
+PT Abadi Nusantara Hijau Investama Tbk,PACK.JK,PACK.csv,910,2023-02-08,2026-12-07
+PT Personel Alih Daya Tbk,PADA.JK,PADA.csv,953,2022-12-08,2026-12-07
+PT Minna Padi Investama Sekuritas Tbk,PADI.JK,PADI.csv,3663,2012-01-09,2026-12-07
+PT Provident Investasi Bersama Tbk,PALM.JK,PALM.csv,3474,2012-10-12,2026-12-07
+PT Bima Sakti Pertiwi Tbk,PAMG.JK,PAMG.csv,1796,2019-07-05,2026-12-07
+PT Pantai Indah Kapuk Dua Tbk,PANI.JK,PANI.csv,2004,2018-09-18,2026-12-07
+PT Panorama Sentrawisata Tbk,PANR.JK,PANR.csv,6255,2001-09-19,2026-12-07
+PT Panin Sekuritas Tbk,PANS.JK,PANS.csv,6592,2000-06-02,2026-12-07
+PT Cipta Perdana Lancar Tbk,PART.JK,PART.csv,583,2024-07-05,2026-12-07
+PT Panca Budi Idaman Tbk,PBID.JK,PBID.csv,2203,2017-12-13,2026-12-07
+PT Pan Brothers Tbk,PBRX.JK,PBRX.csv,5912,2003-01-13,2026-12-07
+PT Paramita Bangun Sarana Tbk,PBSA.JK,PBSA.csv,2509,2016-09-28,2026-12-07
+PT Prima Cakrawala Abadi Tbk,PCAR.JK,PCAR.csv,2190,2017-12-29,2026-12-07
+PT Destinasi Tirta Nusantara Tbk,PDES.JK,PDES.csv,4521,2008-07-08,2026-12-07
+PT Primadaya Plastisindo Tbk,PDPP.JK,PDPP.csv,974,2022-11-09,2026-12-07
+PT Panca Global Kapital Tbk,PEGE.JK,PEGE.csv,5280,2005-06-24,2026-12-07
+PT Phapros Tbk,PEHA.JK,PEHA.csv,1932,2018-12-26,2026-12-07
+PT. Penta Valent Tbk,PEVE.JK,PEVE.csv,921,2023-01-24,2026-12-07
+PT Perusahaan Gas Negara (Persero) Tbk,PGAS.JK,PGAS.csv,5671,2003-12-15,2026-12-07
+PT Pertamina Geothermal Energy Tbk,PGEO.JK,PGEO.csv,898,2023-02-24,2026-12-07
+PT Bahtera Bumi Raya Tbk,PGJO.JK,PGJO.csv,1659,2020-01-20,2026-12-07
+PT Pembangunan Graha Lestari Indah Tbk,PGLI.JK,PGLI.csv,6164,2002-01-23,2026-12-07
+PT Pradiksi Gunatama Tbk,PGUN.JK,PGUN.csv,1546,2020-07-07,2026-12-07
+PT Pelangi Indah Canindo Tbk,PICO.JK,PICO.csv,6057,2002-06-24,2026-12-07
+PT Oxala Energy International Tbk,PIPA.JK,PIPA.csv,870,2023-04-10,2026-12-07
+PT Pembangunan Jaya Ancol Tbk,PJAA.JK,PJAA.csv,5528,2004-07-02,2026-12-07
+PT Pelayaran Jaya Hidup Baru TBK,PJHB.JK,PJHB.csv,261,2025-11-06,2026-12-07
+PT Paragon Karya Perkasa Tbk,PKPK.JK,PKPK.csv,4760,2007-07-11,2026-12-07
+PT Planet Properindo Jaya Tbk,PLAN.JK,PLAN.csv,1500,2020-09-15,2026-12-07
+PT Plaza Indonesia Realty Tbk,PLIN.JK,PLIN.csv,5213,2005-09-29,2026-12-04
+PT Putra Mandiri Jembar Tbk,PMJS.JK,PMJS.csv,1678,2019-12-18,2026-12-07
+PT Panca Mitra Multiperdana Tbk,PMMP.JK,PMMP.csv,1435,2020-12-18,2026-12-04
+PT Prima Multi Usaha Indonesia Tbk,PMUI.JK,PMUI.csv,344,2025-07-10,2026-12-07
+PT Bank Pan Indonesia Tbk,PNBN.JK,PNBN.csv,6006,2002-09-03,2026-12-07
+PT Bank Panin Dubai Syariah Tbk,PNBS.JK,PNBS.csv,3170,2014-01-15,2026-12-07
+PT AEP Pinago Plantations Tbk,PNGO.JK,PNGO.csv,1511,2020-08-31,2026-12-07
+PT Paninvest Tbk,PNIN.JK,PNIN.csv,5810,2003-06-03,2026-12-07
+PT Panin Financial Tbk,PNLF.JK,PNLF.csv,5772,2003-07-28,2026-12-07
+PT Pudjiadi and Sons Tbk,PNSE.JK,PNSE.csv,6372,2001-04-09,2026-12-07
+PT Pool Advista Finance Tbk,POLA.JK,POLA.csv,1960,2018-11-16,2026-12-07
+PT Pollux Hotels Group Tbk,POLI.JK,POLI.csv,1921,2019-01-10,2026-12-07
+PT Pollux Properties Indonesia Tbk,POLL.JK,POLL.csv,2051,2018-07-11,2026-12-04
+PT Golden Flower Tbk,POLU.JK,POLU.csv,1803,2019-06-26,2026-12-07
+PT Asia Pacific Fibers Tbk,POLY.JK,POLY.csv,6063,2002-06-13,2026-12-04
+PT Nusantara Pelabuhan Handal Tbk,PORT.JK,PORT.csv,2390,2017-03-16,2026-12-07
+PT Cikarang Listrindo Tbk,POWR.JK,POWR.csv,2577,2016-06-14,2026-12-07
+PT Prima Globalindo Logistik Tbk,PPGL.JK,PPGL.csv,1537,2020-07-20,2026-12-07
+PT PP Presisi Tbk,PPRE.JK,PPRE.csv,2216,2017-11-24,2026-12-07
+PT Paperocks Indonesia Tbk,PPRI.JK,PPRI.csv,797,2023-08-08,2026-12-07
+PT Pembangunan Perumahan Properti Tbk,PPRO.JK,PPRO.csv,2840,2015-05-19,2026-12-07
+PT Famon Awal Bros Sedaya Tbk,PRAY.JK,PRAY.csv,975,2022-11-08,2026-12-07
+PT Prodia Widyahusada Tbk,PRDA.JK,PRDA.csv,2456,2016-12-09,2026-12-07
+PT Prodia Diagnostic Line Tbk,PRDL.JK,PRDL.csv,106,2026-07-09,2026-12-07
+PT Royal Prima Tbk,PRIM.JK,PRIM.csv,2091,2018-05-17,2026-12-07
+PT J Resources Asia Pasifik Tbk,PSAB.JK,PSAB.csv,5839,2003-04-23,2026-12-07
+PT Pancaran Samudera Transport Tbk,PSAT.JK,PSAT.csv,346,2025-07-08,2026-12-07
+PT Prasidha Aneka Niaga Tbk,PSDN.JK,PSDN.csv,5839,2003-04-24,2026-12-07
+PT Palma Serasih Tbk,PSGO.JK,PSGO.csv,1695,2019-11-25,2026-12-07
+PT Red Planet Indonesia Tbk,PSKT.JK,PSKT.csv,4661,2007-12-03,2026-12-07
+PT IMC Pelita Logistik Tbk,PSSI.JK,PSSI.csv,2209,2017-12-05,2026-12-07
+PT Bukit Asam (Persero) Tbk,PTBA.JK,PTBA.csv,5926,2002-12-23,2026-12-07
+PT Djasa Ubersakti Tbk,PTDU.JK,PTDU.csv,1442,2020-12-08,2026-12-04
+PT Indo Straits Tbk,PTIS.JK,PTIS.csv,3785,2011-07-13,2026-12-07
+PT Mitra Pack Tbk,PTMP.JK,PTMP.csv,892,2023-03-06,2026-12-07
+PT Master Print Tbk,PTMR.JK,PTMR.csv,516,2024-10-08,2026-12-04
+PT PP (Persero) Tbk,PTPP.JK,PTPP.csv,4133,2010-02-09,2026-12-04
+PT Pulau Subur Tbk,PTPS.JK,PTPS.csv,755,2023-10-09,2026-12-07
+PT Pratama Widya Tbk,PTPW.JK,PTPW.csv,1645,2020-02-07,2026-12-07
+PT Petrosea Tbk,PTRO.JK,PTRO.csv,6093,2002-05-03,2026-12-07
+PT Sat Nusapersada Tbk,PTSN.JK,PTSN.csv,4678,2007-11-08,2026-12-07
+PT Pioneerindo Gourmet International Tbk,PTSP.JK,PTSP.csv,5214,2005-09-29,2026-12-07
+PT Pudjiadi Prestige Tbk,PUDP.JK,PUDP.csv,6122,2002-03-25,2026-12-07
+PT Putra Rajawali Kencana Tbk,PURA.JK,PURA.csv,1652,2020-01-29,2026-12-07
+PT Puri Global Sukses Tbk,PURI.JK,PURI.csv,1505,2020-09-08,2026-12-07
+PT Pakuwon Jati Tbk,PWON.JK,PWON.csv,5213,2005-09-29,2026-12-07
+PT Pyridam Farma Tbk,PYFA.JK,PYFA.csv,6235,2001-10-16,2026-12-07
+PT Sarimelati Kencana Tbk,PZZA.JK,PZZA.csv,2087,2018-05-23,2026-12-07
+PT Tripar Multivision Plus Tbk,RAAM.JK,RAAM.csv,856,2023-05-08,2026-12-07
+PT Sari Kreasi Boga Tbk,RAFI.JK,RAFI.csv,1040,2022-08-05,2026-12-04
+PT Rukun Raharja Tbk,RAJA.JK,RAJA.csv,5905,2003-01-22,2026-12-07
+PT Ramayana Lestari Sentosa Tbk,RALS.JK,RALS.csv,5448,2004-10-22,2026-12-07
+PT Supra Boga Lestari Tbk,RANC.JK,RANC.csv,3560,2012-06-07,2026-12-07
+PT Rans Entertainmen Indonesia Tbk,RANS.JK,RANS.csv,105,2026-07-10,2026-12-07
+PT Raharja Energi Cepu Tbk,RATU.JK,RATU.csv,456,2025-01-08,2026-12-07
+PT Ristia Bintang Mahkotasejati Tbk,RBMS.JK,RBMS.csv,6526,2000-09-04,2026-12-07
+PT Utama Radar Cahaya Tbk,RCCC.JK,RCCC.csv,1044,2022-08-02,2026-12-07
+PT Roda Vivatex Tbk,RDTX.JK,RDTX.csv,6358,2001-04-27,2026-12-07
+PT Repower Asia Indonesia Tbk,REAL.JK,REAL.csv,1686,2019-12-06,2026-12-07
+PT Graha Mitra Asia Tbk,RELF.JK,RELF.csv,826,2023-06-22,2026-12-07
+PT Reliance Sekuritas Indonesia Tbk,RELI.JK,RELI.csv,5313,2005-05-10,2026-12-07
+PT Kian Santang Muliatama Tbk,RGAS.JK,RGAS.csv,733,2023-11-08,2026-12-07
+PT Ricky Putra Globalindo Tbk,RICY.JK,RICY.csv,6470,2000-11-21,2026-12-07
+PT Rig Tenders Indonesia Tbk,RIGS.JK,RIGS.csv,5494,2004-08-18,2026-12-07
+PT Jaya Sukses Makmur Sentosa Tbk,RISE.JK,RISE.csv,2055,2018-07-09,2026-12-07
+PT Abadi Lestari Indonesia Tbk,RLCO.JK,RLCO.csv,239,2025-12-08,2026-12-07
+PT RMK Energy Tbk,RMKE.JK,RMKE.csv,1200,2021-12-07,2026-12-07
+PT Royaltama Mulia Kontraktorindo Tbk,RMKO.JK,RMKO.csv,803,2023-07-31,2026-12-07
+PT Rockfields Properti Indonesia Tbk.,ROCK.JK,ROCK.csv,1503,2020-09-10,2026-12-07
+PT Pikko Land Development Tbk,RODA.JK,RODA.csv,6231,2001-10-22,2026-12-07
+PT Aracord Nusantara Group Tbk,RONY.JK,RONY.csv,1602,2020-04-09,2026-12-07
+PT Nippon Indosari Corpindo Tbk,ROTI.JK,ROTI.csv,4040,2010-06-28,2026-12-07
+PT Charlie Hospital Semarang Tbk,RSCH.JK,RSCH.csv,784,2023-08-28,2026-12-07
+PT Kedoya Adyaraya Tbk,RSGK.JK,RSGK.csv,1263,2021-09-08,2026-12-07
+PT Radiant Utama Interinsco Tbk,RUIS.JK,RUIS.csv,5013,2006-07-12,2026-12-07
+PT Global Sukses Solusi Tbk,RUNS.JK,RUNS.csv,1263,2021-09-08,2026-12-07
+PT Steady Safe Tbk,SAFE.JK,SAFE.csv,6358,2001-04-27,2026-12-07
+PT Saptausaha Gemilangindah Tbk,SAGE.JK,SAGE.csv,890,2023-03-08,2026-12-07
+PT Sarana Meditama Metropolitan Tbk,SAME.JK,SAME.csv,3407,2013-01-25,2026-12-07
+"PT Saraswanti Anugerah Makmur, Tbk",SAMF.JK,SAMF.csv,1609,2020-03-31,2026-12-07
+PT Satria Antaran Prima Tbk,SAPX.JK,SAPX.csv,1993,2018-10-03,2026-12-07
+PT Kota Satu Properti Tbk,SATU.JK,SATU.csv,1970,2018-11-05,2026-12-07
+PT Surya Biru Murni Acetylene Tbk,SBMA.JK,SBMA.csv,1263,2021-09-08,2026-12-07
+PT Supreme Cable Manufacturing & Commerce Tbk,SCCO.JK,SCCO.csv,6122,2002-03-25,2026-12-07
+PT Surya Citra Media Tbk,SCMA.JK,SCMA.csv,6041,2002-07-16,2026-12-07
+PT Selaras Citra Nusantara Perkasa Tbk,SCNP.JK,SCNP.csv,1506,2020-09-07,2026-12-07
+PT Sidomulyo Selaras Tbk,SDMU.JK,SDMU.csv,3786,2011-07-12,2026-12-07
+PT Millennium Pharmacon International Tbk,SDPC.JK,SDPC.csv,6266,2001-09-03,2026-12-07
+PT Bank Woori Saudara Indonesia 1906 Tbk,SDRA.JK,SDRA.csv,4901,2006-12-15,2026-12-07
+PT Semacom Integrated Tbk,SEMA.JK,SEMA.csv,1177,2022-01-10,2026-12-07
+PT Surya Fajar Capital Tbk,SFAN.JK,SFAN.csv,1807,2019-06-20,2026-12-07
+PT Sumber Global Energy Tbk,SGER.JK,SGER.csv,1523,2020-08-10,2026-12-07
+PT Prime Agri Resources Tbk,SGRO.JK,SGRO.csv,4776,2007-06-18,2026-12-07
+PT Hotel Sahid Jaya International Tbk,SHID.JK,SHID.csv,6334,2001-05-31,2026-12-07
+PT Sillo Maritime Perdana Tbk,SHIP.JK,SHIP.csv,2575,2016-06-16,2026-12-07
+PT Sigma Energy Compressindo Tbk,SICO.JK,SICO.csv,1116,2022-04-08,2026-12-07
+PT Industri Jamu dan Farmasi Sido Muncul Tbk,SIDO.JK,SIDO.csv,3178,2013-12-18,2026-12-07
+PT Siloam International Hospitals Tbk,SILO.JK,SILO.csv,3244,2013-09-12,2026-12-07
+PT Salim Ivomas Pratama Tbk,SIMP.JK,SIMP.csv,3807,2011-06-09,2026-12-07
+PT Singaraja Putra Tbk,SINI.JK,SINI.csv,1706,2019-11-08,2026-12-07
+PT Sreeya Sewu Indonesia Tbk,SIPD.JK,SIPD.csv,5560,2004-05-19,2026-12-07
+PT Sekar Bumi Tbk,SKBM.JK,SKBM.csv,3483,2012-09-28,2026-12-07
+PT Sekar Laut Tbk,SKLT.JK,SKLT.csv,6470,2000-11-22,2026-12-07
+PT Superkrane Mitra Utama Tbk,SKRN.JK,SKRN.csv,1987,2018-10-11,2026-12-07
+PT Gaya Abadi Sempurna Tbk,SLIS.JK,SLIS.csv,1730,2019-10-07,2026-12-07
+PT Sinar Mas Agro Resources and Technology Tbk,SMAR.JK,SMAR.csv,6502,2000-10-09,2026-12-07
+PT Semen Baturaja (Persero) Tbk,SMBR.JK,SMBR.csv,3292,2013-06-28,2026-12-07
+PT Solusi Bangun Indonesia Tbk,SMCB.JK,SMCB.csv,6177,2002-01-04,2026-12-04
+PT Suryamas Dutamakmur Tbk,SMDM.JK,SMDM.csv,6358,2001-04-27,2026-12-07
+PT Samudera Indonesia Tbk,SMDR.JK,SMDR.csv,6194,2001-12-13,2026-12-07
+PT Sumber Mineral Global Abadi Tbk,SMGA.JK,SMGA.csv,677,2024-01-30,2026-12-07
+PT Semen Indonesia (Persero) Tbk,SMGR.JK,SMGR.csv,5214,2005-09-29,2026-12-07
+PT Sarana Mitra Luas Tbk,SMIL.JK,SMIL.csv,852,2023-05-12,2026-12-07
+PT Satyamitra Kemas Lestari Tbk,SMKL.JK,SMKL.csv,1792,2019-07-11,2026-12-07
+PT Sumber Mas Konstruksi Tbk,SMKM.JK,SMKM.csv,1138,2022-03-09,2026-12-07
+PT Sinergi Multi Lestarindo Tbk,SMLE.JK,SMLE.csv,691,2024-01-10,2026-12-07
+PT Sinar Mas Multiartha Tbk,SMMA.JK,SMMA.csv,5876,2003-03-04,2026-12-07
+PT Golden Eagle Energy Tbk,SMMT.JK,SMMT.csv,4661,2007-12-03,2026-12-07
+PT Summarecon Agung Tbk,SMRA.JK,SMRA.csv,6021,2002-08-13,2026-12-07
+PT Selamat Sempurna Tbk,SMSM.JK,SMSM.csv,6177,2002-01-07,2026-12-07
+PT Sunter Lakeside Hotel Tbk,SNLK.JK,SNLK.csv,1371,2021-03-29,2026-12-07
+PT Soechi Lines Tbk,SOCI.JK,SOCI.csv,2944,2014-12-03,2026-12-07
+PT Solusi Environment Asia Tbk,SOFA.JK,SOFA.csv,1546,2020-07-07,2026-12-07
+PT Soho Global Health Tbk,SOHO.JK,SOHO.csv,1505,2020-09-08,2026-12-07
+PT Xolare RCR Energy TBK,SOLA.JK,SOLA.csv,619,2024-05-08,2026-12-07
+PT Sona Topas Tourism Industry Tbk,SONA.JK,SONA.csv,6612,2000-05-08,2026-12-07
+PT Alsok Indonesia Services Tbk,SOSS.JK,SOSS.csv,1968,2018-11-06,2026-12-07
+PT Satria Mega Kencana Tbk,SOTS.JK,SOTS.csv,1943,2018-12-11,2026-12-07
+PT Mitra Tirta Buwana Tbk,SOUL.JK,SOUL.csv,931,2023-01-06,2026-12-04
+PT Suparma Tbk,SPMA.JK,SPMA.csv,6566,2000-07-11,2026-12-07
+PT Soraya Berjaya Indonesia Tbk,SPRE.JK,SPRE.csv,585,2024-07-03,2026-12-07
+PT Surya Pertiwi Tbk,SPTO.JK,SPTO.csv,2094,2018-05-14,2026-12-07
+PT Wilton Makmur Indonesia Tbk.,SQMI.JK,SQMI.csv,5517,2004-07-16,2026-12-07
+PT Sejahteraraya Anugrahjaya Tbk,SRAJ.JK,SRAJ.csv,3848,2011-04-11,2026-12-07
+PT Indo Acidatama Tbk,SRSN.JK,SRSN.csv,6287,2001-08-06,2026-12-07
+PT Saratoga Investama Sedaya Tbk,SRTG.JK,SRTG.csv,3302,2013-06-26,2026-12-07
+PT Surya Semesta Internusa Tbk,SSIA.JK,SSIA.csv,6121,2002-03-25,2026-12-07
+PT Sawit Sumbermas Sarana Tbk.,SSMS.JK,SSMS.csv,3181,2013-12-12,2026-12-07
+PT Sunson Textile Manufacturer Tbk,SSTM.JK,SSTM.csv,6111,2002-04-09,2026-12-07
+PT Sumber Tani Agung Resources Tbk,STAA.JK,STAA.csv,1137,2022-03-10,2026-12-07
+PT Calculus Global Ventures Tbk,STAR.JK,STAR.csv,3785,2011-07-13,2026-12-07
+PT Lovina Beach Brewery Tbk,STRK.JK,STRK.csv,754,2023-10-10,2026-12-07
+PT Siantar Top Tbk,STTP.JK,STTP.csv,6189,2001-12-20,2026-12-07
+PT SLJ Global Tbk,SULI.JK,SULI.csv,6063,2002-06-13,2026-12-07
+PT Sunindo Pratama Tbk,SUNI.JK,SUNI.csv,931,2023-01-09,2026-12-07
+PT Super Bank Indonesia Tbk,SUPA.JK,SUPA.csv,232,2025-12-17,2026-12-07
+PT Solusi Tunas Pratama Tbk,SUPR.JK,SUPR.csv,3726,2011-10-11,2026-12-04
+PT Super Energy Tbk,SURE.JK,SURE.csv,1991,2018-10-05,2026-12-07
+PT Maja Agung Latexindo Tbk,SURI.JK,SURI.csv,712,2023-12-07,2026-12-07
+PT Sriwahana Adityakarta Tbk,SWAT.JK,SWAT.csv,2066,2018-06-20,2026-12-04
+PT Saraswanti Indoland Development Tbk,SWID.JK,SWID.csv,1062,2022-07-07,2026-12-07
+PT Tunas Alfin Tbk,TALF.JK,TALF.csv,3160,2014-01-17,2026-12-07
+PT Lancartama Sejati Tbk,TAMA.JK,TAMA.csv,1644,2020-02-10,2026-12-07
+PT Pelayaran Tamarin Samudra Tbk,TAMU.JK,TAMU.csv,2356,2017-05-10,2026-12-07
+PT Triputra Agro Persada Tbk,TAPG.JK,TAPG.csv,1362,2021-04-12,2026-12-07
+PT Agung Semesta Sejahtera Tbk,TARA.JK,TARA.csv,3051,2014-07-11,2026-12-07
+PT Express Transindo Utama Tbk,TAXI.JK,TAXI.csv,3459,2012-11-02,2026-12-07
+PT Jaya Swarasa Agung Tbk,TAYS.JK,TAYS.csv,1200,2021-12-06,2026-12-04
+PT Tower Bersama Infrastructure Tbk,TBIG.JK,TBIG.csv,3961,2010-10-26,2026-12-07
+PT Tunas Baru Lampung Tbk,TBLA.JK,TBLA.csv,6225,2001-10-31,2026-12-07
+PT Tembaga Mulia Semanan Tbk,TBMS.JK,TBMS.csv,6374,2001-04-05,2026-12-07
+PT. Mandom Indonesia Tbk,TCID.JK,TCID.csv,6603,2000-05-19,2026-12-07
+PT Transcoal Pacific Tbk,TCPI.JK,TCPI.csv,2055,2018-07-06,2026-12-07
+PT Dana Brata Luhur Tbk,TEBE.JK,TEBE.csv,1700,2019-11-18,2026-12-07
+PT Telefast Indonesia Tbk,TFAS.JK,TFAS.csv,1744,2019-09-17,2026-12-07
+PT Tifico Fiber Indonesia Tbk,TFCO.JK,TFCO.csv,5214,2005-09-29,2026-12-07
+PT Tigaraksa Satria Tbk,TGKA.JK,TGKA.csv,5235,2005-08-30,2026-12-07
+PT. Terregra Asia Energy Tbk,TGRA.JK,TGRA.csv,2352,2017-05-16,2026-12-04
+PT Platinum Wahab Nusantara Tbk,TGUK.JK,TGUK.csv,817,2023-07-10,2026-12-07
+PT KDB Tifa Finance Tbk,TIFA.JK,TIFA.csv,3786,2011-07-12,2026-12-07
+PT TIMAH Tbk,TINS.JK,TINS.csv,6389,2001-03-14,2026-12-07
+PT Tira Austenite Tbk,TIRA.JK,TIRA.csv,6464,2000-11-30,2026-12-07
+PT Tirta Mahakam Resources Tbk,TIRT.JK,TIRT.csv,6604,2000-05-16,2026-12-04
+PT Pabrik Kertas Tjiwi Kimia Tbk,TKIM.JK,TKIM.csv,6465,2000-11-28,2026-12-07
+PT Teladan Prima Agro Tbk,TLDN.JK,TLDN.csv,1114,2022-04-12,2026-12-07
+Perusahaan Perseroan (Persero) PT Telekomunikasi Indonesia Tbk,TLKM.JK,TLKM.csv,5465,2004-09-28,2026-12-07
+PT Temas Tbk.,TMAS.JK,TMAS.csv,5214,2005-09-29,2026-12-07
+PT Tempo Inti Media Tbk,TMPO.JK,TMPO.csv,6435,2001-01-09,2026-12-07
+PT Trimuda Nuansa Citra Tbk,TNCA.JK,TNCA.csv,2062,2018-06-28,2026-12-07
+PT TBS Energi Utama Tbk,TOBA.JK,TOBA.csv,3539,2012-07-06,2026-12-07
+PT Rohartindo Nusantara Luas Tbk,TOOL.JK,TOOL.csv,1039,2022-08-09,2026-12-07
+PT Totalindo Eka Persada Tbk,TOPS.JK,TOPS.csv,2328,2017-06-19,2026-12-04
+PT Topindo Solusi Komunika Tbk,TOSK.JK,TOSK.csv,671,2024-02-07,2026-12-07
+PT Total Bangun Persada Tbk,TOTL.JK,TOTL.csv,5003,2006-07-25,2026-12-07
+PT Surya Toto Indonesia Tbk,TOTO.JK,TOTO.csv,5851,2003-04-08,2026-12-07
+PT Sarana Menara Nusantara Tbk.,TOWR.JK,TOWR.csv,4116,2010-03-08,2026-12-07
+PT Chandra Asri Pacific Tbk,TPIA.JK,TPIA.csv,6013,2002-08-23,2026-12-07
+PT Trans Power Marine Tbk,TPMA.JK,TPMA.csv,3388,2013-02-20,2026-12-07
+PT Cerestar Indonesia Tbk,TRGU.JK,TRGU.csv,1061,2022-07-08,2026-12-07
+PT Trimegah Sekuritas Indonesia Tbk,TRIM.JK,TRIM.csv,6621,2000-04-24,2026-12-07
+PT Perintis Triniti Properti Tbk,TRIN.JK,TRIN.csv,1662,2020-01-15,2026-12-07
+PT Trisula International Tbk,TRIS.JK,TRIS.csv,3544,2012-07-02,2026-12-07
+PT Transkon Jaya Tbk,TRJA.JK,TRJA.csv,1513,2020-08-27,2026-12-07
+PT Teknologi Karya Digital Nusa Tbk,TRON.JK,TRON.csv,890,2023-03-08,2026-12-07
+PT Trias Sentosa Tbk,TRST.JK,TRST.csv,6501,2000-10-10,2026-12-07
+PT Triniti Dinamik Tbk,TRUE.JK,TRUE.csv,1324,2021-06-10,2026-12-07
+PT Guna Timur Raya Tbk,TRUK.JK,TRUK.csv,2085,2018-05-24,2026-12-04
+PT Trust Finance Indonesia Tbk,TRUS.JK,TRUS.csv,5944,2002-11-28,2026-12-07
+PT Tempo Scan Pacific Tbk,TSPC.JK,TSPC.csv,5214,2005-09-29,2026-12-07
+PT Asuransi Tugu Pratama Indonesia Tbk,TUGU.JK,TUGU.csv,2085,2018-05-28,2026-12-07
+PT King Tire Indonesia Tbk,TYRE.JK,TYRE.csv,856,2023-05-08,2026-12-07
+PT Pakuan Tbk,UANG.JK,UANG.csv,1547,2020-07-06,2026-12-07
+PT Uni-Charm Indonesia Tbk,UCID.JK,UCID.csv,1676,2019-12-20,2026-12-07
+PT Agro Bahari Nusantara Tbk,UDNG.JK,UDNG.csv,739,2023-10-31,2026-12-07
+PT Damai Sejahtera Abadi Tbk,UFOE.JK,UFOE.csv,1409,2021-02-01,2026-12-07
+PT Ultrajaya Milk Industry & Trading Company Tbk,ULTJ.JK,ULTJ.csv,5213,2005-09-29,2026-12-07
+PT Unggul Indah Cahaya Tbk,UNIC.JK,UNIC.csv,6507,2000-10-02,2026-12-07
+PT Ulima Nitra Tbk,UNIQ.JK,UNIQ.csv,1385,2021-03-08,2026-12-07
+PT Bakrie Sumatera Plantations Tbk,UNSP.JK,UNSP.csv,5439,2004-11-04,2026-12-07
+PT Terang Dunia Internusa Tbk,UNTD.JK,UNTD.csv,671,2024-02-07,2026-12-07
+PT United Tractors Tbk,UNTR.JK,UNTR.csv,6525,2000-09-05,2026-12-07
+PT Unilever Indonesia Tbk,UNVR.JK,UNVR.csv,5745,2003-09-03,2026-12-07
+PT Urban Jakarta Propertindo Tbk.,URBN.JK,URBN.csv,1944,2018-12-10,2026-12-07
+PT Trimegah Karya Pratama Tbk,UVCR.JK,UVCR.csv,1292,2021-07-27,2026-12-07
+PT Vastland Indonesia Tbk,VAST.JK,VAST.csv,910,2023-02-08,2026-12-07
+PT Verona Indah Pictures Tbk,VERN.JK,VERN.csv,517,2024-10-08,2026-12-07
+PT Victoria Care Indonesia Tbk,VICI.JK,VICI.csv,1437,2020-12-17,2026-12-07
+PT Victoria Investama Tbk,VICO.JK,VICO.csv,3295,2013-07-08,2026-12-07
+PT Victoria Insurance Tbk,VINS.JK,VINS.csv,2746,2015-09-28,2026-12-07
+PT Satu Visi Putra Tbk,VISI.JK,VISI.csv,660,2024-02-27,2026-12-07
+PT Visi Media Asia Tbk,VIVA.JK,VIVA.csv,3697,2011-11-21,2026-12-07
+PT VKTR Teknologi Mobilitas Tbk,VKTR.JK,VKTR.csv,829,2023-06-19,2026-12-07
+PT Voksel Electric Tbk,VOKS.JK,VOKS.csv,6125,2002-03-19,2026-12-07
+PT Mizuho Leasing Indonesia Tbk,VRNA.JK,VRNA.csv,4530,2008-06-25,2026-12-07
+PT Venteny Fortuna International Tbk,VTNY.JK,VTNY.csv,948,2022-12-15,2026-12-07
+PT Wahana Pronatural Tbk,WAPO.JK,WAPO.csv,6318,2001-06-22,2026-12-07
+PT BSA Logistics Indonesia Tbk,WBSA.JK,WBSA.csv,163,2026-04-10,2026-12-07
+PT Wijaya Karya Bangunan Gedung Tbk,WEGE.JK,WEGE.csv,2211,2017-11-30,2026-12-07
+PT WEHA Transportasi Indonesia Tbk,WEHA.JK,WEHA.csv,4787,2007-06-04,2026-12-07
+PT Wira Global Solusi Tbk,WGSH.JK,WGSH.csv,1201,2021-12-06,2026-12-07
+Pt Wicaksana Overseas International Tbk,WICO.JK,WICO.csv,6373,2001-04-05,2026-12-04
+PT Widiant Jaya Krenindo Tbk,WIDI.JK,WIDI.csv,817,2023-07-10,2026-12-07
+PT Solusi Sinergi Digital Tbk,WIFI.JK,WIFI.csv,1430,2020-12-30,2026-12-07
+PT Wismilak Inti Makmur Tbk,WIIM.JK,WIIM.csv,3425,2012-12-26,2026-12-07
+PT Wijaya Karya (Persero) Tbk,WIKA.JK,WIKA.csv,4684,2007-10-29,2026-12-04
+PT HATTEN BALI Tbk,WINE.JK,WINE.csv,930,2023-01-10,2026-12-07
+PT Winner Nusantara Jaya Tbk,WINR.JK,WINR.csv,1106,2022-04-25,2026-12-07
+PT Wintermar Offshore Marine Tbk,WINS.JK,WINS.csv,3938,2010-11-29,2026-12-07
+PT WIR ASIA Tbk,WIRG.JK,WIRG.csv,1120,2022-04-04,2026-12-07
+PT Widodo Makmur Perkasa Tbk,WMPP.JK,WMPP.csv,1201,2021-12-06,2026-12-07
+PT Widodo Makmur Unggas Tbk,WMUU.JK,WMUU.csv,1408,2021-02-02,2026-12-07
+PT Wahana Ottomitra Multiartha Tbk,WOMF.JK,WOMF.csv,5412,2004-12-13,2026-12-07
+PT Integra Indocabinet Tbk,WOOD.JK,WOOD.csv,2326,2017-06-22,2026-12-07
+PT Ginting Jaya Energi Tbk,WOWS.JK,WOWS.csv,1706,2019-11-08,2026-12-07
+PT Waskita Beton Precast Tbk,WSBP.JK,WSBP.csv,2513,2016-09-20,2026-12-04
+PT Wijaya Karya Beton Tbk,WTON.JK,WTON.csv,3105,2014-04-08,2026-12-07
+PT Yelooo Integra Datanet Tbk,YELO.JK,YELO.csv,1975,2018-10-29,2026-12-07
+PT Asuransi Digital Bersama TBK,YOII.JK,YOII.csv,456,2025-01-08,2026-12-07
+PT Yanaprima Hastapersada Tbk,YPAS.JK,YPAS.csv,4602,2008-03-05,2026-12-07
+PT Yulie Sekuritas Indonesia Tbk,YULE.JK,YULE.csv,5412,2004-12-10,2026-12-07
+PT Yupi Indo Jelly Gum Tbk,YUPI.JK,YUPI.csv,405,2025-03-25,2026-12-07
+PT Bersama Zatta Jaya Tbk,ZATA.JK,ZATA.csv,973,2022-11-10,2026-12-07
+PT Dosni Roha Indonesia Tbk,ZBRA.JK,ZBRA.csv,5213,2005-09-29,2026-12-04
+PT Kapuas Prima Coal Tbk,ZINC.JK,ZINC.csv,2243,2017-10-16,2026-12-04
+PT Mega Perintis Tbk,ZONE.JK,ZONE.csv,1941,2018-12-13,2026-12-07
+PT Zyrexindo Mandiri Buana Tbk,ZYRX.JK,ZYRX.csv,1370,2021-03-30,2026-12-07

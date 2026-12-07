@@ -1,0 +1,10 @@
+{
+  "081318729725": {
+    "admin": false,
+    "device_locked": false
+  },
+  "VoltAge": {
+    "admin": true,
+    "device_locked": false
+  }
+}

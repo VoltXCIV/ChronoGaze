@@ -1,0 +1,260 @@
+"""Database auto update: bring every price file recorded in Tag DB.xlsx up to date.
+
+The files are the ones in the "file_name" column of the "IDX Tag" and "Other Tag" sheets
+(shared.tag_db.load_db_files), stored in data/. Each existing file is updated with the
+same rule as the chart's Load (shared.price_update: the last bar is replaced by Yahoo's,
+newer bars are appended, older rows are never touched). A listed file that does not
+exist yet is downloaded in full (shared.ohlc_downloader, raw prices).
+
+Schedule: every day at 12:10 and 16:10 WIB, while ChronoGaze is running
+(start_scheduler(), started once by app.py). A slot missed because the app was down is
+still run when the app comes back within SLOT_GRACE of it.
+
+Run once by hand from the project folder:
+    .venv\\Scripts\\python -m shared.db_update
+"""
+from __future__ import annotations
+
+import json
+import os
+import threading
+import time
+from datetime import datetime, timedelta
+from pathlib import Path
+from typing import Callable
+
+import pandas as pd
+
+from shared.activity_log import STATE_DIR, now_wib
+from shared.config import DATA_DIR
+from shared.price_update import UpdateResult, fetch_yahoo, update_price_file
+
+SCHEDULE = ("12:10", "16:10")          # WIB, every day (crypto trades on weekends too)
+SLOT_GRACE = timedelta(hours=3)        # a slot is still run this long after its time
+BATCH = 80                             # symbols per Yahoo request
+RECENT_DAYS = 30                       # batch-fetched window; staler files are fetched one by one
+STATUS_PATH = STATE_DIR / "db_update_status.json"
+LOCK_PATH = STATE_DIR / "db_update.lock"
+LOCK_STALE = timedelta(hours=3)
+
+_running = threading.Lock()
+_progress: dict = {}
+
+
+# ---------------------------------------------------------------- status
+def read_status(path: Path = STATUS_PATH) -> dict:
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def _write_status(status: dict, path: Path = STATUS_PATH) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(status, ensure_ascii=False, indent=1), encoding="utf-8")
+    os.replace(tmp, path)
+
+
+def progress() -> dict:
+    """{"running": bool, "done": n, "total": n, "current": "BBCA.csv", "trigger": ...} of this process."""
+    return dict(_progress, running=_running.locked())
+
+
+# ---------------------------------------------------------------- lock across processes
+def _take_file_lock(path: Path = LOCK_PATH) -> bool:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        if path.exists() and datetime.now() - datetime.fromtimestamp(path.stat().st_mtime) > LOCK_STALE:
+            path.unlink()        # left behind by a crashed run
+        fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+    except FileExistsError:
+        return False
+    os.write(fd, str(os.getpid()).encode())
+    os.close(fd)
+    return True
+
+
+# ---------------------------------------------------------------- fetching
+def _one(raw: pd.DataFrame) -> pd.DataFrame:
+    """One symbol's yf.download columns -> the shape fetch_yahoo returns."""
+    df = raw.reset_index().rename(columns={"Adj Close": "AdjClose"})
+    df = df.rename(columns={df.columns[0]: "Date"})
+    if df.empty or "Close" not in df.columns:
+        return pd.DataFrame(columns=["Date", "Open", "High", "Low", "Close", "AdjClose", "Volume"])
+    df["Date"] = pd.to_datetime(df["Date"]).dt.tz_localize(None).dt.normalize()
+    if "AdjClose" not in df.columns:
+        df["AdjClose"] = df["Close"]
+    if "Volume" not in df.columns:
+        df["Volume"] = 0
+    df = df.dropna(subset=["Open", "High", "Low", "Close"])
+    return df.sort_values("Date").drop_duplicates("Date", keep="last").reset_index(drop=True)
+
+
+def fetch_recent(symbols: list[str], start: pd.Timestamp) -> dict[str, pd.DataFrame]:
+    """Daily raw bars + Adj Close from `start` for many symbols, BATCH per request."""
+    import yfinance as yf
+
+    out: dict[str, pd.DataFrame] = {}
+    for k in range(0, len(symbols), BATCH):
+        part = symbols[k:k + BATCH]
+        try:
+            raw = yf.download(part, start=start.strftime("%Y-%m-%d"), interval="1d", auto_adjust=False,
+                              group_by="ticker", progress=False, threads=True)
+        except Exception:
+            continue                      # these symbols fall back to one request each
+        if raw is None or raw.empty:
+            continue
+        have = set(raw.columns.get_level_values(0)) if isinstance(raw.columns, pd.MultiIndex) else set()
+        for sym in part:
+            if sym in have:
+                df = _one(raw[sym])
+                if not df.empty:
+                    out[sym] = df
+    return out
+
+
+# ---------------------------------------------------------------- update
+def update_database(entries: list[dict] | None = None, data_dir: Path = DATA_DIR, trigger: str = "manual",
+                    log: Callable[[str], None] = lambda m: None,
+                    fetch_many: Callable = fetch_recent, fetch_single: Callable = fetch_yahoo,
+                    download_new: Callable | None = None, status_path: Path = STATUS_PATH,
+                    lock_path: Path = LOCK_PATH) -> dict:
+    """Update every file in `entries` (default: Tag DB.xlsx). Returns the run summary, also saved
+    to STATUS_PATH. Raises RuntimeError when another update is already running."""
+    if not _running.acquire(blocking=False):
+        raise RuntimeError("update database sedang berjalan")
+    try:
+        if not _take_file_lock(lock_path):
+            raise RuntimeError("update database sedang berjalan di proses lain")
+        try:
+            return _run(entries, Path(data_dir), trigger, log, fetch_many, fetch_single, download_new, status_path)
+        finally:
+            lock_path.unlink(missing_ok=True)
+    finally:
+        _running.release()
+        _progress.clear()
+
+
+def _run(entries, data_dir, trigger, log, fetch_many, fetch_single, download_new, status_path) -> dict:
+    if entries is None:
+        from shared.tag_db import load_db_files
+        entries = load_db_files()
+    started = now_wib()
+    _progress.update(trigger=trigger, started=f"{started:%Y-%m-%d %H:%M:%S}", done=0, total=len(entries), current="")
+    today = pd.Timestamp(started.date())
+    start = today - pd.Timedelta(days=RECENT_DAYS)
+    existing = [e for e in entries if (data_dir / e["file"]).exists()]
+    log(f"{len(entries)} file di Tag DB · {len(existing)} ada di {data_dir.name}/ · "
+        f"{len(entries) - len(existing)} belum ada")
+    log("mengambil bar terbaru dari Yahoo Finance…")
+    recent = fetch_many(sorted({e["symbol"] for e in existing}), start) if existing else {}
+
+    def fetch(sym: str, since: pd.Timestamp) -> pd.DataFrame:
+        if since >= start and sym in recent:
+            df = recent[sym]
+            return df[df["Date"] >= since].reset_index(drop=True)
+        return fetch_single(sym, since)
+
+    results = []
+    for i, e in enumerate(entries, 1):
+        _progress.update(done=i - 1, current=e["file"])
+        path = data_dir / e["file"]
+        if path.exists():
+            res = update_price_file(path, fetch=fetch, symbol=e["symbol"])
+        else:
+            res = _download(e, data_dir, download_new)
+        results.append({"file": e["file"], "symbol": e["symbol"], "status": res.status,
+                        "message": res.message, "last": res.last_after, "added": res.added,
+                        "warnings": res.warnings})
+        if res.status in ("error", "skipped") or res.warnings:
+            log(f"{e['file']}: {res.status} · {res.message} {' '.join(res.warnings)}".strip())
+    _progress.update(done=len(entries), current="")
+    counts = {k: sum(r["status"] == k for r in results) for k in ("updated", "up_to_date", "downloaded",
+                                                                   "skipped", "error")}
+    status = read_status(status_path)
+    finished = now_wib()
+    status.update(last_run={"trigger": trigger, "started": f"{started:%Y-%m-%d %H:%M:%S}",
+                            "finished": f"{finished:%Y-%m-%d %H:%M:%S}",
+                            "seconds": round((finished - started).total_seconds()), "counts": counts,
+                            "results": results})
+    _write_status(status, status_path)
+    log("selesai · " + ", ".join(f"{k} {v}" for k, v in counts.items() if v))
+    return status["last_run"]
+
+
+def _download(e: dict, data_dir: Path, download_new: Callable | None) -> UpdateResult:
+    """Full history for a file Tag DB lists but data/ lacks, saved under the listed name."""
+    try:
+        if download_new is not None:
+            path = download_new(e["symbol"], data_dir)
+        else:
+            from shared.ohlc_downloader import download_symbol
+            path = Path(download_symbol(e["symbol"], data_dir, log=lambda m: None).path)
+        if path.name != e["file"]:
+            os.replace(path, data_dir / e["file"])
+        df = pd.read_csv(data_dir / e["file"], usecols=[0])
+        return UpdateResult("downloaded", e["symbol"], f"download penuh, {len(df)} bar",
+                            last_after=str(df.iloc[-1, 0])[:10] if len(df) else None, added=len(df))
+    except Exception as exc:
+        return UpdateResult("error", e["symbol"], f"download gagal: {exc}")
+
+
+# ---------------------------------------------------------------- schedule
+def due_slot(now: datetime, last_slot: str | None, schedule=SCHEDULE) -> str | None:
+    """The latest slot ("YYYY-MM-DD HH:MM") that is due at `now` (WIB) and not run yet, or None."""
+    due = None
+    for day in (now.date() - timedelta(days=1), now.date()):
+        for t in schedule:
+            h, m = map(int, t.split(":"))
+            slot = datetime(day.year, day.month, day.day, h, m)
+            if slot <= now < slot + SLOT_GRACE:
+                due = f"{slot:%Y-%m-%d %H:%M}"
+    if due and (last_slot is None or due > last_slot):
+        return due
+    return None
+
+
+def next_slot(now: datetime, schedule=SCHEDULE) -> datetime:
+    for day in (now.date(), now.date() + timedelta(days=1)):
+        for t in sorted(schedule):
+            h, m = map(int, t.split(":"))
+            slot = datetime(day.year, day.month, day.day, h, m)
+            if slot > now:
+                return slot
+    raise AssertionError("unreachable")
+
+
+def _scheduler_loop(interval: float) -> None:
+    while True:
+        try:
+            slot = due_slot(now_wib(), read_status().get("last_slot"))
+            if slot and not _running.locked():
+                status = read_status()
+                status["last_slot"] = slot           # marked first, so a failing run is not retried in a loop
+                _write_status(status)
+                update_database(trigger=f"jadwal {slot[-5:]} WIB")
+        except Exception as exc:                     # keep the scheduler alive; the error is in the status
+            status = read_status()
+            status["last_error"] = f"{now_wib():%Y-%m-%d %H:%M:%S} {exc}"
+            _write_status(status)
+        time.sleep(interval)
+
+
+_scheduler: threading.Thread | None = None
+
+
+def start_scheduler(interval: float = 30.0) -> threading.Thread:
+    """Start the daily schedule in a background thread (once per process)."""
+    global _scheduler
+    if _scheduler is None or not _scheduler.is_alive():
+        _scheduler = threading.Thread(target=_scheduler_loop, args=(interval,), daemon=True, name="db-update")
+        _scheduler.start()
+    return _scheduler
+
+
+if __name__ == "__main__":
+    summary = update_database(trigger="manual (terminal)", log=print)
+    for r in summary["results"]:
+        if r["status"] == "error":
+            print(" -", r["file"], r["message"])

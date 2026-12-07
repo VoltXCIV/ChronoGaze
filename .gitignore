@@ -21,3 +21,8 @@ db/user_log.sqlite
 
 # Device binding of device-locked accounts, kept local
 db/devices.json
+
+# Database auto update state and Tag DB backups, kept local
+db/db_update_status.json
+db/db_update.lock
+db/backup/
