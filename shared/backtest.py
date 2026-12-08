@@ -159,6 +159,20 @@ def timeframe_label(tf: pd.Timedelta) -> str:
     return f"{s} detik"
 
 
+TZ_MT5 = "mt5"   # MetaTrader "New York close" server time: New York + 7 h (UTC+2 winter, UTC+3 US summer)
+WIB_OFFSET = 7
+
+
+def times_to_wib(dates: pd.Series, tz) -> pd.Series:
+    """Wall-clock bar times in the data's zone -> WIB. `tz` is a fixed UTC offset in hours, or
+    TZ_MT5 for MetaTrader server time, which follows the US daylight-saving switch."""
+    if tz == TZ_MT5:
+        ny = pd.DatetimeIndex(dates) - pd.Timedelta(hours=7)
+        local = ny.tz_localize("America/New_York", ambiguous=np.zeros(len(ny), bool), nonexistent="shift_forward")
+        return pd.Series(local.tz_convert("Asia/Jakarta").tz_localize(None), index=dates.index)
+    return dates + pd.Timedelta(hours=WIB_OFFSET - int(tz))
+
+
 class _Calendar:
     """The time axis cut into slots one candle long, starting at the first bar (at midnight for
     daily or longer candles). An event at time t falls in slot floor((t - origin) / tf); a window

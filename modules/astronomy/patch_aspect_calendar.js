@@ -64,7 +64,9 @@
         <button type="button" class="ac-step" data-mstep="1" aria-label="Bulan berikutnya">›</button>
       </div>
       <div id="acCal" class="cal"></div>
-      <p class="ac-sub cal-key">Klik info di kotak tanggal untuk detailnya; klik angka tanggal untuk membukanya di atas.
+      <p class="ac-sub cal-key"><span class="cal-desk">Klik info di kotak tanggal untuk detailnya; klik angka tanggal untuk membukanya di atas.</span>
+        <span class="cal-mob">Tap tanggal untuk melihat agenda hari itu. Titik: <i class="dot pv"></i> Bounce Prediction · <i class="dot asp"></i> aspect · <i class="dot st"></i> station.</span>
+        Baris di atas kalender = posisi Sun, Mercury, Venus dan planet retrograde di awal bulan; di kotak tanggal mereka hanya muncul saat pindah rasi.
         <span class="cal-ev sg">☽♏&#xFE0E;</span> planet di rasi ·
         <span class="cal-ev asp">☉□&#xFE0E;♂&#xFE0E;</span> aspect (waktu exact) ·
         <span class="cal-ev st">☿&#xFE0E;℞</span> / <span class="cal-ev st">☿&#xFE0E;D</span> station retrograde / direct ·
@@ -161,7 +163,20 @@
     .cal-cell.today{background:rgba(34,165,91,.20);border:2px solid #22a55b}
     .cal-cell.today .cal-n{color:#22a55b}
     .cal-cell.sel{box-shadow:0 0 0 2px var(--accent) inset}
-    .cal-top{display:flex;align-items:center;justify-content:space-between;gap:4px}
+    .cal-top{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:2px 4px}
+    .cal-sum{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;gap:4px;font-size:12px;color:var(--muted);margin-bottom:4px}
+    .cal-dots{display:none;gap:3px;align-items:center;padding-left:4px}
+    .dot{display:inline-block;width:7px;height:7px;border-radius:50%;vertical-align:middle}
+    .dot.pv{background:#E9B73F;box-shadow:0 0 4px rgba(233,183,63,.8)} .dot.asp{background:#6FA8FF} .dot.st{background:var(--retro)}
+    .cal-mob{display:none}
+    .ag-list{display:grid;gap:6px;margin-top:4px}
+    .ag-row{display:flex;align-items:center;gap:8px;width:100%;text-align:left;min-height:0;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--surface2);color:var(--ink);font-size:13.5px;cursor:pointer}
+    .ag-row:hover{border-color:var(--accent)}
+    .ag-row .s{font-size:16px;min-width:58px;color:var(--accent)}
+    .ag-row .t{margin-left:auto;font-family:var(--mono);font-size:12px;color:var(--muted)}
+    .ag-row.pv{border-color:#D4A22B}
+    .ag-row.st .s,.ag-row.rx .s{color:var(--retro)}
+    .ag-back,.ag-open{background:none;border:1px solid var(--line);border-radius:8px;padding:5px 10px;min-height:0;font-size:12.5px;color:var(--accent);margin:0 6px 10px 0}
     .cal-n{background:none;border:0;padding:1px 5px;min-height:0;font-family:var(--mono);font-size:13px;font-weight:700;color:var(--ink);border-radius:6px}
     .cal-n:hover{background:var(--surface2)}
     .cal-evs{display:flex;flex-wrap:wrap;gap:3px}
@@ -173,7 +188,7 @@
     .cal-ev.st{color:var(--retro);font-weight:700}
     .cal-ev.rx{color:var(--retro);background:none;border-style:dashed}
     .cal-ev.pv{border:1.5px solid #D4A22B;box-shadow:0 0 5px rgba(212,162,43,.55)}
-    .cal-pv{background:linear-gradient(115deg,#B07A12,#F3CF5E 45%,#E9B73F);border-color:#8A6100;color:#2E2000;font-weight:700;font-size:11px}
+    .cal-pv{background:linear-gradient(115deg,#B07A12,#F3CF5E 45%,#E9B73F);border-color:#8A6100;color:#2E2000;font-weight:700;font-size:10px;padding:0 4px}
     .cal-key .cal-ev,.cal-key .cal-pv{cursor:default;font-size:11.5px}
     .cal-key .cal-ev:hover,.cal-key .cal-pv:hover{outline:0}
     /* popup */
@@ -207,6 +222,17 @@
     .pv-up{color:#22a55b;font-weight:700} .pv-down{color:#e5484d;font-weight:700}
     .pv-none{font-size:12.5px;color:var(--muted)}
     @media (max-width:760px){ .cal-cell{min-height:90px;padding:3px} .cal-ev,.cal-pv{font-size:10.5px;padding:0 3px} .cal-ev small{display:none} }
+    /* phone: compact boxes (date, Moon sign, dots); a tap opens the day's agenda */
+    @media (max-width:600px){
+      .cal{gap:2px} .cal-cell{min-height:62px;padding:3px 2px;gap:3px;cursor:pointer;border-radius:6px}
+      .cal-cell.today{border-width:2px}
+      .cal-evs .cal-ev:not(.moon),.cal-top .cal-pv{display:none}
+      .cal-evs{justify-content:center} .cal-ev.moon{font-size:11px;padding:0 3px;border:0;background:none}
+      .cal-top{justify-content:center} .cal-n{font-size:12px;padding:0 2px;pointer-events:none}
+      .cal-dots{display:flex;justify-content:center;padding:0}
+      .cal-wd{font-size:10px;letter-spacing:0}
+      .cal-desk{display:none} .cal-mob{display:inline}
+    }
     @media (max-width:560px){ .ac-row{grid-template-columns:1fr;gap:4px} .ac-lab{padding-top:0} }`;
   document.head.appendChild(css);
 
@@ -513,16 +539,29 @@
       // the grid also shows the end of last month and the start of next month (dimmed, with their events)
       const events = rangeEvents(calY, calM, 1 - first, nDays + tail);
       calDays = {};
+      let cells = '';
       for (let d = 1 - first; d <= nDays + tail; d++) {
         const [yy, mm, dd] = parts(isoOf(calY, calM, d));
         const info = dayInfo(yy, mm, dd, events);
         calDays[info.iso] = info;
-        html += cellHtml(info, info.iso === today, info.iso === sel, d < 1 || d > nDays);
+        cells += cellHtml(info, info.iso === today, info.iso === sel, d < 1 || d > nDays);
       }
+      html = sumHtml(calDays[isoOf(calY, calM, 1)]) + html + cells;
     } catch (e) {
       html += `<div class="ac-empty" style="grid-column:1/-1">Perhitungan gagal: ${esc(e.message)}</div>`;
     }
     $('acCal').innerHTML = html;
+  }
+  // Row above the grid: where Sun, Mercury and Venus stand and which planets are retrograde on
+  // the 1st (they change rarely, so the boxes show them only on the day they change).
+  function sumHtml(info) {
+    const chip = (cls, key, inner) => `<button type="button" class="cal-ev ${cls}" data-k="${key}">${inner}</button>`;
+    const signs = ['Sun', 'Mercury', 'Venus'].map(b => {
+      const nm = info.signs[b].map(sg => `${b} in ${sg.sign}`);
+      return chip('sg' + (nm.some(x => PROVEN[x]) ? ' pv' : ''), `sign:${b}`, `${g(SYM[b])}${info.signs[b].map(sg => zs(sg.sign)).join('›')}`);
+    }).join('');
+    const rx = info.rx.length ? chip('rx', 'rx', `℞ ${info.rx.map(b => g(SYM[b])).join('')}`) : '';
+    return `<div class="cal-sum" data-d="${info.iso}"><span>Awal bulan:</span>${signs}${rx}</div>`;
   }
   // `out` = a date of the previous / next month filling the grid: dimmed; its info opens the
   // popup as usual, a click anywhere else in the box moves to that month.
@@ -533,9 +572,10 @@
     let evs = '';
     for (const b of SIGN_BODIES) {
       const segs = info.signs[b];
+      if (b !== 'Moon' && segs.length < 2) continue;   // Sun / Mercury / Venus: only on the day they change sign
       const nm = segs.map(sg => `${b} in ${sg.sign}`);
       const title = segs.map((sg, k) => `${b} in ${sg.sign}${whenOf(sg) ? ' ' + whenOf(sg) : ''}`).join(' · ');
-      evs += chip('sg' + (nm.some(x => PROVEN[x]) ? ' pv' : ''), `sign:${b}`, title,
+      evs += chip('sg' + (b === 'Moon' ? ' moon' : '') + (nm.some(x => PROVEN[x]) ? ' pv' : ''), `sign:${b}`, title,
         `${g(SYM[b])}${segs.map(sg => zs(sg.sign)).join('›')}`);
     }
     info.evs.forEach((x, k) => {
@@ -543,13 +583,14 @@
         ? chip('asp' + pv(x.name), `ev:${k}`, `${x.name} · ${hm(x.date)}`, `${g(SYM[x.p])}${g(x.sym)}${g(SYM[x.q])}<small>${hm(x.date)}</small>`)
         : chip('st' + pv(x.name), `ev:${k}`, `${x.name} · ${hm(x.date)}`, `${g(SYM[x.body])}${x.rx ? '℞' : 'D'}<small>${hm(x.date)}</small>`);
     });
-    if (info.rx.length) evs += chip('rx', 'rx', 'Sedang retrograde: ' + info.rx.join(', '), `℞ ${info.rx.map(b => g(SYM[b])).join('')}`);
     const n = info.proven.length;
+    const dots = (n ? '<i class="dot pv"></i>' : '') + (info.evs.some(x => x.type === 'aspect') ? '<i class="dot asp"></i>' : '') +
+      (info.evs.some(x => x.type === 'station') ? '<i class="dot st"></i>' : '');
     const cls = `${isToday ? ' today' : ''}${isSel ? ' sel' : ''}${out ? ' out' : ''}`;
     return `<div class="cal-cell${cls}" data-d="${info.iso}"${out ? ` title="Buka ${MONTHS[info.m]} ${info.y}"` : ''}>
       <div class="cal-top"><button type="button" class="cal-n" data-d="${info.iso}" title="Buka tanggal ini di atas">${info.d}</button>` +
       (n ? `<button type="button" class="cal-pv" data-k="pv" title="${n} event dengan Bounce Prediction">★ ${n}</button>` : '') +
-      `</div><div class="cal-evs">${evs}</div></div>`;
+      `</div><div class="cal-evs">${evs}</div><div class="cal-dots">${dots}</div></div>`;
   }
 
   // ---- popup with the details of one info of a day
@@ -558,7 +599,19 @@
   modal.innerHTML = '<div class="ac-box" role="dialog" aria-modal="true"><button type="button" class="ac-x" aria-label="Tutup">×</button><div id="acModalBody"></div></div>';
   page.appendChild(modal);
   const closeModal = () => { modal.hidden = true; tipEl.hidden = true; tipFor = null; };
-  modal.addEventListener('click', e => { if (e.target === modal || e.target.closest('.ac-x')) closeModal(); });
+  let modalIso = null, modalKey = null;
+  modal.addEventListener('click', e => {
+    if (e.target === modal || e.target.closest('.ac-x')) { closeModal(); return; }
+    const open = e.target.closest('.ag-open');
+    if (open) {
+      closeModal();
+      setDate(open.dataset.d);
+      page.querySelector('.ac-one').scrollIntoView({ behavior: 'smooth', block: 'start' });
+      return;
+    }
+    const k = e.target.closest('[data-k]');   // agenda rows and the "back" button
+    if (k) openModal(modalIso, k.dataset.k, modalKey === 'day');
+  });
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && !modal.hidden) closeModal(); });
 
   const fmt = (v, nd = 1, sign = false) => v == null ? '–' : (sign && v > 0 ? '+' : '') + v.toFixed(nd);
@@ -619,9 +672,30 @@
     : '<div class="pv-sec"><span class="pv-none">★ Bounce Prediction: belum ada ticker di Astro Tested Event yang terbukti untuk event ini.</span></div>';
   const EVENT_TXT = { Conjunction: 'konjungsi (0°)', Sextile: 'sextile (60°)', Square: 'square (90°)', Trine: 'trine (120°)', Opposition: 'oposisi (180°)' };
 
-  function openModal(iso, key) {
+  const isPhone = () => matchMedia('(max-width:600px)').matches;
+  function agendaHtml(info) {
+    const row = (cls, key, s, txt, t) =>
+      `<button type="button" class="ag-row ${cls}" data-k="${key}"><span class="s">${s}</span><span>${txt}</span>${t ? `<span class="t">${t}</span>` : ''}</button>`;
+    const signs = SIGN_BODIES.map(b => {
+      const segs = info.signs[b], nm = segs.map(sg => `${b} in ${sg.sign}`);
+      return row(nm.some(x => PROVEN[x]) ? 'pv' : '', `sign:${b}`, `${g(SYM[b])}${segs.map(sg => zs(sg.sign)).join('›')}`,
+        `${b} in ${segs.map(sg => esc(sg.sign)).join(' → ')}`, segs.length > 1 ? hm(segs[0].to) : '');
+    }).join('');
+    const evs = info.evs.map((x, k) => x.type === 'aspect'
+      ? row(PROVEN[x.name] ? 'pv' : '', `ev:${k}`, `${g(SYM[x.p])}${g(x.sym)}${g(SYM[x.q])}`, esc(x.name), hm(x.date))
+      : row('st' + (PROVEN[x.name] ? ' pv' : ''), `ev:${k}`, `${g(SYM[x.body])}${x.rx ? '℞' : 'D'}`, esc(x.name), hm(x.date))).join('');
+    const rx = info.rx.length ? row('rx', 'rx', `℞`, `Sedang retrograde: ${info.rx.join(', ')}`, '') : '';
+    const pv = info.proven.length ? row('pv', 'pv', '★', `Bounce Prediction (${info.proven.length} event)`, '') : '';
+    return `<button type="button" class="ag-open" data-d="${info.iso}">Buka tanggal ini di atas</button>
+      <div class="ac-grp"><h3>Rasi</h3><div class="ag-list">${signs}</div></div>` +
+      (evs ? `<div class="ac-grp"><h3>Aspect &amp; station</h3><div class="ag-list">${evs}</div></div>` : '') +
+      (rx || pv ? `<div class="ac-grp"><h3>Lainnya</h3><div class="ag-list">${pv}${rx}</div></div>` : '');
+  }
+
+  function openModal(iso, key, fromAgenda = false) {
     const info = calDays[iso];
     if (!info) return;
+    modalIso = iso; modalKey = key;
     const day = `${label(info.y, info.m, info.d)} · ${WD[new Date(Date.UTC(info.y, info.m, info.d)).getUTCDay()]}`;
     let title = '', when = day, body = '';
     if (key.startsWith('sign:')) {
@@ -665,8 +739,12 @@
     } else if (key === 'pv') {
       title = `★ Bounce Prediction (${info.proven.length} event)`;
       body = info.proven.map(nm => provenHtml(nm, whenOfName(info, nm), true)).join('');
+    } else if (key === 'day') {
+      title = 'Agenda';
+      body = agendaHtml(info);
     }
-    $('acModalBody').innerHTML = `<h2>${title}</h2><div class="ac-when">${when}</div>${body}`;
+    const back = fromAgenda && key !== 'day' ? '<button type="button" class="ag-back" data-k="day">‹ Kembali ke agenda</button>' : '';
+    $('acModalBody').innerHTML = `${back}<h2>${title}</h2><div class="ac-when">${when}</div>${body}`;
     modal.hidden = false;
     modal.scrollTop = 0;
   }
@@ -691,8 +769,10 @@
     b.textContent = open ? 'Sembunyikan' : `+${rest.children.length} lainnya`;
   });
   $('acCal').addEventListener('click', e => {
+    const cell = e.target.closest('.cal-cell');
+    if (isPhone() && cell && !cell.classList.contains('out')) { openModal(cell.dataset.d, 'day'); return; }   // phone: day agenda
     const k = e.target.closest('[data-k]');
-    if (k) { openModal(k.closest('.cal-cell').dataset.d, k.dataset.k); return; }
+    if (k) { openModal(k.closest('[data-d]').dataset.d, k.dataset.k); return; }
     const out = e.target.closest('.cal-cell.out');
     if (out) {
       [calY, calM] = parts(out.dataset.d);

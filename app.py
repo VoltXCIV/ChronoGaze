@@ -20,8 +20,9 @@ from shared.activity_log import distinct as log_distinct, log_event, now_wib, re
 from shared.auth import (MIN_PASSWORD, client_ip, device_locked_users, is_admin, load_devices, load_users,
                          logout, require_login, reset_device, roles_of, update_account)
 from shared import astro_tested
-from shared.backtest import (DB_PATH as BACKTEST_DB, NEXT_MIN_PCT, SIGN_BODIES, SIGNS, bar_timeframe,
-                             next_occurrences, run_backtest, save_run, timeframe_label)
+from shared.backtest import (DB_PATH as BACKTEST_DB, NEXT_MIN_PCT, SIGN_BODIES, SIGNS, TZ_MT5, WIB_OFFSET,
+                             bar_timeframe, next_occurrences, run_backtest, save_run, timeframe_label,
+                             times_to_wib)
 from shared.csv_loader import load_ohlc_csv
 from shared.ephemeris import DB_PATH as EPHEMERIS_DB, load_ephemeris
 from shared.market_holidays import load_ihsg_holidays, trades_on_weekends
@@ -50,6 +51,7 @@ TOOLS = [
     ("🔭 Astronomy", ROOT / "modules" / "astronomy" / "index.html"),
 ]
 TOOL_HEIGHT = 1100
+TABLE_MAX_ROWS = 20_000      # rows of the data table under the chart (Styler limit)
 TIME_GEOMETRY_PAGE = TOOLS[0][1]
 ASTRONOMY_PAGE = TOOLS[1][1]
 # Small scripts added to the Astronomy page (the page file itself is unchanged).
@@ -481,12 +483,19 @@ def _dmy(x, time: bool = False) -> str:
 
 
 # Data time zones the Backtest Beta can shift to WIB (event times are WIB).
-TZ_CHOICES = list(range(-12, 15))
-WIB_OFFSET = 7
+TZ_CHOICES = [TZ_MT5] + list(range(-12, 15))
 
 
-def _tz_label(h: int) -> str:
+def _tz_label(h) -> str:
+    if h == TZ_MT5:
+        return "Server MT5 · UTC+2/+3 (ikut DST New York)"
     return "UTC+7 · WIB" if h == WIB_OFFSET else f"UTC{h:+d}"
+
+
+def _default_tz(name: str):
+    """MetaTrader export names look like XAUUSD_M5_202507100855_202612080310: server time."""
+    import re
+    return TZ_MT5 if re.search(r"_(M|H|D|W|MN)\d+_\d{12}_\d{12}", name, re.I) else WIB_OFFSET
 
 
 def render_backtest(beta: bool = False) -> None:
@@ -523,10 +532,12 @@ def render_backtest(beta: bool = False) -> None:
                                 key=f"{key}_end_{name}")
             tz = WIB_OFFSET
             if intraday:
-                tz = st.selectbox("Zona waktu data", TZ_CHOICES, index=TZ_CHOICES.index(WIB_OFFSET),
+                tz = st.selectbox("Zona waktu data", TZ_CHOICES, index=TZ_CHOICES.index(_default_tz(name)),
                                   format_func=_tz_label, key=f"{key}_tz_{name}",
                                   help="Zona jam pada file data. Waktu event dihitung dalam WIB, jadi jam candle "
-                                       "digeser ke WIB sebelum dicocokkan. Data Yahoo saham BEI sudah WIB.")
+                                       "digeser ke WIB sebelum dicocokkan. Data Yahoo saham BEI sudah WIB. Export "
+                                       "MetaTrader 5 (mis. XAUUSD_M5_…) memakai jam server broker; kebanyakan broker "
+                                       "= jam New York + 7 (UTC+3 saat musim panas AS, UTC+2 saat musim dingin).")
         with g[1]:
             st.markdown("**Swing**")
             period = int(st.number_input(
@@ -568,7 +579,7 @@ def render_backtest(beta: bool = False) -> None:
                 # swings come from the whole data set, so Denoised blocks line up with the chart's
                 data = swings_tagged(df, period)
                 if tz != WIB_OFFSET:   # candle times to WIB, like the event times
-                    data = data.assign(Date=data["Date"] + pd.Timedelta(hours=WIB_OFFSET - tz))
+                    data = data.assign(Date=times_to_wib(data["Date"], tz))
                 result = run_backtest(data, start, end, window, threshold, min_samples, eph=ephemeris(),
                                       tf=tf if beta else None)
                 result["meta"]["denoise"] = period
@@ -1820,9 +1831,14 @@ else:
     render_chart(df, st.session_state["name"])
     with st.expander("Lihat data tabel"):
         prices = {c: "{:,.2f}" for c in ("Open", "High", "Low", "Close")}
-        st.dataframe(idn_styler(df.drop(columns="Tag").iloc[::-1], {**prices, "Volume": "{:,.0f}"}),
+        # pandas Styler stops at 262,144 cells, so long (intraday) data shows its newest bars only
+        shown = df.drop(columns="Tag").iloc[::-1].head(TABLE_MAX_ROWS)
+        if len(df) > TABLE_MAX_ROWS:
+            st.caption(f"Menampilkan {idn(TABLE_MAX_ROWS, '{:,}')} bar terbaru dari {idn(len(df), '{:,}')} bar.")
+        st.dataframe(idn_styler(shown, {**prices, "Volume": "{:,.0f}"}),
                      use_container_width=True, hide_index=True,
-                     column_config={"Date": st.column_config.DatetimeColumn(format="DD/MM/YY")})
+                     column_config={"Date": st.column_config.DatetimeColumn(
+                         format="DD/MM/YY" if is_daily(df) else "DD/MM/YY HH:mm")})
 
 # ---------------------------------------------------------------- chosen tool
 st.divider()

@@ -5,6 +5,10 @@ Accepted input:
     Open, High, Low, Close, and optionally Volume.
   * CSVs written by yfinance, including the newer 3-row header layout
     ("Price,Close,..." / "Ticker,BBRI.JK,..." / "Date,,,...").
+  * MetaTrader exports: date and time in separate columns (DATE,TIME or
+    <DATE>	<TIME>, dates like 2025.07.10), comma, tab or semicolon separated,
+    volume in VOL or TICKVOL. The two columns are joined, so intraday bars stay
+    intraday instead of collapsing into one bar per day.
 
 Output columns: Date (datetime64), Open, High, Low, Close, Volume (float).
 Rows are sorted by Date, duplicate dates keep the last row, and rows with a
@@ -26,9 +30,15 @@ Source = Union[str, Path, BinaryIO, bytes]
 
 
 def _read_raw(source: Source) -> pd.DataFrame:
-    if isinstance(source, bytes):
-        source = io.BytesIO(source)
-    raw = pd.read_csv(source)
+    if isinstance(source, (str, Path)):
+        source = Path(source).read_bytes()
+    elif not isinstance(source, bytes):
+        source = source.read()
+    head = source[:4096].decode("utf-8", "ignore").splitlines()[0] if source else ""
+    sep = "	" if "	" in head else ";" if ";" in head and "," not in head else ","
+    raw = pd.read_csv(io.BytesIO(source), sep=sep)
+    # MetaTrader headers come as <DATE>, <OPEN> ...
+    raw.columns = [str(c).strip().strip("<>").strip() for c in raw.columns]
 
     # yfinance multi-row header: row 0 = "Ticker,...", row 1 = "Date,,,".
     first = str(raw.columns[0]).strip().lower()
@@ -45,6 +55,20 @@ def load_ohlc_csv(source: Source) -> pd.DataFrame:
         or when no usable rows remain.
     """
     raw = _read_raw(source)
+    keys = {str(c).strip().lower(): c for c in raw.columns}
+
+    # separate date and time-of-day columns (MetaTrader): join them into one
+    if "date" in keys and "time" in keys:
+        raw = raw.copy()
+        raw[keys["date"]] = raw[keys["date"]].astype(str).str.strip() + " " + raw[keys["time"]].astype(str).str.strip()
+        raw = raw.drop(columns=[keys["time"]])
+    # volume: VOL or TICKVOL, whichever is filled in on more rows (forex / CFD real volume is mostly 0)
+    if "volume" not in keys:
+        cands = [keys[k] for k in ("vol", "tickvol") if k in keys]
+        filled = lambda c: int((pd.to_numeric(raw[c], errors="coerce").fillna(0) != 0).sum())
+        use = max(cands, key=filled) if cands else None
+        if use is not None:
+            raw = raw.rename(columns={use: "Volume"})
 
     rename = {}
     for col in raw.columns:

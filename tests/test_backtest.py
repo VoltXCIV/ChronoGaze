@@ -166,3 +166,11 @@ def test_intraday_run_saves_timeframe(tmp_path):
     rid = save_run(r, "TEST", "ihsg", tmp_path / "bt.sqlite")
     with sqlite3.connect(tmp_path / "bt.sqlite") as con:
         assert con.execute("select timeframe from runs where id=?", (rid,)).fetchone()[0] == "1 jam"
+
+
+def test_mt5_server_time_to_wib_follows_us_dst():
+    from shared.backtest import TZ_MT5, times_to_wib
+    t = pd.Series(pd.to_datetime(["2025-07-10 00:00", "2025-12-10 00:00"]))   # server time = NY + 7 h
+    # July: NY 17:00 EDT = 21:00 UTC = 04:00 WIB; December: NY 17:00 EST = 22:00 UTC = 05:00 WIB
+    assert list(times_to_wib(t, TZ_MT5)) == list(pd.to_datetime(["2025-07-10 04:00", "2025-12-10 05:00"]))
+    assert times_to_wib(t, 0).iloc[0] == pd.Timestamp("2025-07-10 07:00")

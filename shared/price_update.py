@@ -147,6 +147,9 @@ def update_price_file(path: Path, fetch: Callable[[str, pd.Timestamp], pd.DataFr
         old = load_ohlc_csv(path)
     except Exception as exc:
         return UpdateResult("error", sym, f"file tidak bisa dibaca: {exc}")
+    if not (old["Date"].dt.normalize() == old["Date"]).all():
+        # Yahoo update adds daily bars; mixing them into intraday data would ruin it
+        return UpdateResult("skipped", sym, "data intraday tidak di-update dari Yahoo Finance (hanya data harian)")
 
     with open(path, encoding="utf-8", newline="") as f:
         text = f.read()
