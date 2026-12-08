@@ -115,3 +115,11 @@ def test_yahoo_symbol_keeps_yahoo_style_names():
     for s in ["^XAU", "^JKSE", "GC=F", "IDR=X", "EURUSD=X", "BTC-USD", "HYPE32196-USD"]:
         assert yahoo_symbol(s) == s
     assert yahoo_symbol("BBCA") == "BBCA.JK" and yahoo_symbol("DB Index") is None
+
+
+def test_intraday_file_is_not_updated(tmp_path):
+    p = tmp_path / "BBCA.csv"
+    text = "Date,Open,High,Low,Close,Volume\n2024-01-02 09:00,1,2,0.5,1.5,10\n2024-01-02 09:05,1,2,0.5,1.5,10\n"
+    p.write_text(text)
+    res = update_price_file(p, fetch=lambda s, d: (_ for _ in ()).throw(AssertionError("no fetch")))
+    assert res.status == "skipped" and p.read_text() == text
