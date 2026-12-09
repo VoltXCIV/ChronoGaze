@@ -25,11 +25,13 @@ from shared.backtest import (DB_PATH as BACKTEST_DB, NEXT_MIN_PCT, SIGN_BODIES, 
                              times_to_wib)
 from shared.csv_loader import load_ohlc_csv
 from shared.ephemeris import DB_PATH as EPHEMERIS_DB, load_ephemeris
+from shared.candle_calendar import (PATTERN_DAYS as CANDLE_PATTERN_DAYS, future_candles, future_count, is_intraday,
+                                    timeline as candle_timeline)
 from shared.market_holidays import load_ihsg_holidays, trades_on_weekends
 from shared.numfmt import idn, idn_styler
 from shared.moon_phases import EMOJI, load_moon_db, load_sign_sectors, nearest_bar_dates
 from shared.tag_db import load_idx_tags, load_moon_sign_tags, load_planet_sign_tags
-from shared.tg_backtest import RATIOS as TG_RATIOS, run_tg_backtest
+from shared.tg_backtest import RATIOS as TG_RATIOS, TOP_N as TG_TOP_N, run_tg_backtest
 from shared.sun_signs import SYMBOLS as SUN_SYMBOLS, TAG_DB_PATH, load_sun_ingress_db, load_sun_sign_tags, sun_sign_segments
 from shared.price_store import download_full_history
 from shared.price_update import update_price_file
@@ -271,20 +273,26 @@ def swing_sets(df: pd.DataFrame) -> dict[int, list[tuple[int, str]]]:
 
 
 def time_geometry_payload(df: pd.DataFrame, name: str, market: str, last_n: int) -> dict:
-    """Most recent `last_n` swing highs and lows as DD-MM-YY strings, per swing
-    indicator: "sets"["1"] is the regular Swing, "sets"["N"] Denoised Swing with N candles.
-    The Time Geometry page picks the set of the indicator switched on in the chart.
-    "weekend": the data trades on Saturdays and Sundays (crypto); the Global calendar
-    then counts every day, otherwise it skips weekends."""
-    dates = df["Date"].dt.strftime("%d-%m-%y").tolist()
-
-    def last(points, tag):
-        return [dates[i] for i, k in points if k == tag][-last_n:]
-
-    sets = {str(p): {"high": last(pts, TAG_SWING_HIGH), "low": last(pts, TAG_SWING_LOW)}
-            for p, pts in swing_sets(df).items()}
+    """Most recent `last_n` swing highs and lows per swing indicator: "sets"["1"] is the
+    regular Swing, "sets"["N"] Denoised Swing with N candles. The Time Geometry page
+    picks the set of the indicator switched on in the chart. Daily data gives DD-MM-YY,
+    intraday data DD-MM-YY HH:mm.
+    "tl": the candle timeline (shared/candle_calendar.py) the page counts distances on:
+    the data's candles, then future candles that follow the data's own pattern
+    (IHSG also skips the BEI holidays).
+    "weekend": the data trades on Saturdays and Sundays (crypto); used by the page's
+    day calendar when the timeline is not there."""
+    intraday = is_intraday(df["Date"])
+    dates = df["Date"].dt.strftime("%d-%m-%y %H:%M" if intraday else "%d-%m-%y").tolist()
+    sets, used = {}, []
+    for p, pts in swing_sets(df).items():
+        picked = {tag: [i for i, k in pts if k == tag][-last_n:] for tag in (TAG_SWING_HIGH, TAG_SWING_LOW)}
+        used += picked[TAG_SWING_HIGH] + picked[TAG_SWING_LOW]
+        sets[str(p)] = {"high": [dates[i] for i in picked[TAG_SWING_HIGH]],
+                        "low": [dates[i] for i in picked[TAG_SWING_LOW]]}
+    tl = candle_timeline(df["Date"], used, load_ihsg_holidays() if market == "ihsg" else ())
     return {"name": f"{name} · chart", "market": market, "weekend": trades_on_weekends(df["Date"]),
-            **sets["1"], "sets": sets}
+            "intraday": tl["intraday"], "tf": tl["tf"], "tl": tl, **sets["1"], "sets": sets}
 
 
 def inject_before_first_script(html: str, payload: dict, name: str = "CHRONOGAZE_SWINGS") -> str:
@@ -449,9 +457,18 @@ def strong_event_dates(summary: pd.DataFrame, min_samples: int) -> pd.DataFrame:
 def render_chart(df: pd.DataFrame, title: str) -> None:
     candles, volumes = to_chart_records(df)
     # Swing indicators: bar indexes per period (1 = regular Swing), drawn by the page.
-    swings = {str(p): [[i, k] for i, k in pts] for p, pts in swing_sets(df).items()}
+    sets = swing_sets(df)
+    swings = {str(p): [[i, k] for i, k in pts] for p, pts in sets.items()}
     mother = mother_candle_mask(df["High"].to_numpy(dtype=float), df["Low"].to_numpy(dtype=float))
     moon_series, moon_markers = moon_records(df)
+    if not is_daily(df):
+        # Intraday: no moon row, but empty future candles that follow the data's own
+        # pattern, as far as Time Geometry projects, so its Top 5 lines can be drawn.
+        used = [i for pts in sets.values() for tag in (TAG_SWING_HIGH, TAG_SWING_LOW)
+                for i in [j for j, k in pts if k == tag][-TG_LAST_N:]]
+        holidays = load_ihsg_holidays() if st.session_state.get("market") == "ihsg" else ()
+        future = future_candles(df["Date"], future_count(len(df), used), holidays)
+        moon_series = [{"time": int(t)} for t in future.values.astype("datetime64[s]").astype("int64")]
     sun_segs, sun_info = sun_sign_records(df)
     payload = json.dumps(
         {"candles": candles, "volumes": volumes, "title": title,
@@ -919,9 +936,8 @@ def render_tg_backtest() -> None:
         st.info("Load data dulu lewat **📂 Load Data** di sidebar. Backtest memakai data chart yang sedang ditampilkan.")
         return
     df, name, market = st.session_state["df"], st.session_state["name"], st.session_state["market"]
-    if not is_daily(df):
-        st.warning("Backtest Time Geometry hanya bisa untuk data harian.")
-        return
+    daily = is_daily(df)
+    unit = tg_unit(df)
     c = st.columns(3)
     period = int(c[0].number_input(
         "Swing: jumlah candle Denoised Swing (1 = Swing biasa)", min_value=1, max_value=DENOISE_MAX,
@@ -932,17 +948,23 @@ def render_tg_backtest() -> None:
     ratios = ", ".join(f"{f:g}" for f in TG_RATIOS)
     st.markdown(
         f"Backtest akan menilai **setting Calculator** untuk **{name}** ({MARKETS[market]}): "
-        f"**{idn(len(df), '{:,}')} bar**, {df['Date'].iloc[0]:%d/%m/%y} sampai {df['Date'].iloc[-1]:%d/%m/%y}, dengan "
+        f"**{idn(len(df), '{:,}')} bar**, {_dmy(df['Date'].iloc[0], not daily)} sampai "
+        f"{_dmy(df['Date'].iloc[-1], not daily)}, dengan "
         f"**{counts.get(TAG_SWING_HIGH, 0)} swing high** dan **{counts.get(TAG_SWING_LOW, 0)} swing low** "
         f"dari {swing_source_label(period)}.\n\n"
         "Backtest berjalan maju dari swing paling awal sampai paling akhir. Di setiap swing, proyeksi dihitung "
         f"hanya dari {TG_LAST_N} swing high dan {TG_LAST_N} swing low terakhir yang sudah terbentuk saat itu, "
         f"untuk semua var F ({ratios}) di setiap interval dan di faktor silang. Lalu dicek di bar mana swing "
         "berikutnya benar-benar terjadi:\n"
-        "- Proyeksi yang jatuh **tepat** di bar itu: poin untuk var F-nya, dengan ±1 hari off.\n"
-        "- Proyeksi yang meleset **1 bar** (sebelum atau sesudah): poin untuk var F-nya, dengan ±1 hari on.\n\n"
-        "Hasilnya: **bobot 0–1 tiap var F**, **±1 hari on atau off**, dan **bobot faktor silang**. "
-        "Interval lama dan baru dihitung sama.")
+        "- Proyeksi yang jatuh **tepat** di bar itu: 1 poin untuk var F-nya.\n"
+        f"- Proyeksi yang meleset **1 bar** (sebelum atau sesudah): 0, 0.5 atau 1 poin, sesuai setting ±1 {unit}.\n\n"
+        f"Tiga setting ±1 {unit} diuji: **OFF**, **0.5x bobot F Var** dan **1x bobot F Var**. Untuk tiap setting, "
+        "bobot var F dan faktor silang dihitung dari poin di atas, lalu skor Calculator dihitung di setiap swing "
+        f"seperti di halaman Calculator. Setting yang paling sering memasukkan swing berikutnya ke **Top {TG_TOP_N}** "
+        "Calculator yang dipakai.\n\n"
+        f"Hasilnya: **setting ±1 {unit}**, **bobot 0–1 tiap var F**, dan **bobot faktor silang**. "
+        "Interval lama dan baru dihitung sama."
+        + ("" if daily else " Data intraday: jarak dihitung per candle."))
     run_key = (name, len(df), str(df["Date"].iloc[-1]), period)
     if st.button("▶ Start Backtest", type="primary", key="tgbt_go"):
         log_activity("Time Geometry Backtest", name)
@@ -955,53 +977,71 @@ def render_tg_backtest() -> None:
         st.session_state["tg_backtest"] = {"key": run_key, "result": result}
     bt = st.session_state.get("tg_backtest")
     if bt and bt.get("key") == run_key:
-        show_tg_backtest(bt["result"], name, swing_source_label(period))
+        show_tg_backtest(bt["result"], name, swing_source_label(period), daily)
 
 
-def apply_tg_weights(setting: dict, label: str) -> None:
+def tol_label(tw: float) -> str:
+    """A +-1 bar setting as the Calculator shows it: OFF, 0.5x or 1x bobot F Var."""
+    return f"{tw:g}x bobot F Var" if tw else "OFF"
+
+
+def tg_unit(df: pd.DataFrame) -> str:
+    """What +-1 counts in on this data: days for daily data, candles for intraday."""
+    return "hari" if is_daily(df) else "candle"
+
+
+def apply_tg_weights(setting: dict, label: str, unit: str = "hari") -> None:
     """Button callback: hand the setting to the Calculator page and open it.
     The page applies it once (a new id per click), then keeps manual edits."""
-    st.session_state["tg_weights"] = {"id": uuid.uuid4().hex, "label": label, **setting}
+    st.session_state["tg_weights"] = {"id": uuid.uuid4().hex, "label": label, "unit": unit, **setting}
     st.session_state["tg_weights_notice"] = True
     st.session_state["nav_sel"] = "tg"
 
 
-def show_tg_backtest(res: dict, name: str, source: str) -> None:
+def show_tg_backtest(res: dict, name: str, source: str, daily: bool = True) -> None:
     m, tol, rows = res["meta"], res["tolerance"], res["rows"]
+    unit, when = ("hari", "tanggal") if daily else ("candle", "candle")
     pct = lambda x: idn(100 * x, "{:.2f}%")
-    state = "ON" if tol["on"] else "OFF"
+    state = tol_label(tol["tw"])
     st.divider()
     st.markdown(f"##### Hasil backtest · {name} · {source}")
-    st.caption(f"{idn(m['steps'], '{:,}')} swing dinilai · {_dmy(m['first'])} – {_dmy(m['last'])}")
-    st.markdown(
-        f"**±1 hari: {state}.** Tanggal proyeksi yang tepat kena {idn(tol['exact_hits'], '{:,}')} dari "
-        f"{idn(tol['exact_dates'], '{:,}')} tanggal ({pct(tol['exact_rate'])}); tanggal 1 bar di sebelahnya kena "
-        f"{idn(tol['near_hits'], '{:,}')} dari {idn(tol['near_dates'], '{:,}')} tanggal ({pct(tol['near_rate'])}). "
-        + ("Tanggal di sebelahnya lebih sering kena, jadi proyeksi yang meleset 1 bar ikut mendapat poin."
-           if tol["on"] else
-           "Tanggal di sebelahnya tidak lebih sering kena, jadi hanya proyeksi yang tepat yang mendapat poin."))
+    st.caption(f"{idn(m['steps'], '{:,}')} swing dinilai · {_dmy(m['first'], not daily)} – "
+               f"{_dmy(m['last'], not daily)}")
+    top_n = tol["top_n"]
+    st.markdown(f"**±1 {unit}: {state}.** Setting ini paling sering memasukkan swing berikutnya ke Top {top_n} "
+                "Calculator. Ketiga setting dengan bobot var F dan faktor silangnya masing-masing:")
+    opts = pd.DataFrame({
+        f"Setting ±1 {unit}": [tol_label(o["tw"]) + ("  ✓" if o["tw"] == tol["tw"] else "") for o in tol["options"]],
+        f"Masuk Top {top_n}": [100 * o["topn"] / o["steps"] for o in tol["options"]],
+        "Jadi #1": [100 * o["top1"] / o["steps"] for o in tol["options"]]})
+    st.dataframe(idn_styler(opts, {f"Masuk Top {top_n}": "{:.1f}%", "Jadi #1": "{:.1f}%"}), hide_index=True,
+                 use_container_width=True, height=35 * (len(opts) + 1) + 3)
+    st.caption(f"Dari {idn(m['steps'], '{:,}')} swing: berapa persen swing berikutnya ada di Top {top_n} Calculator, "
+               "dan berapa persen menjadi peringkat #1. Bila sama, setting yang lebih sederhana dipilih (OFF, lalu "
+               f"0.5x). Bobot di bawah memakai setting ±1 {unit} yang dipilih.")
     table = pd.DataFrame({
         "Variabel": [r["variable"] for r in rows],
         "Bobot": [r["weight"] for r in rows],
         "Poin": [r["hits"] for r in rows],
         "Proyeksi": [r["projections"] for r in rows],
         "Kena %": [100 * r["rate"] for r in rows]})
-    st.dataframe(idn_styler(table, {"Kena %": "{:.2f}%", "Poin": "{:,}", "Proyeksi": "{:,}"}),
+    st.dataframe(idn_styler(table, {"Kena %": "{:.2f}%", "Poin": "{:,.1f}" if tol["tw"] == 0.5 else "{:,.0f}",
+                                    "Proyeksi": "{:,}"}),
                  hide_index=True, use_container_width=True, height=35 * (len(table) + 1) + 3,
                  column_config={
                      "Bobot": st.column_config.ProgressColumn(min_value=0, max_value=1, format="%.3f")})
-    hit = "tepat atau meleset 1 bar" if tol["on"] else "tepat"
+    hit = ("tepat (1 poin) atau meleset 1 bar (" + f"{tol['tw']:g} poin)" if tol["on"] else "tepat")
     st.caption(
         f"**Poin** = berapa kali proyeksi var F itu jatuh {hit} di swing berikutnya. **Proyeksi** = berapa kali "
-        "var F itu menunjuk tanggal sesudah swing terakhir. **Kena %** = Poin ÷ Proyeksi. **Bobot** = Kena % "
+        f"var F itu menunjuk {when} sesudah swing terakhir. **Kena %** = Poin ÷ Proyeksi. **Bobot** = Kena % "
         "dibagi Kena % tertinggi di antara var F, jadi var F terbaik = 1. Bobot faktor silang = Kena % faktor "
         f"silang ÷ Kena % interval swing sejenis ({pct(m['same_rate'])}), paling tinggi 1.")
     c = st.columns([1.5, 1, 2.5])
     c[0].button("✅ Terapkan ke Calculator", type="primary", key="tgbt_apply", use_container_width=True,
-                on_click=apply_tg_weights, args=(res["setting"], f"{name} · {source}"),
+                on_click=apply_tg_weights, args=(res["setting"], f"{name} · {source}", unit),
                 help="Bobot var F dan faktor silang dipasang di Calculator (bobot 0 = dimatikan), "
-                     "dan ±1 hari dinyalakan atau dimatikan.")
-    csv = pd.concat([pd.DataFrame({"Variabel": ["±1 hari"], "Bobot": [state]}), table.astype({"Bobot": object})],
+                     f"dan ±1 {unit} diatur ke {state}.")
+    csv = pd.concat([pd.DataFrame({"Variabel": [f"±1 {unit}"], "Bobot": [state]}), table.astype({"Bobot": object})],
                     ignore_index=True)
     c[1].download_button("⬇ Download CSV", csv.to_csv(index=False).encode("utf-8"), use_container_width=True,
                          file_name=f"tg_setting_{name}.csv", mime="text/csv", key="tgbt_csv")
@@ -1603,8 +1643,6 @@ def prepare_new_data(tagged: pd.DataFrame, name: str) -> None:
     backtest on the new data and apply its setting to the Calculator."""
     for key in ("backtest", "tg_backtest", "tg_weights", "tg_weights_notice"):
         st.session_state.pop(key, None)
-    if not is_daily(tagged):
-        return
     period = int(st.session_state.get("tgbt_period", 1))
     try:
         result = run_tg_backtest(swings_tagged(tagged, period), history=TG_LAST_N)
@@ -1613,7 +1651,7 @@ def prepare_new_data(tagged: pd.DataFrame, name: str) -> None:
     run_key = (name, len(tagged), str(tagged["Date"].iloc[-1]), period)
     st.session_state["tg_backtest"] = {"key": run_key, "result": result}
     st.session_state["tg_weights"] = {"id": uuid.uuid4().hex, "label": f"{name} · {swing_source_label(period)}",
-                                      **result["setting"]}
+                                      "unit": tg_unit(tagged), **result["setting"]}
     st.session_state["tg_weights_notice"] = True
 
 
@@ -1868,29 +1906,23 @@ elif page == TIME_GEOMETRY_PAGE:
     if weights:
         html = inject_before_first_script(html, weights, "CHRONOGAZE_WEIGHTS")
         if st.session_state.pop("tg_weights_notice", False):
-            tol = "ON" if weights.get("tolOn") else "OFF"
+            tol = tol_label(weights.get("tolW") or 0) if weights.get("tolOn") else "OFF"
             st.success(f"Setting dari backtest **{weights['label']}** sudah diterapkan ke Calculator: "
-                       f"bobot var F, faktor silang, dan ±1 hari {tol}. Var F atau faktor silang dengan "
+                       f"bobot var F, faktor silang, dan ±1 {weights.get('unit', 'hari')}: {tol}. "
+                       "Var F atau faktor silang dengan "
                        "bobot 0 dimatikan. Semuanya masih bisa diubah manual di panel kiri Calculator.")
     if "df" in st.session_state:
         df = st.session_state["df"]
-        if is_daily(df):
-            market = st.session_state["market"]
-            payload = time_geometry_payload(df, st.session_state["name"], market, TG_LAST_N)
-            html = inject_before_first_script(html, payload)
-            if market == "global":
-                calendar = (" Data ini ada perdagangan Sabtu dan Minggu (crypto), jadi semua hari dihitung "
-                            "tanpa hari libur." if payload["weekend"] else
-                            " Data ini tidak ada perdagangan Sabtu dan Minggu, jadi hanya Sabtu dan Minggu "
-                            "yang libur; Senin sampai Jumat semuanya dihitung, tanpa libur bursa.")
-            else:
-                calendar = " Kalender IHSG: weekend dan libur BEI dari database dilewati."
-            st.caption(f"{TG_LAST_N} swing high dan {TG_LAST_N} swing low terakhir sudah diisi ke "
-                       f"profil **{payload['name']}** (pasar {MARKETS[market]}), dari indikator swing "
-                       "yang sedang aktif di chart (Swing atau Denoised Swing). Profil ini ditimpa "
-                       "ulang setiap kali data di-load atau indikator swing diubah." + calendar)
-        else:
-            st.caption("Data intraday: swing tidak dikirim ke Time Geometry (alat ini memakai tanggal harian).")
+        market = st.session_state["market"]
+        payload = time_geometry_payload(df, st.session_state["name"], market, TG_LAST_N)
+        html = inject_before_first_script(html, payload)
+        future = (f"candle ke depan mengikuti pola {CANDLE_PATTERN_DAYS} hari bursa terakhir di data"
+                  + (", dan libur BEI dari database dilewati." if market == "ihsg" else ", tanpa libur bursa."))
+        st.caption(f"{TG_LAST_N} swing high dan {TG_LAST_N} swing low terakhir dari **{st.session_state['name']}** "
+                   f"sudah diisi ke Calculator (pasar {MARKETS[market]}, timeframe {payload['tf']}), dari "
+                   "indikator swing yang sedang aktif di chart (Swing atau Denoised Swing). Isinya ditimpa "
+                   "ulang setiap kali data di-load atau indikator swing diubah. Jarak dihitung per candle data "
+                   "ini; " + future + (" Format waktu: DD-MM-YY HH:mm." if payload["intraday"] else ""))
     components.html(html, height=TOOL_HEIGHT, scrolling=True)
 else:
     _, view, height, css = next(v for v in ASTRO_VIEWS if v[1] == nav_view)

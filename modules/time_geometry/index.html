@@ -105,19 +105,6 @@ details.sub>summary{font-size:13px;color:var(--muted);cursor:pointer;min-height:
 .switch:checked{background:var(--red);border-color:var(--red)}
 .switch:checked::after{transform:translateX(20px)}
 
-/* ---------- profil ---------- */
-.prof-actions{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:8px}
-.prof-actions .small{width:100%}
-button.danger{color:var(--red-ink);border-color:var(--red-soft)}
-button.danger:hover{background:var(--red-soft);border-color:var(--red)}
-#profSel{font-weight:600}
-.prof-dirty{color:var(--red-ink)}
-.modal{position:fixed;inset:0;z-index:60;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;padding:16px}
-.modal[hidden]{display:none}
-.modal .box{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px;width:min(420px,100%);box-shadow:0 10px 32px rgba(0,0,0,.3)}
-.modal h3{margin:0 0 4px;font-size:15px;font-weight:600}
-.modal p{margin:0 0 10px;font-size:13px;color:var(--muted)}
-.modal .row{justify-content:flex-end;margin-top:12px}
 
 /* ---------- swing input ---------- */
 .series{border-top:3px solid var(--red)}
@@ -251,6 +238,7 @@ td.score{width:100%}
       </span>
       <p class="sub" id="subIhsg">Proyeksi tanggal swing high dan swing low berikutnya dari jarak antar swing sebelumnya × rasio Fibonacci. Jarak dihitung dalam hari bursa; weekend dan libur bursa dilewati.</p>
       <p class="sub" id="subGlobal" hidden>Proyeksi tanggal swing high dan swing low berikutnya dari jarak antar swing sebelumnya × rasio Fibonacci. Libur bursa tidak dihitung. Weekend mengikuti data: crypto diperdagangkan setiap hari, pasar global lain libur Sabtu dan Minggu.</p>
+      <p class="sub" id="subTl" hidden></p>
     </div>
   </header>
 
@@ -261,29 +249,8 @@ td.score{width:100%}
   </nav>
 
   <aside class="side">
-    <section class="panel v-input" id="panelProfile">
-      <h2 class="gh"><span id="profTitle">Emiten</span><button type="button" class="info" data-tip="Tiap profil menyimpan satu daftar swing high dan low, misalnya satu emiten atau satu komoditas. Pengaturan skor dan daftar libur bursa berlaku untuk semua profil, jadi tidak ikut tersimpan di sini. Profil IHSG dan Global terpisah. Semua tersimpan di browser ini saja; pakai Ekspor untuk memindahkannya." aria-label="Keterangan" aria-expanded="false">i</button></h2>
-      <select id="profSel" aria-label="Pilih profil"></select>
-      <div class="prof-actions">
-        <button type="button" class="small" id="profSave">Simpan</button>
-        <button type="button" class="small" id="profSaveAs">Simpan sebagai…</button>
-        <button type="button" class="small" id="profRename">Ganti nama</button>
-        <button type="button" class="small danger" id="profDelete">Hapus</button>
-      </div>
-      <div class="hint" id="profHint"></div>
-      <details class="sub">
-        <summary>Cadangkan semua profil</summary>
-        <div class="prof-actions" style="margin-top:6px">
-          <button type="button" class="small" id="profExport">Ekspor</button>
-          <button type="button" class="small" id="profImport">Impor</button>
-          <input type="file" id="profFile" accept=".json,application/json" hidden>
-        </div>
-        <div class="hint">Ekspor menampilkan teks yang bisa Anda salin dan simpan sendiri; impor menerima teks itu atau sebuah file. Impor menambahkan profil baru dan hanya menimpa yang namanya sama.</div>
-      </details>
-    </section>
-
     <section class="panel v-input" id="panelWeekend" hidden>
-      <h2 class="gh">Kalender pasar<button type="button" class="info" data-tip="Off: hanya Senin–Jumat dihitung sebagai bar (saham, indeks, forex). On: Sabtu dan Minggu ikut dihitung (crypto, pasar 7 hari). Libur bursa tidak dipakai di Global. Untuk profil dari chart, ini diatur otomatis dari data CSV." aria-label="Keterangan" aria-expanded="false">i</button></h2>
+      <h2 class="gh">Kalender pasar<button type="button" class="info" data-tip="Off: hanya Senin–Jumat dihitung sebagai bar (saham, indeks, forex). On: Sabtu dan Minggu ikut dihitung (crypto, pasar 7 hari). Libur bursa tidak dipakai di Global. Untuk data dari chart, ini diatur otomatis dari data CSV." aria-label="Keterangan" aria-expanded="false">i</button></h2>
       <div class="switch-row">
         <label for="wkOn">Sertakan weekend</label>
         <input type="checkbox" id="wkOn" class="switch">
@@ -309,16 +276,16 @@ td.score{width:100%}
       </details>
 
       <details class="group" open>
-        <summary><span class="gh">Toleransi ±1 bar<button type="button" class="info" data-tip="On: satu bar sebelum dan sesudah tanggal proyeksi ikut mendapat poin, sebesar bobot yang dipilih. Off: hanya tanggal proyeksi tepat yang dihitung; hasil lebih sedikit tetapi lebih tajam." aria-label="Keterangan" aria-expanded="false">i</button></span></summary>
+        <summary><span class="gh">Toleransi ±1 bar<button type="button" class="info" id="tolTip" data-tip="On: satu bar sebelum dan sesudah tanggal proyeksi ikut mendapat poin, yaitu bobot F Var proyeksi itu × pengali yang dipilih (tanggal tepat = 1x bobot F Var). Off: hanya tanggal proyeksi tepat yang dihitung; hasil lebih sedikit tetapi lebih tajam." aria-label="Keterangan" aria-expanded="false">i</button></span></summary>
         <div class="gbody">
           <div class="switch-row">
-            <label for="tolOn">Hitung tanggal ±1 bar</label>
+            <label for="tolOn">Hitung <span class="tolWord">tanggal</span> ±1 bar</label>
             <input type="checkbox" id="tolOn" class="switch" checked>
           </div>
-          <label style="margin-top:6px" for="tolW">Poin untuk tanggal ±1 bar</label>
+          <label style="margin-top:6px" for="tolW">Poin untuk <span class="tolWord">tanggal</span> ±1 bar</label>
           <select id="tolW">
-            <option value="0.5">0.5 poin (tepat = 1 poin)</option>
-            <option value="1">1 poin (sama dengan tepat)</option>
+            <option value="0.5">0.5x bobot F Var</option>
+            <option value="1">1x bobot F Var</option>
           </select>
         </div>
       </details>
@@ -402,18 +369,6 @@ td.score{width:100%}
     </div>
   </main>
 </div>
-<div class="modal" id="modal" hidden role="dialog" aria-modal="true" aria-labelledby="mdTitle">
-  <div class="box">
-    <h3 id="mdTitle"></h3>
-    <p id="mdMsg"></p>
-    <input type="text" id="mdInput" hidden>
-    <textarea id="mdArea" hidden spellcheck="false" style="min-height:150px;font-size:12px"></textarea>
-    <div class="row">
-      <button type="button" class="small" id="mdCancel">Batal</button>
-      <button type="button" class="small" id="mdOk">OK</button>
-    </div>
-  </div>
-</div>
 <div class="tip" id="tip" role="tooltip" hidden></div>
 <div class="picker" id="picker" hidden role="dialog" aria-label="Pilih tanggal">
   <div class="ph">
@@ -447,9 +402,16 @@ const ICON={
 
 // ---------- date helpers (all UTC-midnight to avoid TZ drift) ----------
 function mk(y,m,d){return new Date(Date.UTC(y,m-1,d));}
-function key(dt){return dt.getUTCFullYear()+'-'+pad(dt.getUTCMonth()+1)+'-'+pad(dt.getUTCDate());}
-function fmtShort(dt){return pad(dt.getUTCDate())+'-'+pad(dt.getUTCMonth()+1)+'-'+String(dt.getUTCFullYear()).slice(2);}
-function fmtLong(dt){return DOW[dt.getUTCDay()]+', '+dt.getUTCDate()+' '+MON[dt.getUTCMonth()]+' '+dt.getUTCFullYear();}
+// ChronoGaze: data intraday membawa jam. Jam dinding data disimpan sebagai jam UTC,
+// jadi tanggal harian tetap tengah malam UTC dan key/format harian tidak berubah.
+let TL=null,INTRA=false; // timeline candle dari chart (null = kalender hari bursa) dan mode intraday
+function hhmm(dt){return pad(dt.getUTCHours())+':'+pad(dt.getUTCMinutes());}
+function hasTime(dt){return dt.getUTCHours()!==0||dt.getUTCMinutes()!==0;}
+function key(dt){return dt.getUTCFullYear()+'-'+pad(dt.getUTCMonth()+1)+'-'+pad(dt.getUTCDate())+(hasTime(dt)?' '+hhmm(dt):'');}
+function fmtDay(dt){return pad(dt.getUTCDate())+'-'+pad(dt.getUTCMonth()+1)+'-'+String(dt.getUTCFullYear()).slice(2);}
+function fmtShort(dt){return fmtDay(dt)+(INTRA?' '+hhmm(dt):'');}
+function fmtLong(dt){return DOW[dt.getUTCDay()]+', '+dt.getUTCDate()+' '+MON[dt.getUTCMonth()]+' '+dt.getUTCFullYear()+(INTRA?' '+hhmm(dt):'');}
+function dayOf(dt){return new Date(dt.getTime()-((dt.getTime()%86400000)+86400000)%86400000);}
 function addDays(dt,n){return new Date(dt.getTime()+n*86400000);}
 function parseDate(s){
   s=(s||'').trim(); if(!s) return null;
@@ -461,6 +423,16 @@ function parseDate(s){
   return null;
 }
 function valid(y,m,d){const dt=mk(y,m,d);return (dt.getUTCFullYear()===y&&dt.getUTCMonth()===m-1&&dt.getUTCDate()===d)?dt:null;}
+// tanggal swing: DD-MM-YY (harian) atau DD-MM-YY HH:mm (intraday)
+function parseSwing(s){
+  s=(s||'').trim();if(!s)return null;
+  const m=s.match(/^(.+?)\s+(\d{1,2})[:.](\d{2})$/);
+  if(!INTRA)return m?null:parseDate(s);
+  if(!m)return null;
+  const d=parseDate(m[1]),h=+m[2],mi=+m[3];
+  if(!d||h>23||mi>59)return null;
+  return new Date(d.getTime()+(h*60+mi)*60000);
+}
 
 // ---------- trading calendar ----------
 let holidaySet=new Set();
@@ -480,19 +452,64 @@ function syncWeekendUI(){
   h.textContent=w?'Diatur dari data chart: ada perdagangan Sabtu dan Minggu (crypto), jadi semua hari dihitung tanpa hari libur.':'Diatur dari data chart: tidak ada perdagangan Sabtu dan Minggu, jadi hanya Sabtu dan Minggu yang libur. Senin sampai Jumat semuanya dihitung, tanpa libur bursa.';
 }
 function withWeekend(rec,w){if(typeof w==='boolean')rec.weekend=w;return rec;}
+// profil dari data intraday ditandai, supaya formatnya DD-MM-YY HH:mm walau data chart-nya belum di-load
+function withChart(rec,p){if(p&&p.intraday)rec.intraday=true;if(p&&p.tf)rec.tf=String(p.tf);return rec;}
 function includeWeekend(){return market==='global'&&$('#wkOn').checked;}
+// ---------- ChronoGaze: kalender candle dari data chart ----------
+// window.CHRONOGAZE_SWINGS.tl = {t0, d, last, tf, intraday} (shared/candle_calendar.py):
+// candle data chart (menit sejak 1970, jam dinding data), lalu candle ke depan yang
+// mengikuti pola 20 hari bursa terakhir di data (IHSG: libur BEI dilewati). Profil
+// dari chart menghitung jarak per candle di timeline ini, untuk timeframe apa pun
+// (1D, 4H, 15m, mingguan ...). Profil lain memakai kalender hari bursa di bawah.
+const CG_TL=(function(){
+  const S=window.CHRONOGAZE_SWINGS,x=S&&S.tl;
+  if(!S||!S.name||!x||!Array.isArray(x.d)||!x.d.length)return null;
+  const times=new Array(x.d.length),idx=new Map(),dayFirst=new Map();
+  let m=+x.t0;
+  for(let i=0;i<x.d.length;i++){
+    m+=x.d[i];const ms=m*60000;times[i]=ms;idx.set(ms,i);
+    const dk=key(dayOf(new Date(ms)));if(!dayFirst.has(dk))dayFirst.set(dk,ms);
+  }
+  return {times,idx,dayFirst,last:Math.min(+x.last,times.length-1),tf:String(x.tf||''),intraday:!!x.intraday,
+          name:String(S.name).toLowerCase(),market:S.market==='global'?'global':'ihsg'};
+})();
+function syncTimeline(){
+  const has=profiles[market].length>0;
+  TL=CG_TL&&has&&market===CG_TL.market&&curProf().name.toLowerCase()===CG_TL.name?CG_TL:null;
+  INTRA=TL?TL.intraday:!!(has&&curProf().intraday);
+}
+function syncTimelineUI(){
+  const on=!!TL,g=market==='global';
+  $('#subTl').hidden=!on;$('#subIhsg').hidden=on||g;$('#subGlobal').hidden=on||!g;
+  $('#panelWeekend').hidden=!g||on;
+  // data intraday: toleransi dihitung per candle, bukan per tanggal
+  const w=INTRA?'candle':'tanggal';
+  document.querySelectorAll('.tolWord').forEach(e=>{e.textContent=w;});
+  $('#tolTip').dataset.tip='On: satu bar sebelum dan sesudah '+w+' proyeksi ikut mendapat poin, yaitu bobot F Var proyeksi itu × pengali yang dipilih ('+w+' tepat = 1x bobot F Var). Off: hanya '+w+' proyeksi tepat yang dihitung; hasil lebih sedikit tetapi lebih tajam.';
+  if(on)$('#subTl').textContent='Proyeksi '+(INTRA?'waktu':'tanggal')+' swing high dan swing low berikutnya dari jarak antar swing sebelumnya × rasio Fibonacci. Jarak dihitung per candle data chart (timeframe '+TL.tf+'); candle ke depan mengikuti pola 20 hari bursa terakhir di data'+(g?', tanpa libur bursa.':', dan libur BEI dilewati.');
+}
+// batas "sudah lewat": data harian = hari ini; intraday = candle terakhir data chart
+function isPast(dt){return TL&&INTRA?dt.getTime()<=TL.times[TL.last]:dt<todayUTC();}
+function nowLabel(){return TL&&INTRA?'akhir data '+fmtShort(new Date(TL.times[TL.last])):'hari ini';}
+function whenWord(){return INTRA?'waktu':'tanggal';}
+function isTradingDay(dt){return TL?TL.dayFirst.has(key(dt)):isTrading(dt);} // untuk kalender pemilih tanggal
 function isTrading(dt){
+  if(TL)return TL.idx.has(dt.getTime());
   const w=dt.getUTCDay();
   if(market==='global') return includeWeekend()||(w!==0&&w!==6);
   return w!==0&&w!==6&&!holidaySet.has(key(dt));
 }
 function nonTradingReason(dt){return (dt.getUTCDay()%6===0&&!includeWeekend())?'weekend':'libur bursa';}
 function barsBetween(a,b){ // trading days strictly after a, up to and including b
+  if(TL)return TL.idx.get(b.getTime())-TL.idx.get(a.getTime()); // keduanya sudah dicek ada di timeline
   let n=0,d=addDays(a,1);
   while(d<=b){if(isTrading(d))n++;d=addDays(d,1);}
   return n;
 }
-function addBars(a,n){let d=a,c=0;while(c<n){d=addDays(d,1);if(isTrading(d))c++;}return d;}
+function addBars(a,n){
+  if(TL){const j=TL.idx.get(a.getTime())+n;return j<TL.times.length?new Date(TL.times[j]):null;} // null = lewat ujung timeline
+  let d=a,c=0;while(c<n){d=addDays(d,1);if(isTrading(d))c++;}return d;
+}
 
 // ---------- state / persistence ----------
 const LS='ihsg-swing-cycle-v1';
@@ -505,12 +522,11 @@ function loadState(){
 // profiles = {ihsg:[{name,high,low}], global:[...]}, cur = {ihsg:idx, global:idx}
 const profiles={ihsg:[],global:[]};
 const cur={ihsg:0,global:0};
-let dirty=false;
 const swingStore={ihsg:{high:[],low:[]},global:{high:[],low:[]}};
 let fModel=F_DEFAULT.map(([f,w])=>({f,on:true,w}));
 function saveState(){
   swingStore[market]={high:readSwings('high'),low:readSwings('low')};
-  if(!dirty){const p=curProf();p.high=swingStore[market].high;p.low=swingStore[market].low;}
+  {const p=curProf();p.high=swingStore[market].high;p.low=swingStore[market].low;}
   const s={holidays:$('#holidays').value,market,wkOn:$('#wkOn').checked,swings:swingStore,
     profiles,curProf:cur,
     fv:F_VER,f:fModel.map(x=>({f:x.f,on:x.on,w:x.w})),
@@ -548,6 +564,15 @@ function buildF(saved,ver){
 // ---------- UI: swing rows ----------
 let rowSeq=0;
 function autoFormat(v){
+  if(INTRA){ // DD-MM-YY HH:mm dari angka saja
+    if(!/^[\d\- :]*$/.test(v))return v;
+    const d=v.replace(/\D/g,'').slice(0,10);
+    if(d.length<=2)return d;
+    if(d.length<=4)return d.slice(0,2)+'-'+d.slice(2);
+    if(d.length<=6)return d.slice(0,2)+'-'+d.slice(2,4)+'-'+d.slice(4);
+    if(d.length<=8)return d.slice(0,2)+'-'+d.slice(2,4)+'-'+d.slice(4,6)+' '+d.slice(6);
+    return d.slice(0,2)+'-'+d.slice(2,4)+'-'+d.slice(4,6)+' '+d.slice(6,8)+':'+d.slice(8);
+  }
   if(!/^[\d-]*$/.test(v))return v;           // format lain (yyyy-mm-dd, garis miring) dibiarkan
   if(/^\d{4}-/.test(v))return v;             // yyyy-mm-dd sedang diketik
   const d=v.replace(/\D/g,'').slice(0,8);
@@ -559,20 +584,20 @@ function addRow(kind,val,focus){
   const list=$('#list-'+kind);const idx=rowSeq++;
   const item=(val&&typeof val==='object')?val:{v:val||'',on:true};
   const row=document.createElement('div');row.className='swing-row'+(item.on?'':' off');
-  const t=document.createElement('input');t.type='text';t.inputMode='numeric';t.placeholder='DD-MM-YY';t.id=kind+'-t-'+idx;t.value=item.v||'';t.autocomplete='off';
+  const t=document.createElement('input');t.type='text';t.inputMode='numeric';t.placeholder=INTRA?'DD-MM-YY HH:mm':'DD-MM-YY';t.id=kind+'-t-'+idx;t.value=item.v||'';t.autocomplete='off';
   const d=document.createElement('button');d.type='button';d.className='icon cal';d.id=kind+'-d-'+idx;d.setAttribute('aria-label','Buka kalender');d.innerHTML=ICON.cal;
   const cl=document.createElement('label');cl.className='chk';cl.title='Ikut dihitung';
   const c=document.createElement('input');c.type='checkbox';c.id=kind+'-c-'+idx;c.checked=item.on!==false;c.setAttribute('aria-label','Ikut dihitung');
   cl.append(c);
   const x=document.createElement('button');x.className='icon';x.type='button';x.setAttribute('aria-label','Hapus tanggal');x.innerHTML=ICON.del;
-  t.addEventListener('input',()=>{const f=autoFormat(t.value);if(f!==t.value)t.value=f;markDirty();recalcSoon();});
+  t.addEventListener('input',()=>{const f=autoFormat(t.value);if(f!==t.value)t.value=f;recalcSoon();});
   t.addEventListener('change',recalc);
   t.addEventListener('keydown',e=>{
     if(e.key==='Enter'){e.preventDefault();if(!t.value.trim())return;const next=row.nextElementSibling;if(next)next.querySelector('input[type=text]').focus();else addRow(kind,'',true);}
   });
-  c.addEventListener('change',()=>{row.classList.toggle('off',!c.checked);markDirty();recalc();});
+  c.addEventListener('change',()=>{row.classList.toggle('off',!c.checked);recalc();});
   d.addEventListener('click',()=>openPicker(t,d));
-  x.addEventListener('click',()=>{row.remove();if(!list.children.length)addRow(kind,'');markDirty();recalc();});
+  x.addEventListener('click',()=>{row.remove();if(!list.children.length)addRow(kind,'');recalc();});
   row.append(t,d,cl,x);list.append(row);
   if(focus)t.focus();
 }
@@ -588,7 +613,7 @@ function parseHolidays(){
   if(DB_HOLIDAYS){DB_HOLIDAYS.forEach(v=>{const p=parseDate(String(v));if(p)holidaySet.add(key(p));});return;}
   $('#holidays').value.split(/\n/).forEach(l=>{l=l.trim();if(!l||l.startsWith('#'))return;const p=parseDate(l.split(/\s+/)[0]);if(p)holidaySet.add(key(p));else bad.push(l);});
   const ks=[...holidaySet].sort();
-  $('#holStat').textContent=ks.length?ks.length+' hari libur tercatat, terakhir '+fmtShort(parseDate(ks[ks.length-1]))+(bad.length?' — '+bad.length+' baris tidak dikenali: '+bad.slice(0,3).join(', '):''):'Belum ada hari libur.';
+  $('#holStat').textContent=ks.length?ks.length+' hari libur tercatat, terakhir '+fmtDay(parseDate(ks[ks.length-1]))+(bad.length?' — '+bad.length+' baris tidak dikenali: '+bad.slice(0,3).join(', '):''):'Belum ada hari libur.';
 }
 
 // ---------- core calculation (tidak diubah) ----------
@@ -598,10 +623,15 @@ function computeSeries(kind){
   const msg=$('#msg-'+kind);const intBox=$('#int-'+kind);msg.innerHTML='';intBox.innerHTML='';
   inputs.forEach(i=>i.classList.remove('bad'));
   const errs=[];const dates=[];const seen=new Map();
+  if(INTRA&&!TL){ // profil intraday tanpa data chart-nya: tidak ada candle untuk dihitung
+    if(raw.some(x=>x.v.trim()&&x.on)){const tf=curProf().tf;msg.innerHTML=msgBox('err','Swing ini dari data intraday'+(tf?' (timeframe '+esc(tf)+')':'')+'. Load data itu dulu lewat Load Data, karena jaraknya dihitung per candle data itu.');}
+    return null;
+  }
   raw.forEach(({v:s,on},i)=>{
     if(!s.trim()||!on)return;
-    const p=parseDate(s);
-    if(!p){errs.push('Baris '+(i+1)+': format tanggal tidak dikenali ("'+s+'").');inputs[i].classList.add('bad');return;}
+    const p=parseSwing(s);
+    if(!p){errs.push('Baris '+(i+1)+': '+(INTRA?'format waktu tidak dikenali ("'+s+'"); pakai DD-MM-YY HH:mm.':'format tanggal tidak dikenali ("'+s+'").'));inputs[i].classList.add('bad');return;}
+    if(TL&&!isTrading(p)){errs.push('Baris '+(i+1)+': '+fmtLong(p)+' tidak ada di '+(INTRA?'candle':'bar')+' data chart ('+TL.tf+').');inputs[i].classList.add('bad');return;}
     if(!isTrading(p)){errs.push('Baris '+(i+1)+': '+fmtLong(p)+' bukan hari bursa ('+nonTradingReason(p)+').');inputs[i].classList.add('bad');return;}
     const k=key(p);
     if(seen.has(k)){errs.push('Baris '+(i+1)+': '+fmtShort(p)+' sudah ada di baris '+(seen.get(k)+1)+'.');inputs[i].classList.add('bad');return;}
@@ -666,7 +696,7 @@ function project(series,cross,anchor){
       const bars=Math.round(iv.d*f);if(bars<1)return;
       offsets.forEach(([off,tw])=>{
         const b=bars+off;if(b<1)return;
-        const dt=barAt(origin,b);if(dt<=t0)return;
+        const dt=barAt(origin,b);if(!dt||dt<=t0)return;
         const pts=w*mult*tw;if(pts<=0)return;
         const k=key(dt);
         if(!byBar.has(k))byBar.set(k,{dt,cands:[]});
@@ -704,15 +734,15 @@ function renderTable(kind,rows,series,cross,anchor){
   const max=Math.max(...rows.map(r=>r.score));
   const rank=new Map();topRows(rows,5).forEach((r,i)=>rank.set(key(r.dt),i+1));
   const nI=series.intervals.length;
-  const nPast=rows.filter(r=>r.dt<todayUTC()).length;
-  st.textContent=(nI?nI+' interval '+kind+'-ke-'+kind:'Tanpa interval sejenis')+(cross?' + jarak silang '+cross.label+' '+cross.d+' bar':'')+' · acuan '+fmtShort(anchor||series.last)+(anchor&&anchor.getTime()!==series.last.getTime()?' (swing '+kind+' terakhir '+fmtShort(series.last)+')':'')+' · '+rows.length+' tanggal kandidat'+(nPast?' ('+nPast+' sudah lewat)':'')+', skor tertinggi '+fmt(max);
-  const tod=todayUTC();let nlDone=false;
-  let h='<table><thead><tr><th>Tanggal</th><th class="hits" title="Jumlah proyeksi yang mengenai tanggal ini; yang lebur tidak dihitung">Hit</th><th>Skor</th></tr></thead><tbody>';
+  const nPast=rows.filter(r=>isPast(r.dt)).length;
+  st.textContent=(nI?nI+' interval '+kind+'-ke-'+kind:'Tanpa interval sejenis')+(cross?' + jarak silang '+cross.label+' '+cross.d+' bar':'')+' · acuan '+fmtShort(anchor||series.last)+(anchor&&anchor.getTime()!==series.last.getTime()?' (swing '+kind+' terakhir '+fmtShort(series.last)+')':'')+' · '+rows.length+' '+whenWord()+' kandidat'+(nPast?' ('+nPast+' sudah lewat)':'')+', skor tertinggi '+fmt(max);
+  let nlDone=false;
+  let h='<table><thead><tr><th>'+(INTRA?'Waktu':'Tanggal')+'</th><th class="hits" title="Jumlah proyeksi yang mengenai tanggal ini; yang lebur tidak dihitung">Hit</th><th>Skor</th></tr></thead><tbody>';
   rows.forEach(r=>{
     const k=kind+':'+key(r.dt);const open=openDetails.has(k);
     const rk=rank.get(key(r.dt));
-    const past=r.dt<tod;
-    if(!past&&!nlDone){nlDone=true;if(rows[0].dt<tod)h+='<tr class="nowline"><td colspan="3"><div class="nl">hari ini</div></td></tr>';}
+    const past=isPast(r.dt);
+    if(!past&&!nlDone){nlDone=true;if(isPast(rows[0].dt))h+='<tr class="nowline"><td colspan="3"><div class="nl">'+esc(nowLabel())+'</div></td></tr>';}
     const det=detailHtml(r);
     h+='<tr class="hit'+(past?' past':'')+'" tabindex="0" role="button" aria-expanded="'+open+'" data-k="'+esc(k)+'"><td class="mono">'+fmtShort(r.dt)+'<span class="dow">'+DOW[r.dt.getUTCDay()]+', '+r.dt.getUTCDate()+' '+MON[r.dt.getUTCMonth()]+'</span></td>'+
        '<td class="mono hits">'+hitCount(r)+'</td>'+
@@ -737,9 +767,9 @@ function detailHtml(r){
 // ---------- ChronoGaze: Top 5 ----------
 // n tanggal dengan skor tertinggi yang belum lewat (hari ini masih ikut). rows
 // sudah kronologis dan sort stabil, jadi pada skor sama tanggal lebih awal didahulukan.
-function topRows(rows,n){const tod=todayUTC();return rows.filter(r=>r.dt>=tod).sort((a,b)=>b.score-a.score).slice(0,n);}
+function topRows(rows,n){return rows.filter(r=>!isPast(r.dt)).sort((a,b)=>b.score-a.score).slice(0,n);}
 // ChronoGaze: Top 5 juga dikirim ke chart lewat localStorage 'cg.tg.top5'
-// ({profile, kind, dates:[{d:'YYYY-MM-DD', rank, score}]}); chart satu origin
+// ({profile, kind, dates:[{d:'YYYY-MM-DD' atau 'YYYY-MM-DD HH:mm', rank, score}]}); chart satu origin
 // dengan halaman ini dan menggambar garis vertikal untuk #1 dan tanggal terdekat.
 function publishTop5(kind,top){
   const v=JSON.stringify({profile:curProf().name,kind:kind||'',
@@ -750,14 +780,14 @@ function renderTop5(kind,rows,series,anchor,paired){
   const sec=$('#top5');
   if(!kind||!rows){sec.hidden=true;publishTop5(null,[]);return;}
   sec.hidden=false;sec.className='panel v-hasil series '+kind;
-  $('#top5Title').textContent='Top 5 tanggal swing '+kind+' berikutnya';
+  $('#top5Title').textContent='Top 5 '+whenWord()+' swing '+kind+' berikutnya';
   $('#top5-stat').textContent=(paired?'Swing terakhir adalah swing '+(kind==='high'?'low':'high')+' '+fmtShort(anchor)+', jadi yang dicari swing '+kind
-    :'Baru swing '+kind+' yang diisi')+' · tanggal yang sudah lewat tidak ikut';
+    :'Baru swing '+kind+' yang diisi')+' · '+whenWord()+' yang sudah lewat tidak ikut'+(TL&&INTRA?' (batasnya candle terakhir data, '+fmtShort(new Date(TL.times[TL.last]))+')':'');
   const top=topRows(rows,5);const box=$('#top5-list');
   publishTop5(kind,top);
-  if(!top.length){box.innerHTML='<div class="empty">Semua tanggal proyeksi sudah lewat.</div>';return;}
+  if(!top.length){box.innerHTML='<div class="empty">Semua '+whenWord()+' proyeksi sudah lewat.</div>';return;}
   const max=top[0].score;
-  let h='<table><thead><tr><th>Peringkat</th><th>Tanggal</th><th class="hits" title="Jumlah proyeksi yang mengenai tanggal ini; yang lebur tidak dihitung">Hit</th><th>Skor</th></tr></thead><tbody>';
+  let h='<table><thead><tr><th>Peringkat</th><th>'+(INTRA?'Waktu':'Tanggal')+'</th><th class="hits" title="Jumlah proyeksi yang mengenai tanggal ini; yang lebur tidak dihitung">Hit</th><th>Skor</th></tr></thead><tbody>';
   top.forEach((r,i)=>{
     const k='top5:'+kind+':'+key(r.dt);const open=openDetails.has(k);
     h+='<tr class="hit" tabindex="0" role="button" aria-expanded="'+open+'" data-k="'+esc(k)+'"><td><span class="rank">#'+(i+1)+'</span></td>'+
@@ -784,7 +814,7 @@ function applyMarketUI(){
   $('#panelHolidays').hidden=g||!!DB_HOLIDAYS;$('#panelWeekend').hidden=!g;
   $('#subIhsg').hidden=g;$('#subGlobal').hidden=!g;
   const n=DB_HOLIDAYS?DB_HOLIDAYS.length:0;
-  const dbTxt=n?'Libur BEI sudah tercatat di database ChronoGaze ('+n+' hari, terakhir '+fmtShort(parseDate(String(DB_HOLIDAYS[n-1])))+'); weekend dikecualikan otomatis.':'Database libur BEI masih kosong; weekend dikecualikan otomatis.';
+  const dbTxt=n?'Libur BEI sudah tercatat di database ChronoGaze ('+n+' hari, terakhir '+fmtDay(parseDate(String(DB_HOLIDAYS[n-1])))+'); weekend dikecualikan otomatis.':'Database libur BEI masih kosong; weekend dikecualikan otomatis.';
   $('#ob1t').textContent=g||!DB_HOLIDAYS?'Lengkapi libur bursa':'Libur bursa';
   $('#ob1').textContent=g?'Pilih apakah weekend ikut dihitung sebagai bar di panel Kalender pasar (On untuk crypto).':DB_HOLIDAYS?dbTxt:'Tempel daftar libur BEI di panel Libur bursa; weekend sudah dikecualikan otomatis.';
   document.title="Time Geometry Calculator · "+(g?"Global":"IHSG");
@@ -807,67 +837,19 @@ function stash(){ // salin isi form ke profil yang sedang aktif
   swingStore[market]={high:p.high,low:p.low};
 }
 function loadProfileIntoForm(){
+  syncTimeline(); // format input (tanggal atau tanggal + jam) mengikuti profil
   const p=curProf();
   fillRows('high',p.high);fillRows('low',p.low);
   swingStore[market]={high:p.high,low:p.low};
-  dirty=false;renderProfiles();
 }
-function renderProfiles(){
-  const sel=$('#profSel');sel.innerHTML='';
-  profiles[market].forEach((p,i)=>{
-    const o=document.createElement('option');o.value=i;o.textContent=p.name;
-    if(i===cur[market])o.selected=true;sel.append(o);
-  });
-  const o=document.createElement('option');o.value='__new';o.textContent='+ Profil baru…';sel.append(o);
-  $('#profTitle').textContent=market==='ihsg'?'Emiten':'Komoditas';
-  // hitung dari isi form supaya angkanya mengikuti apa yang terlihat
-  const p=curProf();
-  const live=!!$('#list-high').children.length;
-  const hs=live?readSwings('high'):(p.high||[]), ls=live?readSwings('low'):(p.low||[]);
-  const nH=hs.filter(x=>x.v&&x.v.trim()).length;
-  const nL=ls.filter(x=>x.v&&x.v.trim()).length;
-  const h=$('#profHint');
-  h.textContent=(dirty?'Ada perubahan belum disimpan · ':'')+nH+' swing high, '+nL+' swing low'
-    +' · '+profiles[market].length+' profil tersimpan';
-  h.classList.toggle('prof-dirty',dirty);
-  $('#profDelete').disabled=profiles[market].length<=1;
-}
-function markDirty(){dirty=true;renderProfiles();}
 
-// dialog sendiri: prompt()/confirm() diblokir di halaman artifact
-let mdResolve=null;
-function ask(title,msg,defVal){
-  return new Promise(res=>{
-    mdResolve=res;
-    $('#mdTitle').textContent=title;$('#mdMsg').textContent=msg||'';$('#mdMsg').hidden=!msg;
-    const inp=$('#mdInput');
-    if(defVal===undefined){inp.hidden=true;}
-    else{inp.hidden=false;inp.value=defVal;}
-    $('#modal').hidden=false;
-    if(defVal!==undefined)setTimeout(()=>{inp.focus();inp.select();},30);else setTimeout(()=>$('#mdOk').focus(),30);
-  });
-}
-function closeModal(v){$('#modal').hidden=true;$('#mdArea').hidden=true;const r=mdResolve;mdResolve=null;if(r)r(v);}
-function showText(title,msg,text){
-  return new Promise(res=>{
-    mdResolve=res;
-    $('#mdTitle').textContent=title;$('#mdMsg').textContent=msg;$('#mdMsg').hidden=false;
-    $('#mdInput').hidden=true;
-    const ta=$('#mdArea');ta.hidden=false;ta.value=text;
-    $('#modal').hidden=false;
-    setTimeout(()=>{ta.focus();ta.select();},30);
-  });
-}
-function uniqueName(m,name,skipIdx){
-  let n=name.trim()||defName(m),i=2;
-  while(profiles[m].some((p,k)=>k!==skipIdx&&p.name.toLowerCase()===n.toLowerCase()))n=name.trim()+' ('+(i++)+')';
-  return n;
-}
 let recalcTimer=null;
 function recalcSoon(){clearTimeout(recalcTimer);recalcTimer=setTimeout(recalc,250);}
 function recalc(){
   clearTimeout(recalcTimer);
+  syncTimeline();
   syncWeekendUI();
+  syncTimelineUI();
   parseHolidays();
   const sH=computeSeries('high'),sL=computeSeries('low');
   const cross=computeCross(sH,sL);
@@ -910,32 +892,38 @@ function placeBelow(el,anchor){
   el.style.left=left+'px';el.style.top=top+'px';
 }
 function openPicker(input,anchor){
-  parseHolidays();hidePop();
+  syncTimeline();parseHolidays();hidePop();
   pkTarget=input;
-  const cur=parseDate(input.value)||todayUTC();
+  const cur=parseSwing(input.value)||todayUTC();
   pkY=cur.getUTCFullYear();pkM=cur.getUTCMonth()+1;
   renderPicker();
   pk.hidden=false;placeBelow(pk,anchor);
 }
 function closePicker(){pk.hidden=true;pkTarget=null;}
+// intraday: jam yang sudah diketik dipertahankan bila ada candle-nya di hari itu, selain itu candle pertama hari itu
+function pickTime(day){
+  const cur=parseSwing(pkTarget.value);
+  if(cur){const t=new Date(day.getTime()+(cur.getTime()-dayOf(cur).getTime()));if(isTrading(t))return hhmm(t);}
+  const f=TL&&TL.dayFirst.get(key(day));return f!=null?hhmm(new Date(f)):'00:00';
+}
 function renderPicker(){
   $('#pkTitle').textContent=MONL[pkM-1]+' '+pkY;
-  const sel=pkTarget?parseDate(pkTarget.value):null;const selK=sel?key(sel):'';const todK=key(todayUTC());
-  $('#pkCur').textContent=sel?fmtFull(sel):'belum dipilih';
+  const sel=pkTarget?parseSwing(pkTarget.value):null;const selK=sel?key(dayOf(sel)):'';const todK=key(todayUTC());
+  $('#pkCur').textContent=sel?fmtFull(sel)+(INTRA?' '+hhmm(sel):''):'belum dipilih';
   const g=$('#pkGrid');g.innerHTML='';
   ['Min','Sen','Sel','Rab','Kam','Jum','Sab'].forEach(h=>{const e=document.createElement('div');e.className='dh';e.textContent=h;g.append(e);});
   const first=mk(pkY,pkM,1);const lead=first.getUTCDay(); // Sunday-first (Min … Sab)
   let d=addDays(first,-lead);
   for(let i=0;i<42;i++){
     const b=document.createElement('button');b.type='button';b.className='d';b.textContent=d.getUTCDate();
-    const inMonth=d.getUTCMonth()+1===pkM;const k=key(d);const trading=isTrading(d);
+    const inMonth=d.getUTCMonth()+1===pkM;const k=key(d);const trading=isTradingDay(d);
     if(!inMonth)b.classList.add('other');
-    if(!trading){b.classList.add('off');b.disabled=true;b.title=nonTradingReason(d)==='weekend'?'Weekend':'Libur bursa';}
+    if(!trading){b.classList.add('off');b.disabled=true;b.title=TL?(INTRA?'Tidak ada candle':'Tidak ada bar'):nonTradingReason(d)==='weekend'?'Weekend':'Libur bursa';}
     if(k===selK)b.classList.add('sel');
     if(k===todK)b.classList.add('today');
     b.title=b.title||fmtFull(d);
     const dt=d;
-    b.addEventListener('click',()=>{if(pkTarget){pkTarget.value=fmtShort(dt);closePicker();recalc();}});
+    b.addEventListener('click',()=>{if(pkTarget){pkTarget.value=INTRA?fmtDay(dt)+' '+pickTime(dt):fmtDay(dt);closePicker();recalc();}});
     g.append(b);d=addDays(d,1);
     if(i===34&&d.getUTCMonth()+1!==pkM)break; // stop at 5 rows when the 6th is all next-month
   }
@@ -989,7 +977,7 @@ if(saved){
   if(saved.profiles&&(saved.profiles.ihsg||saved.profiles.global)){
     ['ihsg','global'].forEach(m=>{
       (saved.profiles[m]||[]).forEach(p=>profiles[m].push(
-        withWeekend({name:String(p.name||defName(m)),high:normSwings(p.high),low:normSwings(p.low)},p.weekend)));
+        withChart(withWeekend({name:String(p.name||defName(m)),high:normSwings(p.high),low:normSwings(p.low)},p.weekend),p)));
     });
     if(saved.curProf){['ihsg','global'].forEach(m=>{if(isFinite(+saved.curProf[m]))cur[m]=+saved.curProf[m];});}
   }else{ // format lama: satu daftar per pasar -> jadikan satu profil
@@ -1015,101 +1003,8 @@ applyMarketUI();
 loadProfileIntoForm();
 document.querySelectorAll('.segbtn').forEach(b=>b.addEventListener('click',()=>switchMarket(b.dataset.market)));
 
-// ---------- tombol profil ----------
-$('#modal').addEventListener('click',e=>{if(e.target.id==='modal')closeModal(null);});
-$('#mdCancel').addEventListener('click',()=>closeModal(null));
-$('#mdOk').addEventListener('click',()=>closeModal($('#mdInput').hidden?true:$('#mdInput').value));
-$('#mdInput').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();closeModal($('#mdInput').value);}});
-
-$('#profSel').addEventListener('change',async e=>{
-  const v=e.target.value;
-  if(v==='__new'){
-    e.target.value=String(cur[market]);
-    const nm=await ask('Profil baru','Nama '+(market==='ihsg'?'emiten':'komoditas')+':',market==='ihsg'?'BBCA':'Gold');
-    if(nm===null)return;
-    stash();
-    profiles[market].push({name:uniqueName(market,nm,-1),high:normSwings(['','','']),low:normSwings(['','',''])});
-    cur[market]=profiles[market].length-1;
-    loadProfileIntoForm();recalc();
-    return;
-  }
-  const next=+v;
-  if(next===cur[market])return;
-  if(dirty){
-    const ok=await ask('Simpan perubahan?','Profil "'+curProf().name+'" punya perubahan yang belum disimpan. Simpan dulu sebelum pindah?');
-    if(ok===null){e.target.value=String(cur[market]);return;}
-    stash();
-  }
-  cur[market]=next;loadProfileIntoForm();recalc();
-});
-$('#profSave').addEventListener('click',()=>{stash();dirty=false;renderProfiles();saveState();});
-$('#profSaveAs').addEventListener('click',async()=>{
-  const nm=await ask('Simpan sebagai','Nama profil baru:',curProf().name+' (salinan)');
-  if(nm===null)return;
-  const h=readSwings('high'),l=readSwings('low');
-  profiles[market].push({name:uniqueName(market,nm,-1),high:h,low:l});
-  cur[market]=profiles[market].length-1;
-  loadProfileIntoForm();recalc();
-});
-$('#profRename').addEventListener('click',async()=>{
-  const nm=await ask('Ganti nama','Nama baru:',curProf().name);
-  if(nm===null||!nm.trim())return;
-  curProf().name=uniqueName(market,nm,cur[market]);
-  renderProfiles();saveState();
-});
-$('#profDelete').addEventListener('click',async()=>{
-  if(profiles[market].length<=1)return;
-  const nm=curProf().name;
-  const ok=await ask('Hapus profil?','Profil "'+nm+'" beserta seluruh tanggal swingnya akan dihapus. Tindakan ini tidak bisa dibatalkan.');
-  if(ok===null)return;
-  profiles[market].splice(cur[market],1);
-  if(cur[market]>=profiles[market].length)cur[market]=profiles[market].length-1;
-  loadProfileIntoForm();recalc();
-});
-$('#profExport').addEventListener('click',async()=>{
-  stash();
-  const txt=JSON.stringify({app:'time-geometry-calculator',v:1,profiles});
-  const n=profiles.ihsg.length+profiles.global.length;
-  // Unduhan diblokir di halaman artifact, jadi cara utamanya adalah salin teks.
-  await showText('Ekspor '+n+' profil',
-    'Salin seluruh teks di bawah dan simpan sebagai file .json, atau tempel langsung di kotak Impor pada perangkat lain.',txt);
-});
-$('#profImport').addEventListener('click',async()=>{
-  const txt=await ask('Impor profil','Tempel teks hasil ekspor di sini, atau pilih file.','');
-  if(txt===null)return;
-  if(!txt.trim()){$('#profFile').click();return;}
-  applyImport(txt);
-});
-$('#profFile').addEventListener('change',async e=>{
-  const f=e.target.files&&e.target.files[0];e.target.value='';
-  if(f)applyImport(await f.text());
-});
-async function applyImport(txt){
-  let d;
-  try{d=JSON.parse(txt);}catch(err){await ask('Gagal membaca','Teks itu bukan JSON yang bisa dibaca.');return;}
-  if(!d||!d.profiles){await ask('Gagal membaca','Teks itu tidak berisi profil.');return;}
-  let add=0,repl=0,jump=null;
-  ['ihsg','global'].forEach(m=>{
-    // buang profil bawaan yang masih kosong supaya tidak menumpuk
-    if(profiles[m].length===1){
-      const q=profiles[m][0];
-      const kosong=!(q.high||[]).some(x=>x.v&&x.v.trim())&&!(q.low||[]).some(x=>x.v&&x.v.trim());
-      if(kosong&&(d.profiles[m]||[]).length)profiles[m].length=0;
-    }
-    (d.profiles[m]||[]).forEach(p=>{
-      if(!p||!p.name)return;
-      const rec=withWeekend({name:String(p.name),high:normSwings(p.high),low:normSwings(p.low)},p.weekend);
-      const i=profiles[m].findIndex(x=>x.name.toLowerCase()===rec.name.toLowerCase());
-      if(i>=0){profiles[m][i]=rec;repl++;if(m===market&&jump===null)jump=i;}
-      else{profiles[m].push(rec);add++;if(m===market&&jump===null)jump=profiles[m].length-1;}
-    });
-  });
-  if(jump!==null)cur[market]=jump;   // langsung tampilkan profil pertama yang masuk
-  loadProfileIntoForm();recalc();saveState();
-  await ask('Impor selesai',add+' profil ditambahkan, '+repl+' diperbarui.');
-}
 $('#wkOn').addEventListener('change',recalc);
-document.querySelectorAll('[data-add]').forEach(b=>b.addEventListener('click',()=>{addRow(b.dataset.add,'',true);markDirty();}));
+document.querySelectorAll('[data-add]').forEach(b=>b.addEventListener('click',()=>{addRow(b.dataset.add,'',true);}));
 $('#holidays').addEventListener('input',recalcSoon);
 $('#tolW').addEventListener('change',recalc);$('#recency').addEventListener('change',recalc);
 $('#crossOn').addEventListener('change',()=>{$('#crossW').disabled=!$('#crossOn').checked;recalc();});
@@ -1125,7 +1020,7 @@ function cgSetSelect(sel,v){
   const el=$(sel);v=String(v);
   if(![...el.options].some(o=>o.value===v)){
     const o=document.createElement('option');o.value=v;
-    o.textContent=sel==='#tolW'?v+' poin (hasil backtest)':'Menurun ×'+v+' tiap swing ke belakang (hasil backtest)';
+    o.textContent=sel==='#tolW'?v+'x bobot F Var (hasil backtest)':'Menurun ×'+v+' tiap swing ke belakang (hasil backtest)';
     el.append(o);
   }
   el.value=v;
@@ -1133,10 +1028,11 @@ function cgSetSelect(sel,v){
 
 // ---------- ChronoGaze: bobot dari Backtest ----------
 // ChronoGaze menyisipkan window.CHRONOGAZE_WEIGHTS = {id, ratios:{"0.5":w,...},
-// tolOn, cross} saat tombol "Terapkan ke Calculator" di halaman Backtest diklik.
-// Diterapkan sekali per id, jadi perubahan manual sesudahnya tidak ditimpa.
-// Bobot 0 mematikan var F / faktor silang; nilai null dibiarkan. Poin untuk
-// tanggal ±1 bar dan interval lama tidak dinilai backtest, jadi tidak diubah.
+// tolOn, tolW, cross} saat tombol "Terapkan ke Calculator" di halaman Backtest diklik,
+// atau saat data baru di-load. tolW = pengali ±1 bar yang menang di backtest (0.5 atau 1x
+// bobot F Var; null bila ±1 OFF). Diterapkan sekali per id, jadi perubahan manual
+// sesudahnya tidak ditimpa. Bobot 0 mematikan var F / faktor silang; nilai null dibiarkan.
+// Interval lama tidak dinilai backtest, jadi tidak diubah.
 (function(){
   const W=window.CHRONOGAZE_WEIGHTS;
   if(!W||!W.id)return;
@@ -1149,6 +1045,7 @@ function cgSetSelect(sel,v){
     return w==null?{f:x.f,on:x.on,w:x.w}:{f:x.f,on:w>0,w};
   }),F_VER);
   if(typeof W.tolOn==='boolean')$('#tolOn').checked=W.tolOn;
+  if(W.tolOn&&W.tolW!=null)cgSetSelect('#tolW',W.tolW);
   if(W.cross!=null){$('#crossOn').checked=W.cross>0;if(W.cross>0)$('#crossW').value=W.cross;}
   $('#crossW').disabled=!$('#crossOn').checked;syncTol();
   try{localStorage.setItem(KEY,W.id);}catch(e){}
@@ -1157,7 +1054,8 @@ function cgSetSelect(sel,v){
 
 // ---------- ChronoGaze: swing dari chart ----------
 // ChronoGaze menyisipkan window.CHRONOGAZE_SWINGS = {name, market, high, low,
-// sets:{"1":{high,low}, "2":{...}, ...}} (tanggal DD-MM-YY) sebelum skrip ini jalan.
+// sets:{"1":{high,low}, "2":{...}, ...}, intraday, tf, tl, weekend} (tanggal DD-MM-YY,
+// atau DD-MM-YY HH:mm untuk data intraday) sebelum skrip ini jalan.
 // sets["1"] = indikator Swing biasa, sets["N"] = Denoised Swing dengan N candle.
 // Set yang dipakai mengikuti indikator yang aktif di chart (localStorage
 // 'cg.ind.dswing' dan 'cg.denoise.n'); saat indikator diubah, isinya diisi ulang.
@@ -1185,7 +1083,7 @@ function cgSetSelect(sel,v){
       const q=a[0];
       if(!(q.high||[]).some(x=>x.v&&x.v.trim())&&!(q.low||[]).some(x=>x.v&&x.v.trim()))a.length=0;
     }
-    const rec=withWeekend({name:String(SG.name),high:normSwings(set.high||[]),low:normSwings(set.low||[])},m==='global'?SG.weekend:undefined);
+    const rec=withChart(withWeekend({name:String(SG.name),high:normSwings(set.high||[]),low:normSwings(set.low||[])},m==='global'?SG.weekend:undefined),SG);
     const i=a.findIndex(x=>x.name.toLowerCase()===rec.name.toLowerCase());
     if(i>=0)a[i]=rec;else a.push(rec);
     cur[m]=i>=0?i:a.length-1;
