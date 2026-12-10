@@ -1,5 +1,5 @@
 import shared.auth as auth
-from shared.auth import check_login, hash_password, locked_for, verify_password
+from shared.auth import attempts_left, check_login, hash_password, locked_for, verify_password
 
 
 def test_hash_roundtrip_and_salted():
@@ -20,6 +20,17 @@ def test_check_login_and_lockout(monkeypatch):
         check_login("0811", "salah", users)
     assert locked_for("0811") > 0
     assert locked_for("0811", now=10**12) == 0      # lockout expires
+
+
+def test_attempts_left_counts_down_to_the_lockout(monkeypatch):
+    monkeypatch.setattr(auth, "_fails", {})
+    users = {"0811": hash_password("benar")}
+    assert attempts_left("0811") == auth.MAX_FAILS
+    check_login("0811", "salah", users)
+    assert attempts_left("0811") == auth.MAX_FAILS - 1
+    assert attempts_left("0811", now=10**12) == auth.MAX_FAILS     # old failures expire
+    check_login("0811", "benar", users)
+    assert attempts_left("0811") == auth.MAX_FAILS                  # a good login clears them
 
 
 def test_real_accounts_file_holds_only_hashes():

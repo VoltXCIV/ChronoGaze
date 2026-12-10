@@ -2074,7 +2074,7 @@ with st.sidebar:
     st.markdown(BRIDGE_CSS, unsafe_allow_html=True)
     lc, rc = st.columns([3, 2], vertical_alignment="center")
     lc.caption(f"👤 {auth_user}")
-    rc.button("Logout", key="logout", on_click=logout, type="tertiary")
+    rc.button("Keluar", key="logout", on_click=logout, type="tertiary")
     with st.container(key="cg_bridge"):
         st.text_input("bridge", key="cg_bridge_in", on_change=open_stock_from_calendar,
                       label_visibility="collapsed")
