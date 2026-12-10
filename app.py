@@ -49,8 +49,8 @@ DATA_DIR = ROOT / "data"
 CACHE_DIR = ROOT / "cache"
 # Supporting tools, each a self-contained HTML page shown in its own tab.
 TOOLS = [
-    ("⏳ Time Geometry", ROOT / "modules" / "time_geometry" / "index.html"),
-    ("🔭 Astronomy", ROOT / "modules" / "astronomy" / "index.html"),
+    ("Time Geometry", ROOT / "modules" / "time_geometry" / "index.html"),
+    ("Astronomi", ROOT / "modules" / "astronomy" / "index.html"),
 ]
 TOOL_HEIGHT = 1100
 TABLE_MAX_ROWS = 20_000      # rows of the data table under the chart (Styler limit)
@@ -85,13 +85,18 @@ h1 { font-family:'Space Grotesk',Inter,sans-serif; }
 tr.nowline .nl { color:var(--yel-ink); }
 tr.nowline .nl::before, tr.nowline .nl::after { background:var(--yel); }
 .switch, .segbtn, button { transition:background-color .15s ease, border-color .15s ease, color .15s ease; }
-/* swing low: blue, swing high keeps red */
+/* swing high: gold, swing low: blue (red stays for price going down only) */
+.series.high { border-top-color:var(--yel); }
+.series.high h2, .series.high .detail .cx { color:var(--yel-ink); }
+.series.high .intervals .chip { border-color:var(--yel); }
+.series.high .bar { background:var(--yel); }
+.series.high .rank { background:var(--yel-soft); color:var(--yel-ink); }
 .series.low { border-top-color:var(--low); }
 .series.low h2 { color:var(--low-ink); }
 .series.low .intervals .chip { border-color:var(--low); }
 .series.low .bar { background:var(--low); }
 .series.low .rank { background:#16243a; color:var(--low-ink); }
-.series.high .detail .cx { color:var(--red-ink); }
+
 .series.low .detail .cx { color:var(--low-ink); }
 .bar { transform-origin:left; animation:cg-grow .4s ease-out both; }
 @keyframes cg-grow { from { transform:scaleX(0); } }
@@ -124,20 +129,21 @@ SEEKER_LABELS_JS = ("<script>[['skA','Planet A'],['skB','Planet B']].forEach(([i
 # The Astronomy page is shown once per sub-tab, each time trimmed by CSS to one job.
 # The calculations still run in full; only what is displayed changes.
 _ASTRO_COMMON_CSS = """
-[hidden] { display:none !important; }  /* the artifact wrapper used to supply this */
+[hidden] { display:none !important; }
+.page > header h1 { display:none !important; }   /* the app shows the page title */  /* the artifact wrapper used to supply this */
 .side, footer { display:none !important; }
 .shell { grid-template-columns:1fr !important; }
 """
 ASTRO_VIEWS = [
-    ("📅 Calendar", "calendar", 1100, _ASTRO_COMMON_CSS + """
+    ("Kalender", "calendar", 1100, _ASTRO_COMMON_CSS + """
 #page-calculator, #page-seeker { display:none !important; }
 """),
-    ("🔍 Aspect Seeker", "seeker", 900, _ASTRO_COMMON_CSS),
-    ("℞ Retrograde", "retrograde", 900, _ASTRO_COMMON_CSS + """
+    ("Pencari aspek", "seeker", 900, _ASTRO_COMMON_CSS),
+    ("Retrograde", "retrograde", 900, _ASTRO_COMMON_CSS + """
 #page-calculator, #page-seeker { display:none !important; }
 """),
-    ("📊 Backtest", "backtest", 0, ""),   # native Streamlit, see render_backtest()
-    ("🧮 Calculator", "calculator", 1100, _ASTRO_COMMON_CSS + """
+    ("Backtest", "backtest", 0, ""),   # native Streamlit, see render_backtest()
+    ("Fase bulan", "calculator", 1100, _ASTRO_COMMON_CSS + """
 #page-calculator > header, .hero,
 section.panel:has(#planets), section.panel:has(#timeInfo) { display:none !important; }
 .grid2 { grid-template-columns:1fr !important; }
@@ -304,17 +310,6 @@ def astronomy_view(html: str, page: str, css: str) -> str:
 TG_LAST_N = 10
 # Time Geometry has two calendars: IHSG skips BEI holidays, Global does not.
 MARKETS = {"ihsg": "IHSG", "global": "Global"}
-
-
-def load_buttons() -> str | None:
-    """Two load buttons; return the market of the one clicked, else None."""
-    if st.button("🇮🇩 Load Saham IHSG", type="primary", use_container_width=True,
-                 help="Emiten BEI. Time Geometry memakai kalender IHSG (libur BEI dilewati)."):
-        return "ihsg"
-    if st.button("🌐 Load Komoditas Global", use_container_width=True,
-                 help="Emas, forex, crypto, saham luar. Time Geometry memakai aturan Global."):
-        return "global"
-    return None
 
 
 # Denoised Swing: the user picks how many candles are merged into one, 1..DENOISE_MAX.
@@ -1595,21 +1590,29 @@ def render_database() -> None:
 
 
 # ---------------------------------------------------------------- navigation
-# Sidebar navigation: a tree with one folder per tool and its views below it.
-# Only the chosen view is drawn below the chart.
+# Sidebar navigation: flat sections with a small title each, every view one item.
+# Only the chosen view is drawn in the main area.
 NAV_TIME_GEOMETRY, NAV_ASTRONOMY = TOOLS[0][0], TOOLS[1][0]
-TG_VIEWS = [("🧮 Calculator", "tg"), ("📊 Backtest", "tg_backtest")]
+TG_VIEWS = [("Kalkulator", "tg"), ("Backtest", "tg_backtest")]
+_ASTRO_LABEL = {view: label for label, view, _, _ in ASTRO_VIEWS}
 NAV_GROUPS = [
     ("tg", NAV_TIME_GEOMETRY, TG_VIEWS),
-    ("astro", NAV_ASTRONOMY, [(label, view) for label, view, _, _ in ASTRO_VIEWS]),
-    ("gann", "📐 Gann", []),      # not built yet: a single "Coming Soon" page
-    ("bazi", "☯️ BaZi", []),
+    ("astro", NAV_ASTRONOMY, [(_ASTRO_LABEL[v], v) for v in ("calendar", "seeker", "retrograde", "calculator", "backtest")]),
 ]
 COMING_SOON = {"gann", "bazi"}
+SOON_TOOLS = ["Gann", "BaZi"]   # not built yet: listed greyed out, not clickable
 if is_admin(auth_user):
-    NAV_GROUPS.append(("admin", "🛡️ Administrator", [   # administrator only
-        ("📜 User Log", "userlog"), ("👥 Manage Account", "accounts"), ("🔓 Release Token", "release"),
-        ("🗄️ Database", "database")]))
+    NAV_GROUPS.append(("admin", "Administrator", [   # administrator only
+        ("Log pengguna", "userlog"), ("Kelola akun", "accounts"), ("Lepas device", "release"),
+        ("Database", "database")]))
+# The page title when it differs from the menu item, and a one-line summary for pages
+# whose tool doesn't write its own.
+PAGE_TITLES = {"backtest": "Backtest astro × swing"}
+PAGE_LEDES = {
+    "calendar": "Emiten dan sektor yang didukung posisi Bulan, Matahari dan planet pada satu hari.",
+    "seeker": "Kapan dua planet membentuk aspek, dan apakah {name} sedang di swing saat itu.",
+    "calculator": "Fase bulan berikutnya, event astronomi mendatang dan aspek antar planet.",
+}
 
 
 def update_message(name: str, res) -> tuple[str, str]:
@@ -1819,6 +1822,7 @@ def load_data(name: str, content: bytes, market: str, loader) -> None:
     prepare_new_data(tagged, name)
     st.session_state.update(df=tagged, name=name, market=market)
     st.session_state.pop("error", None)
+    st.session_state.pop("cg_change_data", None)   # back from the start screen to the tools
     log_activity("Load data", f"{name} · {MARKETS[market]}")
     st.rerun()
 
@@ -1836,32 +1840,6 @@ def load_file(pick: Path, market: str, auto_update: bool) -> None:
 UPDATE_HELP = ("Bar tanggal terakhir di file diganti data Yahoo, lalu bar yang lebih baru ditambahkan. "
                "Baris lama tidak diubah.")
 CSV_COLUMNS_NOTE = "Kolom: Date, Open, High, Low, Close (Volume opsional)."
-
-
-def load_data_menu() -> None:
-    """Sidebar loader once data is loaded: folder/upload picker and the two load buttons.
-    On success the app reruns so the (then collapsed) menu and the chart show the new data."""
-    source = st.radio("Sumber CSV", ["Folder data/", "Upload file"], horizontal=True)
-    if source == "Folder data/":
-        files = data_files()
-        if files:
-            names = ticker_names(tag_db_mtime())
-            pick = st.selectbox("Pilih file", files, placeholder="Cari kode atau nama ticker",
-                                format_func=lambda p: f"{p.stem} - {names[p.name]}" if names.get(p.name) else p.name)
-            auto_update = st.checkbox("🔄 Update dari Yahoo Finance saat Load", value=True, key="auto_update",
-                                      help=UPDATE_HELP)
-            market = load_buttons()
-            if market:
-                load_file(pick, market, auto_update)
-        else:
-            st.info(f"Belum ada file .csv di folder:\n\n`{DATA_DIR}`")
-    else:
-        up = st.file_uploader("Pilih file CSV", type=["csv"])
-        if up is not None:
-            market = load_buttons()
-            if market:
-                load_data(Path(up.name).stem, up.getvalue(), market, show_loader(f"Memuat {Path(up.name).stem}…"))
-    st.caption(CSV_COLUMNS_NOTE)
 
 
 def data_files() -> list[Path]:
@@ -1965,19 +1943,59 @@ def render_start() -> None:
                 load_file(path, market, True)
 
 
-NAV_CSS = """<style>
+SIDEBAR_CSS = """<style>
+/* footer (name, version, Keluar) at the bottom of the sidebar */
+[data-testid="stSidebarUserContent"] > div > [data-testid="stVerticalBlock"] { min-height:calc(100dvh - 100px); }
+[data-testid="stSidebarUserContent"] { padding-bottom:16px; }
+[data-testid="stLayoutWrapper"]:has(> .st-key-cg_side_foot) { margin-top:auto; }
+.st-key-cg_side_foot { border-top:1px solid #2a2f3a; padding-top:14px; }
+/* Streamlit pulls each text block up 16px; the sidebar's own blocks keep their real height */
+[data-testid="stSidebar"] [data-testid="stMarkdownContainer"]:has(.cg-logo, .cg-dc-row, .cg-nav-h, .cg-soon, .cg-user) {
+  margin-bottom:0; }
+.cg-logo { display:flex; align-items:center; gap:10px; padding:0 6px; }
+.cg-head { margin-bottom:6px; }
+.cg-crumb { font-size:13px; color:#a3acba; }
+.cg-title { font:700 32px/1.1 'Space Grotesk',Inter,sans-serif; letter-spacing:-.02em; color:#e9ecf1; margin:2px 0 4px; }
+.cg-lede { color:#a3acba; margin:0; }
+.cg-orb { width:26px; height:26px; border-radius:50%; flex:none;
+  background:radial-gradient(circle at 35% 30%,#f7da7a,#e8b931 55%,#a87c10); }
+.cg-logo b { font:700 18px 'Space Grotesk',Inter,sans-serif; color:#e9ecf1; }
+/* data card */
+.st-key-cg_datacard { background:#1e222b; border:1px solid #2a2f3a; border-radius:12px; padding:12px; gap:8px; }
+.cg-dc { display:flex; flex-direction:column; gap:4px; padding-bottom:4px; }
+.cg-dc-row { display:flex; justify-content:space-between; align-items:baseline; gap:8px; }
+.cg-dc-code { font:600 16px 'JetBrains Mono',monospace; color:#e9ecf1; }
+.cg-dc-px { font:18px 'JetBrains Mono',monospace; color:#e9ecf1; }
+.cg-dc-chg { font:13px 'JetBrains Mono',monospace; }
+.cg-dc-sub { font-size:12px; color:#a3acba; }
+.st-key-cg_datacard button { min-height:36px; border:1px solid #3a4150; }
+/* menu */
 .st-key-navtree { gap:2px; }
-.st-key-navtree button { justify-content:flex-start; border:none; border-radius:8px;
-  min-height:0; padding:5px 10px; color:var(--text-color); background:transparent; }
+.cg-nav-h { font-size:12px; font-weight:600; color:#a3acba; padding:12px 8px 4px; }
+.st-key-navtree button { justify-content:flex-start; border:none; border-radius:8px; min-height:40px;
+  padding:0 10px; color:#d5dbe4; background:transparent; }
 .st-key-navtree button > div { justify-content:flex-start; width:100%; }
-.st-key-navtree button p { font-size:14px; }
-.st-key-navtree button:hover { background:rgba(128,128,128,.12); color:var(--text-color); }
+.st-key-navtree button p { font-size:14px; display:flex; align-items:center; gap:10px; }
+.st-key-navtree button p::before { content:""; width:14px; height:14px; flex:none; border-radius:4px;
+  border:1.5px solid #6b7380; }
+.st-key-navtree button:hover { background:#1e222b; color:#e9ecf1; }
 .st-key-navtree button[kind="secondary"] { background:#2a2410; color:#f5d36b; box-shadow:inset 3px 0 0 #e8b931;
   animation:cg-nav-on .25s ease-out both; }
 .st-key-navtree button[kind="secondary"] p { font-weight:600; }
+.st-key-navtree button[kind="secondary"] p::before { border-color:#e8b931; }
 @keyframes cg-nav-on { from { box-shadow:inset 0 0 0 #e8b931; } }
 @media (prefers-reduced-motion: reduce) { .st-key-navtree button[kind="secondary"] { animation:none; } }
-.st-key-navtree [class*="st-key-navc_"] button { padding-left:30px; }
+.cg-soon { display:flex; align-items:center; gap:10px; min-height:40px; padding:0 10px; color:#6b7380; font-size:14px; }
+.cg-soon::before { content:""; width:14px; height:14px; flex:none; border-radius:4px; border:1.5px solid #3a4150; }
+.cg-soon span { margin-left:auto; padding:1px 8px; border-radius:99px; background:#2a2410; color:#f5d36b;
+  font-size:11px; font-weight:600; }
+/* footer */
+.cg-user { display:flex; align-items:center; gap:8px; }
+.cg-ava { width:28px; height:28px; border-radius:50%; background:#2a2f3a; display:flex; align-items:center;
+  justify-content:center; font-weight:700; font-size:12px; color:#e9ecf1; flex:none; }
+.cg-user b { display:block; font-size:14px; color:#e9ecf1; line-height:1.2; }
+.cg-user small { font-size:12px; color:#a3acba; }
+.st-key-cg_side_foot button { min-height:36px; border:1px solid #3a4150; }
 </style>"""
 
 
@@ -1998,54 +2016,55 @@ if (window.parent.innerWidth < 768) {
 </script>"""
 
 
-def _nav_group(view: str) -> tuple[str, str, list]:
-    """The tool holding `view`; a tool without views is selected by its own key."""
-    return next(g for g in NAV_GROUPS if g[0] == view and not g[2] or any(v == view for _, v in g[2]))
-
-
-def _nav_toggle(group: str) -> None:
-    """Fold a tool open or closed; opening one that holds no selected view selects its first view."""
-    key = f"nav_open_{group}"
-    opening = not st.session_state.get(key, False)
-    st.session_state[key] = opening
-    items = next(g[2] for g in NAV_GROUPS if g[0] == group)
-    if opening and _nav_group(st.session_state.get("nav_sel", "tg"))[0] != group:
-        st.session_state["nav_sel"] = items[0][1]
-
-
-def nav_tree() -> tuple[str, str, str]:
-    """Tree menu like a file explorer: each tool folds open/closed with its views
-    indented below it. Returns (tool label, view key, view label)."""
-    st.markdown(NAV_CSS, unsafe_allow_html=True)
+def nav_menu() -> tuple[str, str, str]:
+    """Flat menu: a small title per tool, its views below it, Gann and BaZi greyed out
+    until they are built. Returns (tool label, view key, view label)."""
     sel = st.session_state.setdefault("nav_sel", "tg")
     if sel == "backtest_beta":   # menu item merged into Backtest (its "Candle" unit)
         sel = st.session_state["nav_sel"] = "backtest"
         st.session_state["bt_unit"] = "Candle"
-    leaves = {g[0] for g in NAV_GROUPS if not g[2]} - COMING_SOON
-    if not any(v == sel for g in NAV_GROUPS for _, v in g[2]) and sel not in leaves:
+    if not any(v == sel for g in NAV_GROUPS for _, v in g[2]):
         sel = st.session_state["nav_sel"] = "tg"
-    current = _nav_group(sel)[0]
     with st.container(key="navtree"):
         for group, label, items in NAV_GROUPS:
-            if group in COMING_SOON:   # listed on one line below, not as menu items
-                continue
-            if not items:   # a tool with no views: one plain item, no fold arrow
-                st.button(label, key=f"navp_{group}", use_container_width=True,
-                          type="secondary" if sel == group else "tertiary", on_click=_nav_select, args=(group,))
-                continue
-            is_open = st.session_state.setdefault(f"nav_open_{group}", group == current)
-            st.button(f"{label}  {'⌄' if is_open else '›'}", key=f"navp_{group}", use_container_width=True,
-                      type="secondary" if group == current and not is_open else "tertiary",
-                      on_click=_nav_toggle, args=(group,))
-            if is_open:
-                for child, view in items:
-                    st.button(child, key=f"navc_{view}", use_container_width=True,
-                              type="secondary" if sel == view else "tertiary", on_click=_nav_select, args=(view,))
-    soon = [label for group, label, _ in NAV_GROUPS if group in COMING_SOON]
-    if soon:
-        st.caption("Segera hadir: " + " · ".join(soon))
-    _, tool, items = _nav_group(sel)
-    return tool, sel, next((child for child, v in items if v == sel), "")
+            st.markdown(f"<div class='cg-nav-h'>{label}</div>", unsafe_allow_html=True)
+            for child, view in items:
+                st.button(child, key=f"navc_{view}", width="stretch",
+                          type="secondary" if sel == view else "tertiary", on_click=_nav_select, args=(view,))
+        st.markdown("<div class='cg-nav-h'>Lainnya</div>"
+                    + "".join(f"<div class='cg-soon'>{t}<span>Segera</span></div>" for t in SOON_TOOLS),
+                    unsafe_allow_html=True)
+    _, tool, items = next(g for g in NAV_GROUPS if any(v == sel for _, v in g[2]))
+    return tool, sel, next(child for child, v in items if v == sel)
+
+
+def page_header(section: str, title: str, lede: str = "") -> None:
+    """Small section label, the page title, and an optional one-line summary."""
+    st.markdown(f"<div class='cg-head'><div class='cg-crumb'>{section}</div><div class='cg-title'>{title}</div>"
+                + (f"<p class='cg-lede'>{lede}</p>" if lede else "") + "</div>", unsafe_allow_html=True)
+
+
+def data_card(df: pd.DataFrame) -> None:
+    """Sidebar card for the loaded data: code, market, last close and its change, bar and
+    swing counts, and the button back to the start screen."""
+    close = df["Close"]
+    last = float(close.iloc[-1])
+    chg = (last / float(close.iloc[-2]) - 1) * 100 if len(df) > 1 and close.iloc[-2] else 0.0
+    price = idn(last, "{:,.0f}" if last >= 1000 else "{:,.2f}")
+    sign = "+" if chg > 0 else ("−" if chg < 0 else "")
+    color = "#5fd0c4" if chg > 0 else ("#ff8a87" if chg < 0 else "#a3acba")
+    tf = "1D" if is_daily(df) else timeframe_label(bar_timeframe(df["Date"]))
+    counts = df["Tag"].value_counts()
+    with st.container(key="cg_datacard"):
+        st.markdown(
+            f"<div class='cg-dc'><div class='cg-dc-row'><span class='cg-dc-code'>{html_escape(st.session_state['name'])}</span>"
+            f"<span class='cg-dc-sub'>{MARKETS[st.session_state['market']]} · {tf}</span></div>"
+            f"<div class='cg-dc-row'><span class='cg-dc-px'>{price}</span>"
+            f"<span class='cg-dc-chg' style='color:{color}'>{sign}{idn(abs(chg), '{:,.2f}')}%</span></div>"
+            f"<div class='cg-dc-sub'>{idn(len(df), '{:,}')} bar · {idn(counts.get(TAG_SWING_HIGH, 0), '{:,}')} swing high"
+            f" · {idn(counts.get(TAG_SWING_LOW, 0), '{:,}')} low</div></div>", unsafe_allow_html=True)
+        st.button("Ganti data", key="change_data", width="stretch",
+                  on_click=lambda: st.session_state.update(cg_change_data=True))
 
 
 def open_stock_from_calendar() -> None:
@@ -2074,7 +2093,7 @@ def open_stock_from_calendar() -> None:
         loader.empty()
     log_activity("Load dari Calendar", f"{path.stem} · IHSG")
     st.session_state.update(df=tagged, name=path.stem, market="ihsg", nav_sel="backtest",
-                            nav_open_astro=True, bt_autorun=True)
+                            bt_autorun=True)
     st.session_state.pop("error", None)
 
 
@@ -2090,34 +2109,27 @@ with st.container(key="cg_busy"):
     st.markdown(BUSY_HTML, unsafe_allow_html=True)
 
 with st.sidebar:
-    st.markdown(BRIDGE_CSS, unsafe_allow_html=True)
-    lc, rc = st.columns([3, 2], vertical_alignment="center")
-    lc.caption(f"👤 {auth_user}")
-    rc.button("Keluar", key="logout", on_click=logout, type="tertiary")
+    st.markdown(SIDEBAR_CSS + BRIDGE_CSS, unsafe_allow_html=True)
+    st.markdown("<div class='cg-logo'><span class='cg-orb'></span><b>ChronoGaze</b></div>", unsafe_allow_html=True)
     with st.container(key="cg_bridge"):
         st.text_input("bridge", key="cg_bridge_in", on_change=open_stock_from_calendar,
                       label_visibility="collapsed")
-    loaded = "df" in st.session_state
-    if loaded:   # before that, the start screen in the main area loads the data
-        with st.expander("📂 Ganti data"):
-            load_data_menu()
-
     if "error" in st.session_state:
         st.error(st.session_state["error"])
-    if "update_msg" in st.session_state:
-        level, text = st.session_state["update_msg"]
-        getattr(st, level)(text)
+    if "update_msg" in st.session_state:   # the Yahoo update result: shown once, as a toast
+        level, text = st.session_state.pop("update_msg")
+        st.toast(text, icon="⚠️" if level in ("warning", "error") else "🔄")
 
-    if loaded:
-        df = st.session_state["df"]
-        counts = df["Tag"].value_counts()
-        st.markdown(f"**{st.session_state['name']}** · {MARKETS[st.session_state['market']]}")
-        st.caption(f"{idn(len(df), '{:,}')} bar · {df['Date'].iloc[0]:%d/%m/%y} → {df['Date'].iloc[-1]:%d/%m/%y}  \n"
-                   f"^ {counts.get(TAG_SWING_HIGH, 0)} swing high · v {counts.get(TAG_SWING_LOW, 0)} swing low")
+    if "df" in st.session_state:   # before that, the start screen in the main area loads the data
+        data_card(st.session_state["df"])
+    nav, nav_view, nav_view_label = nav_menu()
 
-    st.divider()
-    nav, nav_view, nav_view_label = nav_tree()
-    st.caption(f"ChronoGaze {version_label()}")
+    with st.container(key="cg_side_foot"):
+        lc, rc = st.columns([3, 2], vertical_alignment="center")
+        lc.markdown(f"<div class='cg-user'><span class='cg-ava'>{html_escape(auth_user[:1].upper())}</span>"
+                    f"<div><b>{html_escape(auth_user)}</b><small>{version_label()}</small></div></div>",
+                    unsafe_allow_html=True)
+        rc.button("Keluar", key="logout", on_click=logout, width="stretch")
 
 if st.session_state.get("logged_view") != nav_view:   # one row per menu change, not per rerun
     st.session_state["logged_view"] = nav_view
@@ -2127,8 +2139,12 @@ if st.session_state.get("logged_view") != nav_view:   # one row per menu change,
 if st.session_state.pop("cg_close_menu", False):
     with st.container(key="cg_close_menu_js"):
         components.html(CLOSE_MENU_JS, height=0)
-if "df" not in st.session_state:
+changing = "df" in st.session_state and st.session_state.get("cg_change_data")
+if "df" not in st.session_state or changing:
     render_start()
+    if changing:
+        st.button("Batal", key="change_cancel", on_click=lambda: st.session_state.pop("cg_change_data", None))
+        st.stop()
 else:
     # Tool first: the chart folds into one bar above the chosen tool. Its open/closed state is
     # kept for the session, and while folded the chart isn't built at all. The chart and the
@@ -2155,7 +2171,8 @@ else:
 # keyed by the view, so the fade-in (THEME_CSS) runs on a menu change only
 with st.container(key=f"cg_view_{nav_view}"):
     page = TIME_GEOMETRY_PAGE if nav == NAV_TIME_GEOMETRY else ASTRONOMY_PAGE
-    st.subheader(f"{nav} · {nav_view_label}" if nav_view_label else nav)
+    page_header(nav, PAGE_TITLES.get(nav_view, nav_view_label),
+                PAGE_LEDES.get(nav_view, "").format(name=html_escape(st.session_state.get("name", "data aktif"))))
     if nav_view == "userlog":
         render_user_log()
     elif nav_view == "accounts":

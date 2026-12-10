@@ -409,7 +409,8 @@ function hhmm(dt){return pad(dt.getUTCHours())+':'+pad(dt.getUTCMinutes());}
 function hasTime(dt){return dt.getUTCHours()!==0||dt.getUTCMinutes()!==0;}
 function key(dt){return dt.getUTCFullYear()+'-'+pad(dt.getUTCMonth()+1)+'-'+pad(dt.getUTCDate())+(hasTime(dt)?' '+hhmm(dt):'');}
 function fmtDay(dt){return pad(dt.getUTCDate())+'-'+pad(dt.getUTCMonth()+1)+'-'+String(dt.getUTCFullYear()).slice(2);}
-function fmtShort(dt){return fmtDay(dt)+(INTRA?' '+hhmm(dt):'');}
+// ChronoGaze: one display format everywhere, e.g. "Sel, 15 Des 26" (inputs keep DD-MM-YY, see fmtDay)
+function fmtShort(dt){return DOW[dt.getUTCDay()]+', '+pad(dt.getUTCDate())+' '+MON[dt.getUTCMonth()]+' '+String(dt.getUTCFullYear()).slice(2)+(INTRA?' '+hhmm(dt):'');}
 function fmtLong(dt){return DOW[dt.getUTCDay()]+', '+dt.getUTCDate()+' '+MON[dt.getUTCMonth()]+' '+dt.getUTCFullYear()+(INTRA?' '+hhmm(dt):'');}
 function dayOf(dt){return new Date(dt.getTime()-((dt.getTime()%86400000)+86400000)%86400000);}
 function addDays(dt,n){return new Date(dt.getTime()+n*86400000);}
@@ -744,7 +745,7 @@ function renderTable(kind,rows,series,cross,anchor){
     const past=isPast(r.dt);
     if(!past&&!nlDone){nlDone=true;if(isPast(rows[0].dt))h+='<tr class="nowline"><td colspan="3"><div class="nl">'+esc(nowLabel())+'</div></td></tr>';}
     const det=detailHtml(r);
-    h+='<tr class="hit'+(past?' past':'')+'" tabindex="0" role="button" aria-expanded="'+open+'" data-k="'+esc(k)+'"><td class="mono">'+fmtShort(r.dt)+'<span class="dow">'+DOW[r.dt.getUTCDay()]+', '+r.dt.getUTCDate()+' '+MON[r.dt.getUTCMonth()]+'</span></td>'+
+    h+='<tr class="hit'+(past?' past':'')+'" tabindex="0" role="button" aria-expanded="'+open+'" data-k="'+esc(k)+'"><td class="mono">'+fmtShort(r.dt)+'</td>'+
        '<td class="mono hits">'+hitCount(r)+'</td>'+
        '<td class="score">'+meterHtml(r.score,max,rk||0)+'</td></tr>'+
        '<tr class="detail"'+(open?'':' hidden')+'><td colspan="3">'+det+'</td></tr>';
@@ -791,7 +792,7 @@ function renderTop5(kind,rows,series,anchor,paired){
   top.forEach((r,i)=>{
     const k='top5:'+kind+':'+key(r.dt);const open=openDetails.has(k);
     h+='<tr class="hit" tabindex="0" role="button" aria-expanded="'+open+'" data-k="'+esc(k)+'"><td><span class="rank">#'+(i+1)+'</span></td>'+
-       '<td class="mono">'+fmtShort(r.dt)+'<span class="dow">'+DOW[r.dt.getUTCDay()]+', '+r.dt.getUTCDate()+' '+MON[r.dt.getUTCMonth()]+'</span></td>'+
+       '<td class="mono">'+fmtShort(r.dt)+'</td>'+
        '<td class="mono hits">'+hitCount(r)+'</td>'+
        '<td class="score">'+meterHtml(r.score,max)+'</td></tr>'+
        '<tr class="detail"'+(open?'':' hidden')+'><td colspan="4">'+detailHtml(r)+'</td></tr>';
