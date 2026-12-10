@@ -16,7 +16,8 @@ def _result():
         _summary_row("Sun Square Mars", KIND_ASPECT, 20, 15),      # 75%: kept
         _summary_row("Sun Trine Mars", KIND_ASPECT, 20, 14),       # 70%: not above 70, dropped
         _summary_row("Saturn Trine Neptune", KIND_ASPECT, 3, 3),   # too few samples
-        _summary_row("Full Moon", "Fase bulan", 50, 45),           # not a wanted category
+        _summary_row("Full Moon", "Fase bulan", 50, 45),           # Moon Phase 90%: kept
+        _summary_row("New Moon", "Fase bulan", 50, 30),            # 60%: dropped
         _summary_row("Mercury station retrograde", KIND_STATION, 12, 10),
     ])
     retro = pd.DataFrame({"planet": ["Mercury", "Mercury", "Venus"], "change_pct": [2.0, -1.0, 4.0]})
@@ -41,7 +42,7 @@ def _result():
 def test_tested_rows_keeps_only_passing_wanted_events():
     rows = at.tested_rows(_result(), "BBCA", "BBCA.JK", "2026-12-07 10:00")
     got = {(r["Kategori"], r["Event"]): r for r in rows}
-    assert set(got) == {("Aspect", "Sun Square Mars"), ("Retrograde", "Mercury station retrograde"),
+    assert set(got) == {("Aspect", "Sun Square Mars"), ("Moon Phase", "Full Moon"), ("Retrograde", "Mercury station retrograde"),
                         ("In Sign", "Moon in Aries"), ("In Sign", "Moon in Leo")}
     assert got[("In Sign", "Moon in Aries")]["% Trend Berubah"] == 65.0
     assert "% Swing" not in got[("In Sign", "Moon in Leo")]         # no ingress swing data for it
@@ -80,8 +81,12 @@ def test_save_and_load_round_trip(tmp_path):
     df = at.merge(at.load(path), at.tested_rows(_result(), "BBCA"), {"BBCA"})
     at.save(df, path)
     back = at.load(path)
-    assert len(back) == 4 and list(back.columns[:3]) == at.KEY
+    assert len(back) == 5 and list(back.columns[:3]) == at.KEY
     assert set(pd.ExcelFile(path).sheet_names) == {"Astro Tested Event", "Keterangan"}
+    at.save(None, path, sheets={"Universe Tag": pd.DataFrame({"Tag": ["Bank"]})})   # main table kept
+    at.save(back, path)                                                            # other sheets kept
+    assert set(pd.ExcelFile(path).sheet_names) == {"Astro Tested Event", "Keterangan", "Universe Tag"}
+    assert len(at.load(path)) == 5 and at.read_sheet("Universe Tag", path)["Tag"].tolist() == ["Bank"]
 
 
 def test_calendar_index_groups_active_rows_by_event():

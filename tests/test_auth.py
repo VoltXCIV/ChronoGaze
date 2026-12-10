@@ -47,7 +47,7 @@ def test_device_lock(tmp_path, monkeypatch):
 def test_update_account_renames_and_keeps_roles_and_device(tmp_path, monkeypatch):
     from shared.auth import (add_user, check_login, load_devices, load_users, roles_of, update_account,
                              _save_devices)
-    monkeypatch.setattr(auth, "ADMINS", {"boss"})
+    monkeypatch.setattr(auth, "ADMINS", set())
     monkeypatch.setattr(auth, "DEVICE_LOCKED", {"boss"})
     users, devices, roles = tmp_path / "users.json", tmp_path / "devices.json", tmp_path / "roles.json"
     add_user("boss", "secret1", users)
@@ -56,8 +56,8 @@ def test_update_account_renames_and_keeps_roles_and_device(tmp_path, monkeypatch
     assert update_account("boss", " chief ", None, users, devices, roles) == "chief"
     assert list(load_users(users)) == ["chief", "other"]                    # same place in the list
     assert check_login("chief", "secret1", load_users(users))               # password kept
-    assert roles_of("chief", roles) == {"admin": True, "device_locked": True}
-    assert roles_of("boss", roles) == {"admin": False, "device_locked": False}
+    assert roles_of("chief", roles) == {"role": "User", "admin": False, "device_locked": True}
+    assert roles_of("boss", roles)["role"] == "VIP"                         # old name: no default role back
     assert load_devices(devices) == {"chief": {"device": "h", "since": "x"}}
     update_account("chief", "chief", "newpass", users, devices, roles)      # password only
     assert check_login("chief", "newpass", load_users(users))
@@ -72,3 +72,28 @@ def test_update_account_refuses_bad_changes(tmp_path):
     for new, pw in [("", None), ("x y", None), ("b", None), ("a", "123")]:
         with pytest.raises(ValueError):
             update_account("a", new, pw, users, tmp_path / "d.json", tmp_path / "r.json")
+
+
+def test_roles_create_account_and_set_role(tmp_path, monkeypatch):
+    import pytest
+    from shared.auth import check_login, create_account, load_users, role_of, set_role
+    monkeypatch.setattr(auth, "ADMINS", {"boss"})
+    monkeypatch.setattr(auth, "DEVICE_LOCKED", {"locked"})
+    users, roles = tmp_path / "users.json", tmp_path / "roles.json"
+    auth.add_user("boss", "secret1", users)
+    assert role_of("boss", roles) == "Administrator" and role_of("locked", roles) == "User"
+    assert role_of("someone", roles) == "VIP"                                # default
+    roles.write_text('{"old": {"admin": false, "device_locked": true}}')     # pre-role entry
+    assert role_of("old", roles) == "User"
+    assert create_account(" newbie ", "abcd", "User", users, roles) == "newbie"
+    assert check_login("newbie", "abcd", load_users(users)) and role_of("newbie", roles) == "User"
+    for args in [("newbie", "abcd", "User"), ("x y", "abcd", "VIP"), ("z", "123", "VIP"), ("z", "abcd", "Boss")]:
+        with pytest.raises(ValueError):
+            create_account(*args, users, roles)
+    set_role("newbie", "VIP", roles, users)
+    assert role_of("newbie", roles) == "VIP"
+    with pytest.raises(ValueError):                                          # last Administrator
+        set_role("boss", "VIP", roles, users)
+    set_role("newbie", "Administrator", roles, users)
+    set_role("boss", "VIP", roles, users)                                    # now there is another one
+    assert role_of("boss", roles) == "VIP"
