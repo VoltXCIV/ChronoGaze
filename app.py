@@ -604,6 +604,8 @@ def render_backtest(beta: bool = False) -> None:
     It keeps its own form, result and session key, and does not mark the chart."""
     key, state = ("btb", "backtest_beta") if beta else ("bt", "backtest")
     st.markdown("#### Backtest astro × swing" + (" · Beta (timeframe dinamis)" if beta else ""))
+    st.markdown("Event astronomi mana yang paling sering jatuh dekat swing"
+                + (f" **{st.session_state['name']}**." if "name" in st.session_state else "."))
     if "df" not in st.session_state:
         st.info("Load data dulu lewat **📂 Load Data** di sidebar. Backtest memakai data chart yang sedang ditampilkan.")
         return
@@ -615,8 +617,8 @@ def render_backtest(beta: bool = False) -> None:
     intraday = tf < pd.Timedelta(days=1)
     tf_name = timeframe_label(tf)
     if beta:
-        st.caption(f"Timeframe terdeteksi: **1 candle = {tf_name}** (jarak antar-bar yang paling sering). "
-                   "Jendela waktu, trend, dan periode dihitung dalam candle sebesar ini.")
+        st.caption(f"1 candle = **{tf_name}** (jarak antar-bar yang paling sering); jendela, trend dan periode "
+                   "dihitung per candle.")
     first, last = df["Date"].iloc[0].date(), df["Date"].iloc[-1].date()
     with st.form(f"{key}_form_{name}"):
         # three groups (what data, which swings, what the report keeps), two short-labelled inputs each,
@@ -969,10 +971,11 @@ def show_sign_section(result: dict, body: str, run_id: int) -> None:
     tf_min = result["meta"].get("timeframe_min", 1440)
     bar_rule = ("Sebuah bar harian dihitung milik rasi tempat {b} berada pada jam 12:00 WIB" if tf_min == 1440 else
                 "Sebuah candle dihitung milik rasi tempat {b} berada di tengah candle itu (WIB)").format(b=body)
-    st.caption(f"Kolom *saat masuk* menilai momen {body} masuk rasi seperti event lain: ada swing dalam "
-               f"±jendela {'candle' if result['meta'].get('beta') else 'hari'}? Lolos = memenuhi filter % swing dan sampel minimal. "
-               f"{bar_rule}; periode tanpa bar bursa (mis. Moon di akhir pekan) "
-               f"tidak dihitung. ⚠️ = jumlah periode di bawah sampel minimal ({min_n}), hasilnya kurang bisa dipercaya.")
+    st.caption(f"⚠️ = kurang dari {min_n} periode, hasilnya kurang bisa dipercaya.")
+    how_it_works(f"Kolom *saat masuk* menilai momen {body} masuk rasi seperti event lain: ada swing dalam "
+                 f"±jendela {'candle' if result['meta'].get('beta') else 'hari'}? Lolos = memenuhi filter % swing "
+                 f"dan sampel minimal. {bar_rule}; periode tanpa bar bursa (mis. Moon di akhir pekan) tidak dihitung.",
+                 "Cara membaca")
     st.download_button("⬇ Download CSV", view.to_csv(index=False).encode("utf-8"),
                        file_name=f"backtest_{run_id}_{body.lower()}_in_sign.csv", mime="text/csv",
                        key=f"bt_sign_csv_{run_id}_{body}")
@@ -1020,20 +1023,21 @@ def render_tg_backtest() -> None:
     df, name, market = st.session_state["df"], st.session_state["name"], st.session_state["market"]
     daily = is_daily(df)
     unit = tg_unit(df)
+    st.markdown(f"Uji setting Calculator pada seluruh riwayat **{name}**, lalu pakai yang paling sering tepat.")
     c = st.columns(3)
     period = int(c[0].number_input(
-        "Swing: jumlah candle Denoised Swing (1 = Swing biasa)", min_value=1, max_value=DENOISE_MAX,
+        "Denoised Swing (candle)", min_value=1, max_value=DENOISE_MAX,
         value=1, step=1, key="tgbt_period",
-        help="Samakan dengan indikator swing yang Anda pakai di chart, karena itulah yang dikirim ke Calculator."))
+        help="1 = Swing biasa. Samakan dengan indikator swing yang Anda pakai di chart, karena itulah yang "
+             "dikirim ke Calculator."))
     tagged = swings_tagged(df, period)
     counts = tagged["Tag"].value_counts()
     ratios = ", ".join(f"{f:g}" for f in TG_RATIOS)
-    st.markdown(
-        f"Backtest akan menilai **setting Calculator** untuk **{name}** ({MARKETS[market]}): "
-        f"**{idn(len(df), '{:,}')} bar**, {_dmy(df['Date'].iloc[0], not daily)} sampai "
-        f"{_dmy(df['Date'].iloc[-1], not daily)}, dengan "
-        f"**{counts.get(TAG_SWING_HIGH, 0)} swing high** dan **{counts.get(TAG_SWING_LOW, 0)} swing low** "
-        f"dari {swing_source_label(period)}.\n\n"
+    st.caption(f"{_dmy(df['Date'].iloc[0], not daily)} → {_dmy(df['Date'].iloc[-1], not daily)} · "
+               f"{idn(len(df), '{:,}')} bar · {idn(counts.get(TAG_SWING_HIGH, 0), '{:,}')} swing high · "
+               f"{idn(counts.get(TAG_SWING_LOW, 0), '{:,}')} swing low · {swing_source_label(period)} · "
+               f"pasar {MARKETS[market]}")
+    how_it_works(
         "Backtest berjalan maju dari swing paling awal sampai paling akhir. Di setiap swing, proyeksi dihitung "
         f"hanya dari {TG_LAST_N} swing high dan {TG_LAST_N} swing low terakhir yang sudah terbentuk saat itu, "
         f"untuk semua var F ({ratios}) di setiap interval dan di faktor silang. Lalu dicek di bar mana swing "
@@ -1048,7 +1052,7 @@ def render_tg_backtest() -> None:
         "Interval lama dan baru dihitung sama."
         + ("" if daily else " Data intraday: jarak dihitung per candle."))
     run_key = (name, len(df), str(df["Date"].iloc[-1]), period)
-    if st.button("▶ Start Backtest", type="primary", key="tgbt_go"):
+    if st.button("▶ Mulai backtest", type="primary", key="tgbt_go"):
         log_activity("Time Geometry Backtest", name)
         with progress_loading(f"Backtest Time Geometry · {name}") as step:
             try:
@@ -1098,9 +1102,9 @@ def show_tg_backtest(res: dict, name: str, source: str, daily: bool = True) -> N
         "Jadi #1": [100 * o["top1"] / o["steps"] for o in tol["options"]]})
     st.dataframe(idn_styler(opts, {f"Masuk Top {top_n}": "{:.1f}%", "Jadi #1": "{:.1f}%"}), hide_index=True,
                  use_container_width=True, height=35 * (len(opts) + 1) + 3)
-    st.caption(f"Dari {idn(m['steps'], '{:,}')} swing: berapa persen swing berikutnya ada di Top {top_n} Calculator, "
+    how_it_works(f"Dari {idn(m['steps'], '{:,}')} swing: berapa persen swing berikutnya ada di Top {top_n} Calculator, "
                "dan berapa persen menjadi peringkat #1. Bila sama, setting yang lebih sederhana dipilih (OFF, lalu "
-               f"0.5x). Bobot di bawah memakai setting ±1 {unit} yang dipilih.")
+               f"0.5x). Bobot di bawah memakai setting ±1 {unit} yang dipilih.", "Cara membaca")
     table = pd.DataFrame({
         "Variabel": [r["variable"] for r in rows],
         "Bobot": [r["weight"] for r in rows],
@@ -1113,11 +1117,11 @@ def show_tg_backtest(res: dict, name: str, source: str, daily: bool = True) -> N
                  column_config={
                      "Bobot": st.column_config.ProgressColumn(min_value=0, max_value=1, format="%.3f")})
     hit = ("tepat (1 poin) atau meleset 1 bar (" + f"{tol['tw']:g} poin)" if tol["on"] else "tepat")
-    st.caption(
+    how_it_works(
         f"**Poin** = berapa kali proyeksi var F itu jatuh {hit} di swing berikutnya. **Proyeksi** = berapa kali "
         f"var F itu menunjuk {when} sesudah swing terakhir. **Kena %** = Poin ÷ Proyeksi. **Bobot** = Kena % "
         "dibagi Kena % tertinggi di antara var F, jadi var F terbaik = 1. Bobot faktor silang = Kena % faktor "
-        f"silang ÷ Kena % interval swing sejenis ({pct(m['same_rate'])}), paling tinggi 1.")
+        f"silang ÷ Kena % interval swing sejenis ({pct(m['same_rate'])}), paling tinggi 1.", "Cara membaca bobot")
     c = st.columns([1.5, 1, 2.5])
     c[0].button("✅ Terapkan ke Calculator", type="primary", key="tgbt_apply", use_container_width=True,
                 on_click=apply_tg_weights, args=(res["setting"], f"{name} · {source}", unit),
@@ -1698,6 +1702,12 @@ def loading(text: str, delay: float = 0):
         ph.empty()
 
 
+def how_it_works(text: str, label: str = "Cara kerja") -> None:
+    """The long explanation of a page, folded away under the summary so the tool comes first."""
+    with st.expander(label):
+        st.markdown(text)
+
+
 @contextmanager
 def progress_loading(title: str):
     """`with progress_loading("…") as step:` shows the coin loader with a progress bar under its text.
@@ -2017,10 +2027,9 @@ with st.container(key=f"cg_view_{nav_view}"):
             html = inject_before_first_script(html, weights, "CHRONOGAZE_WEIGHTS")
             if st.session_state.pop("tg_weights_notice", False):
                 tol = tol_label(weights.get("tolW") or 0) if weights.get("tolOn") else "OFF"
-                st.success(f"Setting dari backtest **{weights['label']}** sudah diterapkan ke Calculator: "
-                           f"bobot var F, faktor silang, dan ±1 {weights.get('unit', 'hari')}: {tol}. "
-                           "Var F atau faktor silang dengan "
-                           "bobot 0 dimatikan. Semuanya masih bisa diubah manual di panel kiri Calculator.")
+                st.success(f"Setting terbaik dari backtest **{weights['label']}** sudah dipakai: "
+                           f"±1 {weights.get('unit', 'hari')} = {tol}, var F berbobot 0 dimatikan. "
+                           "Semua masih bisa diubah di panel Pengaturan.")
         if "df" in st.session_state:
             df = st.session_state["df"]
             market = st.session_state["market"]
@@ -2028,7 +2037,11 @@ with st.container(key=f"cg_view_{nav_view}"):
             html = inject_before_first_script(html, payload)
             future = (f"candle ke depan mengikuti pola {CANDLE_PATTERN_DAYS} hari bursa terakhir di data"
                       + (", dan libur BEI dari database dilewati." if market == "ihsg" else ", tanpa libur bursa."))
-            st.caption(f"{TG_LAST_N} swing high dan {TG_LAST_N} swing low terakhir dari **{st.session_state['name']}** "
+            st.markdown("Tanggal swing berikutnya dari jarak antar swing × rasio Fibonacci.")
+            st.caption(f"Diisi otomatis dari {TG_LAST_N} swing high dan {TG_LAST_N} swing low terakhir "
+                       f"**{st.session_state['name']}** · pasar {MARKETS[market]} · timeframe {payload['tf']}"
+                       + (" · libur BEI dilewati" if market == "ihsg" else ""))
+            how_it_works(f"{TG_LAST_N} swing high dan {TG_LAST_N} swing low terakhir dari **{st.session_state['name']}** "
                        f"sudah diisi ke Calculator (pasar {MARKETS[market]}, timeframe {payload['tf']}), dari "
                        "indikator swing yang sedang aktif di chart (Swing atau Denoised Swing). Isinya ditimpa "
                        "ulang setiap kali data di-load atau indikator swing diubah. Jarak dihitung per candle data "
