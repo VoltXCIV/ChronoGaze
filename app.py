@@ -64,6 +64,8 @@ ASTRO_PATCH_DATES = (ASTRONOMY_PAGE.parent / "patch_dates.js").read_text(encodin
 ASTRO_PATCH_MOON_SECTORS = (ASTRONOMY_PAGE.parent / "patch_moon_sectors.js").read_text(encoding="utf-8")
 ASTRO_PATCH_RETROGRADE = (ASTRONOMY_PAGE.parent / "patch_retrograde.js").read_text(encoding="utf-8")
 ASTRO_PATCH_ASPECT_CALENDAR = (ASTRONOMY_PAGE.parent / "patch_aspect_calendar.js").read_text(encoding="utf-8")
+ASTRO_PATCH_CALENDAR_LAYOUT = (ASTRONOMY_PAGE.parent / "patch_calendar_layout.js").read_text(encoding="utf-8")
+ASTRO_PATCH_SEEKER_LAYOUT = (ASTRONOMY_PAGE.parent / "patch_seeker_layout.js").read_text(encoding="utf-8")
 ASTRO_PATCH_I18N = (ASTRONOMY_PAGE.parent / "patch_i18n.js").read_text(encoding="utf-8")
 
 # The ChronoGaze look inside the tool pages (they are iframes, so THEME_CSS can't reach them).
@@ -169,7 +171,7 @@ section.panel:has(#planets), section.panel:has(#timeInfo) { display:none !import
 # __SWINGS__ is replaced by the JSON from seeker_swing_payload() (or null).
 SEEKER_SWING_JS = r"""
 <style>
-.sg-hi{color:#c99400;font-weight:700}.sg-lo{color:#2196f3;font-weight:700}
+.sg-hi{color:#f5d36b;font-weight:600}.sg-lo{color:#8fbaf8;font-weight:600}.sg-future{color:#6b7380}
 .sg-none{color:var(--muted)}td.sg-col{font-family:var(--sans);white-space:nowrap}
 </style>
 <script>
@@ -184,7 +186,7 @@ const num = (x,dg) => x.toLocaleString('id-ID',{maximumFractionDigits:dg});
 const short = s => { const p=s.split('-'); return +p[2]+' '+MNAME[+p[1]-1]; };
 function describe(e){
   const hi = e.type==='SH';
-  const head = `<span class="${hi?'sg-hi':'sg-lo'}">${hi?'^':'v'}</span> ${short(e.date)}`;
+  const head = `<span class="${hi?'sg-hi':'sg-lo'}">Swing ${hi?'high':'low'}</span> · ${short(e.date)}`;
   if(e.next_price==null) return head+` · <span class="sg-none">swing ${hi?'low':'high'} berikutnya belum terbentuk</span>`;
   const sign = e.change>=0?'+':'−';
   return head+` <b>${sign}${num(Math.abs(e.pct),2)}%</b> (${sign}${num(Math.abs(e.change),2)}) · ${e.bars} bar`;
@@ -194,8 +196,9 @@ function cellFor(y,m,d){
   const lo = iso(y,m,d-1), hi = iso(y,m,d+1);
   const hits = SG.moves.filter(e => e.date>=lo && e.date<=hi);
   if(hits.length) return hits.map(describe).join('<br>');
+  if(lo>SG.known_until) return '<span class="sg-future">Di masa depan</span>';
   const covered = lo>=SG.first && hi<=SG.known_until;
-  return `<span class="sg-none">${covered?'Tanpa swing':'Belum ada data'}</span>`;
+  return `<span class="sg-none">${covered?'Tidak ada swing':'Belum ada data'}</span>`;
 }
 function decorate(){
   const head = tbl.querySelector('thead tr');
@@ -288,7 +291,8 @@ def astronomy_view(html: str, page: str, css: str) -> str:
     extra = ASTRO_THEME + f"<script>{ASTRO_PATCH_DATES}</script>"
     if page == "seeker":
         data = json.dumps(seeker_swing_payload()).replace("</", "<\\/")
-        extra += SEEKER_SWING_JS.replace("__SWINGS__", data) + SEEKER_LABELS_JS
+        extra += (SEEKER_SWING_JS.replace("__SWINGS__", data) + SEEKER_LABELS_JS
+                  + f"<script>{ASTRO_PATCH_SEEKER_LAYOUT}</script>")
     elif page == "retrograde":
         extra += f"<script>{ASTRO_PATCH_RETROGRADE}</script>"
     elif page == "calendar":
@@ -299,7 +303,9 @@ def astronomy_view(html: str, page: str, css: str) -> str:
         sun = json.dumps(sun_sign_tags(tag_db_mtime())).replace("</", "<\\/")
         proven = json.dumps(proven_events()).replace("</", "<\\/")
         extra += f"<script>window.CHRONOGAZE_MOON_SIGNS={moon};window.CHRONOGAZE_SUN_SIGNS={sun};window.CHRONOGAZE_PROVEN={proven};"
+        active = json.dumps(st.session_state.get("name", "")).replace("</", "<\\/")
         extra += f"window.CHRONOGAZE_PLANET_SIGNS={rules};window.CHRONOGAZE_IDX={stocks};window.CHRONOGAZE_TRENDS={trends};{ASTRO_PATCH_ASPECT_CALENDAR}</script>"
+        extra += f"<script>window.CHRONOGAZE_ACTIVE={active};{ASTRO_PATCH_CALENDAR_LAYOUT}</script>"
     elif not LIMITED:   # a User's Calculator has no Moon in Sign / favoured sectors box
         sectors = json.dumps(moon_sign_tags(tag_db_mtime())).replace("</", "<\\/")
         extra += f"<script>window.CHRONOGAZE_SECTORS={sectors};{ASTRO_PATCH_MOON_SECTORS}</script>"
@@ -653,6 +659,16 @@ def auto_astro_backtest(df: pd.DataFrame, name: str, market: str) -> None:
         pass
 
 
+BT_CSS = """<style>
+.st-key-cg_bt_form, .st-key-cg_bt_res { background:#171a21; border:1px solid #2a2f3a; border-radius:16px; padding:20px; }
+.st-key-cg_bt_res { margin-top:8px; }
+.st-key-cg_bt_form [data-testid="stForm"] { padding:0; border:0; }
+.cg-bt-res-head { display:flex; justify-content:space-between; align-items:baseline; gap:12px; flex-wrap:wrap; }
+.cg-bt-res-head h2, .cg-bt-res-head h2 span { margin:0; padding:0; font:700 20px/1.2 'Space Grotesk',Inter,sans-serif !important; color:#e9ecf1; letter-spacing:-.01em; }
+.cg-bt-res-head > span { font:600 13px 'JetBrains Mono',monospace; color:#a3acba; }
+</style>"""
+
+
 def render_backtest() -> None:
     """Backtest tab: swing hit rate around planet aspects, moon phases and stations.
 
@@ -661,75 +677,74 @@ def render_backtest() -> None:
     tab): the candle length of the loaded data (5 minutes, 1 hour, 1 day ...), so the window
     counts candles and intraday data works too; it keeps its own form, result and session key,
     is saved as "<name> [Beta]" as before, and does not mark the chart. Intraday data is Candle only."""
-    st.markdown("#### Backtest astro × swing")
-    st.markdown("Event astronomi mana yang paling sering jatuh dekat swing"
-                + (f" **{st.session_state['name']}**." if "name" in st.session_state else "."))
     if "df" not in st.session_state:
-        st.info("Pilih dan load data dulu di bagian **Mulai** di atas. Backtest memakai data yang sedang dibuka.")
+        st.info("Pilih dan load data dulu. Backtest memakai data yang sedang dibuka.")
         return
     df, name = st.session_state["df"], st.session_state["name"]
-    if is_daily(df):
-        st.session_state.setdefault("bt_unit", BT_UNITS[0])
-        unit = st.segmented_control(
-            "Satuan waktu", BT_UNITS, key="bt_unit",
-            help="**Hari**: jendela dihitung dalam hari kalender, event berikutnya ditandai di grafik. "
-                 "**Candle**: jendela, trend dan periode dihitung per candle data (sama dengan Backtest Beta "
-                 "sebelumnya); hasilnya tidak ditandai di grafik.") or BT_UNITS[0]
-    else:
-        unit = BT_UNITS[1]
-        st.caption("Data intraday: backtest dihitung per **candle**.")
-    beta = unit == BT_UNITS[1]
-    key, state = ("btb", "backtest_beta") if beta else ("bt", "backtest")
-    tf = bar_timeframe(df["Date"]) if beta else pd.Timedelta(days=1)
-    intraday = tf < pd.Timedelta(days=1)
-    tf_name = timeframe_label(tf)
-    if beta:
-        st.caption(f"1 candle = **{tf_name}** (jarak antar-bar yang paling sering); jendela, trend dan periode "
-                   "dihitung per candle.")
-    first, last = df["Date"].iloc[0].date(), df["Date"].iloc[-1].date()
-    with st.form(f"{key}_form_{name}"):
-        # three groups (what data, which swings, what the report keeps), two short-labelled inputs each,
-        # so labels never wrap and every input lines up; columns stack on narrow screens
-        g = st.columns(3, gap="large")
-        with g[0]:
-            st.markdown("**Periode data**")
-            start = st.date_input("Mulai", value=first, min_value=first, max_value=last, format="DD/MM/YYYY",
-                                  key=f"{key}_start_{name}")
-            end = st.date_input("Sampai", value=last, min_value=first, max_value=last, format="DD/MM/YYYY",
-                                key=f"{key}_end_{name}")
-            tz = WIB_OFFSET
-            if intraday:
-                tz = st.selectbox("Zona waktu data", TZ_CHOICES, index=TZ_CHOICES.index(_default_tz(name)),
-                                  format_func=_tz_label, key=f"{key}_tz_{name}",
-                                  help="Zona jam pada file data. Waktu event dihitung dalam WIB, jadi jam candle "
-                                       "digeser ke WIB sebelum dicocokkan. Data Yahoo saham BEI sudah WIB. Export "
-                                       "MetaTrader 5 (mis. XAUUSD_M5_…) memakai jam server broker; kebanyakan broker "
-                                       "= jam New York + 7 (UTC+3 saat musim panas AS, UTC+2 saat musim dingin).")
-        with g[1]:
-            st.markdown("**Swing**")
-            period = int(st.number_input(
-                "Denoised Swing (candle)", min_value=1, max_value=DENOISE_MAX, value=BT_DEFAULTS["period"], step=1, key=f"{key}_period_{name}",
-                help="Swing yang dipakai backtest. 1 = Swing biasa. Angka lebih besar menyaring swing kecil: "
-                     "hanya swing yang tetap muncul setelah setiap N candle digabung jadi satu yang dihitung. "
-                     "Trend di laporan Retrograde dan in Sign juga dibaca dari swing ini."))
-            if beta:
-                window = st.number_input(
-                    "Jendela waktu (± candle)", min_value=0, max_value=500, value=BT_DEFAULTS["window"], step=1, key=f"{key}_window_{name}",
-                    help=f"Swing dihitung terjadi saat event bila ada swing dalam ± sekian candle ({tf_name} per candle) "
-                         "dari candle tempat event jatuh. 0 = hanya candle itu sendiri.")
-            else:
-                window = st.number_input("Jendela waktu (± hari)", min_value=0, max_value=10, value=BT_DEFAULTS["window"], step=1,
-                                         help="Swing dihitung terjadi saat event bila ada swing dalam ± hari kalender ini.")
-        with g[2]:
-            st.markdown("**Filter laporan**")
-            threshold = st.number_input("Minimal % swing", min_value=0, max_value=100, value=BT_DEFAULTS["threshold"], step=5,
-                                        key=f"{key}_thr_{name}", help="Event lolos bila persentase kejadian yang punya swing minimal sebesar ini.")
-            min_samples = st.number_input("Minimal sampel", min_value=1, max_value=1000, value=BT_DEFAULTS["min_samples"], step=1,
-                                          key=f"{key}_min_{name}", help="Event yang terjadi lebih sedikit dari ini tidak lolos filter.")
-        b = st.columns([1, 3])
-        go = b[0].form_submit_button("▶ Jalankan backtest", type="primary", use_container_width=True)
-        b[1].caption(f"Data tersedia {first:%d/%m/%Y} – {last:%d/%m/%Y}. Hasil setiap run otomatis disimpan "
-                     f"di `{BACKTEST_DB.relative_to(ROOT).as_posix()}`.")
+    st.markdown(BT_CSS, unsafe_allow_html=True)
+    with st.container(key="cg_bt_form"):
+        if is_daily(df):
+            st.session_state.setdefault("bt_unit", BT_UNITS[0])
+            unit = st.segmented_control(
+                "Satuan jendela waktu", BT_UNITS, key="bt_unit",
+                help="**Hari**: jendela dihitung dalam hari kalender, event berikutnya ditandai di grafik. "
+                     "**Candle**: jendela, trend dan periode dihitung per candle data (sama dengan Backtest Beta "
+                     "sebelumnya); hasilnya tidak ditandai di grafik.") or BT_UNITS[0]
+        else:
+            unit = BT_UNITS[1]
+            st.caption("Data intraday: backtest dihitung per **candle**.")
+        beta = unit == BT_UNITS[1]
+        key, state = ("btb", "backtest_beta") if beta else ("bt", "backtest")
+        tf = bar_timeframe(df["Date"]) if beta else pd.Timedelta(days=1)
+        intraday = tf < pd.Timedelta(days=1)
+        tf_name = timeframe_label(tf)
+        if beta:
+            st.caption(f"1 candle = **{tf_name}** (jarak antar-bar yang paling sering); jendela, trend dan periode "
+                       "dihitung per candle.")
+        first, last = df["Date"].iloc[0].date(), df["Date"].iloc[-1].date()
+        with st.form(f"{key}_form_{name}", border=False):
+            # three groups (what data, which swings, what the report keeps), two short-labelled inputs each,
+            # so labels never wrap and every input lines up; columns stack on narrow screens
+            g = st.columns(3, gap="large")
+            with g[0]:
+                st.markdown("**Periode data**")
+                start = st.date_input("Mulai", value=first, min_value=first, max_value=last, format="DD/MM/YYYY",
+                                      key=f"{key}_start_{name}")
+                end = st.date_input("Sampai", value=last, min_value=first, max_value=last, format="DD/MM/YYYY",
+                                    key=f"{key}_end_{name}")
+                tz = WIB_OFFSET
+                if intraday:
+                    tz = st.selectbox("Zona waktu data", TZ_CHOICES, index=TZ_CHOICES.index(_default_tz(name)),
+                                      format_func=_tz_label, key=f"{key}_tz_{name}",
+                                      help="Zona jam pada file data. Waktu event dihitung dalam WIB, jadi jam candle "
+                                           "digeser ke WIB sebelum dicocokkan. Data Yahoo saham BEI sudah WIB. Export "
+                                           "MetaTrader 5 (mis. XAUUSD_M5_…) memakai jam server broker; kebanyakan broker "
+                                           "= jam New York + 7 (UTC+3 saat musim panas AS, UTC+2 saat musim dingin).")
+            with g[1]:
+                st.markdown("**Swing**")
+                period = int(st.number_input(
+                    "Gabung candle (denoise)", min_value=1, max_value=DENOISE_MAX, value=BT_DEFAULTS["period"], step=1, key=f"{key}_period_{name}",
+                    help="Swing yang dipakai backtest. 1 = Swing biasa. Angka lebih besar menyaring swing kecil: "
+                         "hanya swing yang tetap muncul setelah setiap N candle digabung jadi satu yang dihitung. "
+                         "Trend di laporan Retrograde dan in Sign juga dibaca dari swing ini."))
+                if beta:
+                    window = st.number_input(
+                        "Jendela waktu (± candle)", min_value=0, max_value=500, value=BT_DEFAULTS["window"], step=1, key=f"{key}_window_{name}",
+                        help=f"Swing dihitung terjadi saat event bila ada swing dalam ± sekian candle ({tf_name} per candle) "
+                             "dari candle tempat event jatuh. 0 = hanya candle itu sendiri.")
+                else:
+                    window = st.number_input("Jendela waktu (± hari)", min_value=0, max_value=10, value=BT_DEFAULTS["window"], step=1,
+                                             help="Swing dihitung terjadi saat event bila ada swing dalam ± hari kalender ini.")
+            with g[2]:
+                st.markdown("**Filter laporan**")
+                threshold = st.number_input("Minimal % swing", min_value=0, max_value=100, value=BT_DEFAULTS["threshold"], step=5,
+                                            key=f"{key}_thr_{name}", help="Event lolos bila persentase kejadian yang punya swing minimal sebesar ini.")
+                min_samples = st.number_input("Minimal sampel", min_value=1, max_value=1000, value=BT_DEFAULTS["min_samples"], step=1,
+                                              key=f"{key}_min_{name}", help="Event yang terjadi lebih sedikit dari ini tidak lolos filter.")
+            b = st.columns([1, 3])
+            go = b[0].form_submit_button("Jalankan backtest", type="primary", use_container_width=True)
+            b[1].caption(f"Data tersedia {first:%d/%m/%Y} – {last:%d/%m/%Y}. Hasil setiap run otomatis disimpan "
+                         f"di `{BACKTEST_DB.relative_to(ROOT).as_posix()}`.")
     if go:
         log_activity("Astronomy Backtest Beta" if beta else "Astronomy Backtest",
                      f"{name} · {start:%d/%m/%y}–{end:%d/%m/%y}" + (f" · {tf_name}" if beta else ""))
@@ -881,32 +896,34 @@ def show_backtest_report(result: dict, run_id: int, name: str) -> None:
     intraday = tf_min < 1440
     beta = m.get("beta", False)
     window = f"jendela ±{m['window']} {'candle' if beta else 'hari'}"
-    st.divider()
-    st.markdown(f"##### Laporan backtest · {name}")
-    st.caption(f"Run #{run_id} · {_dmy(m['start'])} – {_dmy(m['end'])} · {idn(m['bars'], '{:,}')} bar"
-               + (f" × {m['timeframe']}" if beta else "") + " · "
-               f"{idn(m['swings'], '{:,}')} swing ({swing_source_label(m.get('denoise', 1))}) · "
-               + (f"zona data {_tz_label(m['tz'])} · " if intraday and "tz" in m else "") +
-               f"{window} · filter ≥{m['threshold']:g}% swing dan ≥{m['min_samples']} sampel · "
-               f"tersimpan di `{BACKTEST_DB.relative_to(ROOT).as_posix()}`")
-    k = st.columns(3)
-    k[0].metric("Jenis Event Astrology Diuji", idn(m['event_types'], "{:,}"))
-    k[1].metric("Event Diuji", idn(m['occurrences'], "{:,}"))
-    k[2].metric("Lolos filter", idn(m['passed'], "{:,}"))
+    with st.container(key="cg_bt_res"):
+        passed = idn(m["passed"], "{:,}")
+        st.markdown(f'<div class="cg-bt-res-head"><h2>Hasil terakhir · {passed} event lolos filter</h2>'
+                    f'<span>{html_escape(name)}</span></div>', unsafe_allow_html=True)
+        st.caption(f"Run #{run_id} · {_dmy(m['start'])} – {_dmy(m['end'])} · {idn(m['bars'], '{:,}')} bar"
+                   + (f" × {m['timeframe']}" if beta else "") + " · "
+                   f"{idn(m['swings'], '{:,}')} swing ({swing_source_label(m.get('denoise', 1))}) · "
+                   + (f"zona data {_tz_label(m['tz'])} · " if intraday and "tz" in m else "") +
+                   f"{window} · filter ≥{m['threshold']:g}% swing dan ≥{m['min_samples']} sampel · "
+                   f"tersimpan di `{BACKTEST_DB.relative_to(ROOT).as_posix()}`")
+        k = st.columns(3)
+        k[0].metric("Jenis event diuji", idn(m['event_types'], "{:,}"))
+        k[1].metric("Kejadian diuji", idn(m['occurrences'], "{:,}"))
+        k[2].metric("Lolos filter", idn(m['passed'], "{:,}"))
 
-    bodies = SIGN_BODIES   # every planet in Sign, for every role
-    tabs = st.tabs(["🌙 Fase bulan & stasiun" if LIMITED else "🔭 Aspek & fase", "℞ Retrograde"]
-                   + [f"{SIGN_TAB_ICON[b]} {b} in Sign" for b in bodies])
-    with tabs[0]:
-        show_event_section(summary, hits, run_id, intraday)
-    with tabs[1]:
-        show_retro_section(retro)
-    for tab, body in zip(tabs[2:], bodies):
-        with tab:
-            show_sign_section(result, body, run_id)
+        bodies = SIGN_BODIES   # every planet in Sign, for every role
+        tabs = st.tabs(["Fase bulan & stasiun" if LIMITED else "Aspek & fase", "Retrograde"]
+                       + [f"{SIGN_TAB_NAME.get(b, b)} di rasi" for b in bodies])
+        with tabs[0]:
+            show_event_section(summary, hits, run_id, intraday)
+        with tabs[1]:
+            show_retro_section(retro)
+        for tab, body in zip(tabs[2:], bodies):
+            with tab:
+                show_sign_section(result, body, run_id)
 
 
-SIGN_TAB_ICON = {"Moon": "☽", "Sun": "☉", "Mercury": "☿", "Venus": "♀", "Mars": "♂", "Jupiter": "♃", "Saturn": "♄"}
+SIGN_TAB_NAME = {"Moon": "Bulan", "Sun": "Matahari", "Mercury": "Merkurius", "Saturn": "Saturnus"}
 SIGN_STAY = {"Mars": "1,5–2 bulan (bisa ±7 bulan saat retrograde)", "Jupiter": "1 tahun", "Saturn": "2,5 tahun"}
 SIGN_SYMBOL = dict(zip(SIGNS, "♈♉♊♋♌♍♎♏♐♑♒♓"))
 TREND_NOTE = ("Trend (teori Dow): Uptrend = swing high terakhir HH dan swing low terakhir HL; Downtrend = LH dan "
@@ -1828,8 +1845,8 @@ def universe_tag_report(t: dict) -> None:
     k[1].metric("Jenis Event Astrology Diuji", idn(len(main), "{:,}"))
     k[2].metric("Lolos filter", idn(int(main["passed"].sum()), "{:,}"))
     bodies = SIGN_BODIES   # every planet in Sign, for every role
-    tabs = st.tabs(["🌙 Fase bulan & stasiun" if LIMITED else "🔭 Aspek & fase", "℞ Retrograde"]
-                   + [f"{SIGN_TAB_ICON[b]} {b} in Sign" for b in bodies])
+    tabs = st.tabs(["Fase bulan & stasiun" if LIMITED else "Aspek & fase", "Retrograde"]
+                   + [f"{SIGN_TAB_NAME.get(b, b)} di rasi" for b in bodies])
     with tabs[0]:
         show_all = st.toggle("Tampilkan semua event (termasuk yang tidak lolos)", key="uv_all")
         view = main if show_all else main[main["passed"]]
@@ -2028,6 +2045,7 @@ PAGE_LEDES = {
     "seeker": "Kapan dua planet membentuk aspek, dan apakah {name} sedang di swing saat itu.",
     "calculator": "Fase bulan berikutnya, event astronomi mendatang dan aspek antar planet.",
     "universe": "Ticker dan Tag yang paling dipengaruhi event astro, dari Universe Backtest terakhir.",
+    "backtest": "Event astronomi mana yang paling sering jatuh dekat swing {name}.",
     "tg_backtest": "Uji setting Kalkulator pada seluruh riwayat {name}, lalu pakai yang paling sering tepat.",
 }
 
