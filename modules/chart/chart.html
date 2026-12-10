@@ -19,8 +19,10 @@
       <button type="button" data-k="auto" title="Sumbu harga otomatis menyesuaikan high/low yang terlihat">auto</button>
     </div>
   </div>
+  <div id="scrim" hidden></div>
   <aside id="ind" aria-label="Indikator">
-    <div class="h">Indikator</div>
+    <div class="grab" aria-hidden="true"></div>
+    <div class="h">Indikator<button type="button" id="indClose" aria-label="Tutup">×</button></div>
     <div id="indList"></div>
     <div id="thrBox">
       <label for="thr">Ambang event backtest <b id="thrV"></b></label>
@@ -126,7 +128,29 @@
     .ind-row:not(.off) .nm { color:#f5d36b; font-weight:600; }
     #box { flex:1; min-height:0; }
     #px .c { font-size:18px; }
+    #indMore { display:inline-flex !important; }
+    /* the full list as a bottom sheet: names, notes, switches, the Candle input and the threshold */
+    #ind.sheet { position:fixed; left:0; right:0; bottom:0; z-index:20; order:0; display:block; max-height:85%;
+                 overflow-y:auto; background:#171a21; border-top:1px solid #3a4150; border-radius:20px 20px 0 0;
+                 padding:10px 16px 20px; box-shadow:0 -12px 30px #00000080; animation:cgsheet .3s cubic-bezier(.2,.8,.2,1); }
+    #ind.sheet #indList { display:block; }
+    #ind.sheet .h, #ind.sheet .ind-row .sw, #ind.sheet #thrBox { display:flex; }
+    #ind.sheet .h { justify-content:space-between; align-items:center; }
+    #ind.sheet .ind-opt { display:flex; }
+    #ind.sheet .ind-opt.off, #ind.sheet #indMore { display:none !important; }
+    #ind.sheet .ind-row { width:100%; min-height:48px; padding:4px 0; border:0; border-top:1px solid #222733;
+                          border-radius:0; background:none; font-size:15px; }
+    #ind.sheet .ind-row .nm small { display:block; }
+    #ind.sheet .ind-row:not(.off) .nm { color:#e9ecf1; font-weight:400; }
+    #ind.sheet .grab { display:block; }
+    #scrim:not([hidden]) { position:fixed; inset:0; z-index:19; background:#0f1115b3; }
   }
+  #ind .grab { display:none; width:40px; height:4px; border-radius:99px; background:#3a4150; margin:0 auto 10px; }
+  #indClose { display:none; width:40px; height:40px; border:0; background:none; color:#a3acba; font-size:24px; cursor:pointer; }
+  #ind.sheet #indClose { display:block; }
+  #indMore { display:none; }
+  @keyframes cgsheet { from { transform:translateY(100%); } to { transform:none; } }
+  @media (prefers-reduced-motion: reduce) { #ind.sheet { animation:none; } }
 </style>
 <script src="__LWC_URL__"></script>
 <script>
@@ -511,6 +535,20 @@ INDICATORS.forEach(ind => {
   setters[ind.id] = { set, isOn: () => !btn.classList.contains('off') };
   btn.addEventListener('click', () => set(btn.classList.contains('off')));
 });
+// phones: a last chip opens the whole list as a bottom sheet
+const more = document.createElement('button');
+more.type = 'button'; more.id = 'indMore'; more.className = 'ind-row off';
+more.innerHTML = '<span class="nm">Indikator…</span>';
+list.insertBefore(more, list.firstChild);
+const scrim = document.getElementById('scrim'), indBox = document.getElementById('ind');
+const sheet = open => {
+  indBox.classList.toggle('sheet', open); scrim.hidden = !open;
+  if (open) document.getElementById('indClose').focus(); else more.focus();
+};
+more.addEventListener('click', () => sheet(true));
+scrim.addEventListener('click', () => sheet(false));
+document.getElementById('indClose').addEventListener('click', () => sheet(false));
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && indBox.classList.contains('sheet')) sheet(false); });
 INDICATORS.forEach(ind => {
   const saved = store.get('cg.ind.' + ind.id);
   let on = saved === null ? ind.def : saved === '1';

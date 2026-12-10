@@ -2198,7 +2198,7 @@ BUSY_CSS = """
   animation-play-state:running; }
 [data-testid="stApp"]:has(.cg-loader:not(.cg-busy)) .cg-busy { display:none; }
 .st-key-cg_busy { position:absolute; width:0; height:0; overflow:visible; }
-.st-key-cg_close_menu_js { position:absolute; width:0; height:0; overflow:hidden; }
+.st-key-cg_close_menu_js, .st-key-cg_open_menu_js { position:absolute; width:0; height:0; overflow:hidden; }
 """
 BUSY_HTML = (LOADER_HTML.replace("<style>", "<style>" + BUSY_CSS, 1)
              .replace('class="cg-loader"', 'class="cg-loader cg-busy"')
@@ -2453,6 +2453,43 @@ if (window.parent.innerWidth < 768) {
 </script>"""
 
 
+# The phone bar's menu button: open the sidebar drawer (Streamlit's own button sits in its
+# top bar, which phones don't show).
+OPEN_MENU_JS = """<script>
+const d = window.parent.document;
+const b = d.querySelector('[data-testid="stExpandSidebarButton"]')
+       || d.querySelector('[data-testid="stSidebarCollapsedControl"] button');
+if (b) b.click();
+</script>"""
+
+MOBILE_CSS = """<style>
+.st-key-cg_mtop, .cg-soon-box { display:none; }
+@media (max-width: 767px) {
+  header[data-testid="stHeader"] { display:none; }
+  [data-testid="stMainBlockContainer"] { padding-top:0 !important; }
+  .st-key-cg_mtop { display:flex; position:sticky; top:0; z-index:999; gap:4px; margin:0 -1rem 8px; padding:8px 8px;
+                    background:#0f1115; border-bottom:1px solid #2a2f3a; flex-wrap:nowrap; }
+  .st-key-cg_mtop > div { width:auto !important; flex:none; }
+  .st-key-cg_mtop > div:has(.cg-mt) { flex:1; min-width:0; }
+  .st-key-cg_mtop button { width:44px; height:44px; min-height:44px; padding:0; color:#e9ecf1; }
+  .st-key-cg_mtop button span[data-testid="stIconMaterial"] { font-size:24px; }
+  .st-key-cg_mtop [data-testid="stMarkdownContainer"] { margin-bottom:0; }
+  .cg-mt { display:flex; flex-direction:column; align-items:center; line-height:1.25; }
+  .cg-mt b { font:600 15px 'JetBrains Mono',monospace; color:#e9ecf1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:100%; }
+  .cg-mt span { font:13px 'JetBrains Mono',monospace; }
+  /* the menu drawer: large items, the coming-soon tools as one note */
+  .st-key-navtree button { min-height:48px; margin-bottom:6px; border:1px solid #2a2f3a !important; border-radius:12px;
+                           background:#171a21; }
+  .st-key-navtree button p { font-size:15px; font-weight:600; }
+  .st-key-navtree button p::before { display:none; }
+  .st-key-navtree button[kind="secondary"] { border-color:#e8b931 !important; box-shadow:none; }
+  .cg-soon { display:none; }
+  .cg-soon-box { display:block; padding:12px 14px; border:1px dashed #3a4150; border-radius:12px; color:#a3acba; font-size:13px; }
+  .cg-soon-box span { margin-right:8px; padding:1px 8px; border-radius:99px; background:#2a2410; color:#f5d36b; font-size:12px; font-weight:600; }
+}
+</style>"""
+
+
 def nav_menu() -> tuple[str, str, str]:
     """Flat menu: a small title per tool, its views below it, Gann and BaZi greyed out
     until they are built. Returns (tool label, view key, view label)."""
@@ -2469,7 +2506,8 @@ def nav_menu() -> tuple[str, str, str]:
                 st.button(child, key=f"navc_{view}", width="stretch",
                           type="secondary" if sel == view else "tertiary", on_click=_nav_select, args=(view,))
         st.markdown("<div class='cg-nav-h'>Lainnya</div>"
-                    + "".join(f"<div class='cg-soon'>{t}<span>Segera</span></div>" for t in SOON_TOOLS),
+                    + "".join(f"<div class='cg-soon'>{t}<span>Segera</span></div>" for t in SOON_TOOLS)
+                    + f"<div class='cg-soon-box'><span>Segera</span>{' dan '.join(SOON_TOOLS)} sedang dibuat.</div>",
                     unsafe_allow_html=True)
     _, tool, items = next(g for g in NAV_GROUPS if any(v == sel for _, v in g[2]))
     return tool, sel, next(child for child, v in items if v == sel)
@@ -2531,15 +2569,37 @@ def page_header(section: str, title: str, lede: str = "") -> None:
                 + (f"<p class='cg-lede'>{lede}</p>" if lede else "") + "</div>", unsafe_allow_html=True)
 
 
-def data_card(df: pd.DataFrame) -> None:
-    """Sidebar card for the loaded data: code, market, last close and its change, bar and
-    swing counts, and the button back to the start screen."""
+def last_price(df: pd.DataFrame) -> tuple[str, str, str]:
+    """(last close, its change vs the bar before as "+2,55%", the change's colour)."""
     close = df["Close"]
     last = float(close.iloc[-1])
     chg = (last / float(close.iloc[-2]) - 1) * 100 if len(df) > 1 and close.iloc[-2] else 0.0
-    price = idn(last, "{:,.0f}" if last >= 1000 else "{:,.2f}")
     sign = "+" if chg > 0 else ("−" if chg < 0 else "")
     color = "#5fd0c4" if chg > 0 else ("#ff8a87" if chg < 0 else "#a3acba")
+    return idn(last, "{:,.0f}" if last >= 1000 else "{:,.2f}"), f"{sign}{idn(abs(chg), '{:,.2f}')}%", color
+
+
+def phone_bar() -> None:
+    """Top bar on phones (hidden from 768px): the menu button, the loaded data and its price,
+    and a search button that opens the start screen to change data. Streamlit's own top bar
+    is hidden on phones (MOBILE_CSS)."""
+    with st.container(key="cg_mtop", horizontal=True, vertical_alignment="center"):
+        st.button(":material/menu:", key="m_menu", type="tertiary", help="Buka menu",
+                  on_click=lambda: st.session_state.update(cg_open_menu=True))
+        if "df" in st.session_state:
+            price, chg, color = last_price(st.session_state["df"])
+            st.markdown(f"<div class='cg-mt'><b>{html_escape(st.session_state['name'])} · {price}</b>"
+                        f"<span style='color:{color}'>{chg}</span></div>", unsafe_allow_html=True)
+            st.button(":material/search:", key="m_change", type="tertiary", help="Ganti data",
+                      on_click=lambda: st.session_state.update(cg_change_data=True))
+        else:
+            st.markdown("<div class='cg-mt'><b>ChronoGaze</b></div>", unsafe_allow_html=True)
+
+
+def data_card(df: pd.DataFrame) -> None:
+    """Sidebar card for the loaded data: code, market, last close and its change, bar and
+    swing counts, and the button back to the start screen."""
+    price, chg_txt, color = last_price(df)
     tf = "1D" if is_daily(df) else timeframe_label(bar_timeframe(df["Date"]))
     counts = df["Tag"].value_counts()
     with st.container(key="cg_datacard"):
@@ -2547,7 +2607,7 @@ def data_card(df: pd.DataFrame) -> None:
             f"<div class='cg-dc'><div class='cg-dc-row'><span class='cg-dc-code'>{html_escape(st.session_state['name'])}</span>"
             f"<span class='cg-dc-sub'>{MARKETS[st.session_state['market']]} · {tf}</span></div>"
             f"<div class='cg-dc-row'><span class='cg-dc-px'>{price}</span>"
-            f"<span class='cg-dc-chg' style='color:{color}'>{sign}{idn(abs(chg), '{:,.2f}')}%</span></div>"
+            f"<span class='cg-dc-chg' style='color:{color}'>{chg_txt}</span></div>"
             f"<div class='cg-dc-sub'>{idn(len(df), '{:,}')} bar · {idn(counts.get(TAG_SWING_HIGH, 0), '{:,}')} swing high"
             f" · {idn(counts.get(TAG_SWING_LOW, 0), '{:,}')} low</div></div>", unsafe_allow_html=True)
         st.button("Ganti data", key="change_data", width="stretch",
@@ -2599,7 +2659,7 @@ with st.container(key="cg_busy"):
     st.markdown(BUSY_HTML, unsafe_allow_html=True)
 
 with st.sidebar:
-    st.markdown(SIDEBAR_CSS + BRIDGE_CSS, unsafe_allow_html=True)
+    st.markdown(SIDEBAR_CSS + BRIDGE_CSS + MOBILE_CSS, unsafe_allow_html=True)
     st.markdown("<div class='cg-logo'><span class='cg-orb'></span><b>ChronoGaze</b></div>", unsafe_allow_html=True)
     with st.container(key="cg_bridge"):
         st.text_input("bridge", key="cg_bridge_in", on_change=open_stock_from_calendar,
@@ -2626,6 +2686,10 @@ if st.session_state.get("logged_view") != nav_view:   # one row per menu change,
     log_activity("Buka menu", f"{nav} · {nav_view_label}" if nav_view_label else nav)
 
 # ---------------------------------------------------------------- main
+phone_bar()
+if st.session_state.pop("cg_open_menu", False):
+    with st.container(key="cg_open_menu_js"):
+        components.html(OPEN_MENU_JS, height=0)
 if st.session_state.pop("cg_close_menu", False):
     with st.container(key="cg_close_menu_js"):
         components.html(CLOSE_MENU_JS, height=0)
