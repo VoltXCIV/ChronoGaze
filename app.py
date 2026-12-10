@@ -61,6 +61,62 @@ ASTRO_PATCH_DATES = (ASTRONOMY_PAGE.parent / "patch_dates.js").read_text(encodin
 ASTRO_PATCH_MOON_SECTORS = (ASTRONOMY_PAGE.parent / "patch_moon_sectors.js").read_text(encoding="utf-8")
 ASTRO_PATCH_RETROGRADE = (ASTRONOMY_PAGE.parent / "patch_retrograde.js").read_text(encoding="utf-8")
 ASTRO_PATCH_ASPECT_CALENDAR = (ASTRONOMY_PAGE.parent / "patch_aspect_calendar.js").read_text(encoding="utf-8")
+ASTRO_PATCH_I18N = (ASTRONOMY_PAGE.parent / "patch_i18n.js").read_text(encoding="utf-8")
+
+# The ChronoGaze look inside the tool pages (they are iframes, so THEME_CSS can't reach them).
+# Added after each page's own styles; ":root:root:root" outranks the pages' light/dark variable
+# blocks. Gold marks actions, red swing high / price down, blue swing low.
+_TOOL_FONTS = ('<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700'
+               '&family=Space+Grotesk:wght@500;600;700&family=JetBrains+Mono:wght@400;600&display=swap">')
+TG_THEME = _TOOL_FONTS + """<style>
+:root:root:root { color-scheme:dark;
+  --bg:#0f1115; --panel:#171a21; --panel2:#1e222b; --line:#2a2f3a; --ink:#e9ecf1; --muted:#a3acba; --hover:#1e222b;
+  --red:#ef5350; --red-ink:#f28b89; --red-soft:#3a1d1f; --yel:#e8b931; --yel-ink:#f5d36b; --yel-soft:#2a2410;
+  --focus:#e8b931; --on-red:#ffffff; --on-yel:#1a1406; --tip-bg:#e9ecf1; --tip-ink:#0f1115; --low:#5b9cf5; --low-ink:#8fbaf8; }
+body { font-family:Inter,system-ui,sans-serif; }
+h1 { font-family:'Space Grotesk',Inter,sans-serif; }
+.mono, textarea, .chip, .wgrid label, .wgrid input, .swing-row input[type=text], tr.detail td {
+  font-family:'JetBrains Mono',ui-monospace,monospace; }
+/* actions: gold */
+.segbtn[aria-checked="true"], .switch:checked, .picker .d.sel { background:var(--yel); border-color:var(--yel); color:var(--on-yel); }
+.info:hover, .info[aria-expanded="true"] { border-color:var(--yel); color:var(--yel-ink); background:var(--yel-soft); }
+.tabs button[aria-selected="true"] { background:var(--yel-soft); color:var(--yel-ink); }
+.swing-row .chk input { accent-color:var(--yel); }
+tr.nowline .nl { color:var(--yel-ink); }
+tr.nowline .nl::before, tr.nowline .nl::after { background:var(--yel); }
+.switch, .segbtn, button { transition:background-color .15s ease, border-color .15s ease, color .15s ease; }
+/* swing low: blue, swing high keeps red */
+.series.low { border-top-color:var(--low); }
+.series.low h2 { color:var(--low-ink); }
+.series.low .intervals .chip { border-color:var(--low); }
+.series.low .bar { background:var(--low); }
+.series.low .rank { background:#16243a; color:var(--low-ink); }
+.series.high .detail .cx { color:var(--red-ink); }
+.series.low .detail .cx { color:var(--low-ink); }
+.bar { transform-origin:left; animation:cg-grow .4s ease-out both; }
+@keyframes cg-grow { from { transform:scaleX(0); } }
+@media (prefers-reduced-motion: reduce) { .bar { animation:none; } .switch, .segbtn, button { transition:none; } }
+</style>"""
+ASTRO_THEME = _TOOL_FONTS + """<style>
+:root:root:root { color-scheme:dark;
+  --bg:#0f1115; --surface:#171a21; --surface2:#1e222b; --line:#2a2f3a; --ink:#e9ecf1; --muted:#a3acba;
+  --accent:#e8b931; --accent-soft:#2a2410; --good:#26a69a; --retro:#ef5350; --asp-hard:#ef5350; --asp-soft:#5b9cf5;
+  --sky:#0b0d11; --wheel:#13161c; --below:#13161c;
+  --serif:'Space Grotesk',Inter,sans-serif; --sans:Inter,system-ui,sans-serif; --mono:'JetBrains Mono',ui-monospace,monospace; }
+h1, h2 { font-weight:600; letter-spacing:-.01em; }
+button.primary { color:#1a1406; font-weight:600; }
+button.primary:hover { background:#f5d36b; border-color:#f5d36b; }
+button { transition:background-color .15s ease, border-color .15s ease; }
+@media (prefers-reduced-motion: reduce) { button { transition:none; } }
+</style>"""
+
+
+def with_theme(html: str, theme: str) -> str:
+    """`theme` (fonts and a <style>) placed after the page's own styles."""
+    i = html.rfind("</body>")
+    return html[:i] + theme + html[i:] if i >= 0 else html + theme
+
+
 # Seeker: call the two pickers "Planet A" / "Planet B" instead of "Point A" / "Point B".
 SEEKER_LABELS_JS = ("<script>[['skA','Planet A'],['skB','Planet B']].forEach(([id,t])=>{"
                     "const l=document.querySelector('label[for='+id+']');if(l)l.textContent=t;});</script>")
@@ -110,8 +166,9 @@ SEEKER_SWING_JS = r"""
 <script>
 (function(){
 const SG = __SWINGS__;
-const MON = {Jan:0,Feb:1,Mar:2,Apr:3,May:4,Jun:5,Jul:6,Aug:7,Sep:8,Oct:9,Nov:10,Dec:11};
-const MNAME = Object.keys(MON);
+const MNAME = ['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agu','Sep','Okt','Nov','Des'];
+// English month names too: rows may be read before patch_i18n.js translates them
+const MON = Object.assign({May:4,Aug:7,Oct:9,Dec:11}, ...MNAME.map((m,i)=>({[m]:i})));
 const tbl = document.getElementById('seekResults');
 const iso = (y,m,d) => new Date(Date.UTC(y,m,d)).toISOString().slice(0,10);
 const num = (x,dg) => x.toLocaleString('id-ID',{maximumFractionDigits:dg});
@@ -124,12 +181,12 @@ function describe(e){
   return head+` <b>${sign}${num(Math.abs(e.pct),2)}%</b> (${sign}${num(Math.abs(e.change),2)}) · ${e.bars} bar`;
 }
 function cellFor(y,m,d){
-  if(!SG) return '<span class="sg-none">No Data</span>';
+  if(!SG) return '<span class="sg-none">Belum ada data</span>';
   const lo = iso(y,m,d-1), hi = iso(y,m,d+1);
   const hits = SG.moves.filter(e => e.date>=lo && e.date<=hi);
   if(hits.length) return hits.map(describe).join('<br>');
   const covered = lo>=SG.first && hi<=SG.known_until;
-  return `<span class="sg-none">${covered?'No Effect':'No Data'}</span>`;
+  return `<span class="sg-none">${covered?'Tanpa swing':'Belum ada data'}</span>`;
 }
 function decorate(){
   const head = tbl.querySelector('thead tr');
@@ -219,7 +276,7 @@ def proven_events() -> dict:
 
 def astronomy_view(html: str, page: str, css: str) -> str:
     """Add view CSS and the view's scripts; `page` is calendar, seeker, retrograde or calculator."""
-    extra = f"<script>{ASTRO_PATCH_DATES}</script>"
+    extra = ASTRO_THEME + f"<script>{ASTRO_PATCH_DATES}</script>"
     if page == "seeker":
         data = json.dumps(seeker_swing_payload()).replace("</", "<\\/")
         extra += SEEKER_SWING_JS.replace("__SWINGS__", data) + SEEKER_LABELS_JS
@@ -237,12 +294,13 @@ def astronomy_view(html: str, page: str, css: str) -> str:
     else:
         sectors = json.dumps(moon_sign_tags(tag_db_mtime())).replace("</", "<\\/")
         extra += f"<script>window.CHRONOGAZE_SECTORS={sectors};{ASTRO_PATCH_MOON_SECTORS}</script>"
+    i18n = f"<script>{ASTRO_PATCH_I18N}</script>"   # last, so it sees what the other patches drew
     if page in ("retrograde", "calendar"):   # own page, built by the patch; nothing to switch to
-        return html.replace("<style>", f"<style>{css}</style>\n<style>", 1) + extra
+        return html.replace("<style>", f"<style>{css}</style>\n<style>", 1) + extra + i18n
     open_page = (f"<script>document.querySelector('.navbtn[data-page=\"{page}\"]').click();"
                  + ("document.getElementById('skGo').click();" if page == "seeker" else "")
                  + "window.scrollTo(0,0);</script>")
-    return html.replace("<style>", f"<style>{css}</style>\n<style>", 1) + extra + open_page
+    return html.replace("<style>", f"<style>{css}</style>\n<style>", 1) + extra + open_page + i18n
 # Number of most recent swing highs (and, separately, swing lows) sent to Time Geometry.
 TG_LAST_N = 10
 # Time Geometry has two calendars: IHSG skips BEI holidays, Global does not.
@@ -1975,7 +2033,7 @@ with st.container(key=f"cg_view_{nav_view}"):
                        "indikator swing yang sedang aktif di chart (Swing atau Denoised Swing). Isinya ditimpa "
                        "ulang setiap kali data di-load atau indikator swing diubah. Jarak dihitung per candle data "
                        "ini; " + future + (" Format waktu: DD-MM-YY HH:mm." if payload["intraday"] else ""))
-        components.html(html, height=TOOL_HEIGHT, scrolling=True)
+        components.html(with_theme(html, TG_THEME), height=TOOL_HEIGHT, scrolling=True)
     else:
         _, view, height, css = next(v for v in ASTRO_VIEWS if v[1] == nav_view)
         if view == "backtest":
