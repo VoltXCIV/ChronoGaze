@@ -1760,6 +1760,7 @@ BUSY_CSS = """
   animation-play-state:running; }
 [data-testid="stApp"]:has(.cg-loader:not(.cg-busy)) .cg-busy { display:none; }
 .st-key-cg_busy { position:absolute; width:0; height:0; overflow:visible; }
+.st-key-cg_close_menu_js { position:absolute; width:0; height:0; overflow:hidden; }
 """
 BUSY_HTML = (LOADER_HTML.replace("<style>", "<style>" + BUSY_CSS, 1)
              .replace('class="cg-loader"', 'class="cg-loader cg-busy"')
@@ -1982,6 +1983,19 @@ NAV_CSS = """<style>
 
 def _nav_select(item: str) -> None:
     st.session_state["nav_sel"] = item
+    st.session_state["cg_close_menu"] = True   # on a phone, the menu drawer closes after a choice
+
+
+# On a phone the sidebar is a drawer over the page: close it once a menu item is picked, so the
+# chosen page shows at once. Desktop widths (>= 768px) keep their sidebar.
+CLOSE_MENU_JS = """<script>
+const d = window.parent.document;
+if (window.parent.innerWidth < 768) {
+  const b = d.querySelector('[data-testid="stSidebar"] [data-testid="stSidebarCollapseButton"] button')
+         || d.querySelector('[data-testid="stSidebarCollapseButton"] button');
+  if (b) b.click();
+}
+</script>"""
 
 
 def _nav_group(view: str) -> tuple[str, str, list]:
@@ -2007,12 +2021,14 @@ def nav_tree() -> tuple[str, str, str]:
     if sel == "backtest_beta":   # menu item merged into Backtest (its "Candle" unit)
         sel = st.session_state["nav_sel"] = "backtest"
         st.session_state["bt_unit"] = "Candle"
-    leaves = {g[0] for g in NAV_GROUPS if not g[2]}
+    leaves = {g[0] for g in NAV_GROUPS if not g[2]} - COMING_SOON
     if not any(v == sel for g in NAV_GROUPS for _, v in g[2]) and sel not in leaves:
         sel = st.session_state["nav_sel"] = "tg"
     current = _nav_group(sel)[0]
     with st.container(key="navtree"):
         for group, label, items in NAV_GROUPS:
+            if group in COMING_SOON:   # listed on one line below, not as menu items
+                continue
             if not items:   # a tool with no views: one plain item, no fold arrow
                 st.button(label, key=f"navp_{group}", use_container_width=True,
                           type="secondary" if sel == group else "tertiary", on_click=_nav_select, args=(group,))
@@ -2025,6 +2041,9 @@ def nav_tree() -> tuple[str, str, str]:
                 for child, view in items:
                     st.button(child, key=f"navc_{view}", use_container_width=True,
                               type="secondary" if sel == view else "tertiary", on_click=_nav_select, args=(view,))
+    soon = [label for group, label, _ in NAV_GROUPS if group in COMING_SOON]
+    if soon:
+        st.caption("Segera hadir: " + " · ".join(soon))
     _, tool, items = _nav_group(sel)
     return tool, sel, next((child for child, v in items if v == sel), "")
 
@@ -2105,6 +2124,9 @@ if st.session_state.get("logged_view") != nav_view:   # one row per menu change,
     log_activity("Buka menu", f"{nav} · {nav_view_label}" if nav_view_label else nav)
 
 # ---------------------------------------------------------------- main
+if st.session_state.pop("cg_close_menu", False):
+    with st.container(key="cg_close_menu_js"):
+        components.html(CLOSE_MENU_JS, height=0)
 if "df" not in st.session_state:
     render_start()
 else:

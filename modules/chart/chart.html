@@ -70,7 +70,21 @@
                    border-radius:4px; padding:2px 4px; font:inherit; }
   .ind-opt input:focus { outline:none; border-color:#2962ff; }
   .ind-opt.off { display:none; }
-  @media (max-width:560px) { #ind { width:44px; } #ind .h, .ind-row .nm, .ind-opt { display:none; } }
+  /* phones: the indicators become a row of named chips above the chart, scrolling sideways,
+     so the chart keeps its full width and every label stays readable */
+  @media (max-width:560px) {
+    #wrap { flex-direction:column; }
+    #ind { order:-1; width:100%; display:flex; overflow-x:auto; overflow-y:hidden; padding:6px;
+           border-left:0; border-bottom:1px solid #2a2e39; scrollbar-width:none; }
+    #ind::-webkit-scrollbar { display:none; }
+    #ind .h, .ind-opt { display:none; }
+    #indList { display:flex; gap:6px; }
+    .ind-row { width:auto; flex:none; min-height:32px; padding:4px 10px; border:1px solid #363a45;
+               border-radius:999px; white-space:nowrap; font-size:12px; }
+    .ind-row:not(.off) { border-color:#e8b931; color:#f5d36b; }
+    .ind-row.off .nm { text-decoration:none; }
+    #box { flex:1; min-height:0; }
+  }
 </style>
 <script src="__LWC_URL__"></script>
 <script>
