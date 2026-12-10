@@ -305,6 +305,29 @@ CHART_PAGE = ROOT / "modules" / "chart" / "chart.html"
 
 st.set_page_config(page_title="ChronoGaze Chart", layout="wide")
 
+# Colours and fonts come from .streamlit/config.toml; this adds what the theme can't say.
+# Gold is the brand and action colour, so primary buttons get dark text on it (white on gold
+# fails contrast). .cg-view fades the chosen tool in: its container is keyed by the view, so
+# the animation runs when the menu choice changes, not on every rerun inside the same view.
+THEME_CSS = """<style>
+button[kind="primary"], button[kind="primaryFormSubmit"] { color:#1a1406 !important; font-weight:600; }
+button[kind="primary"]:hover, button[kind="primaryFormSubmit"]:hover { background:#f5d36b !important;
+  border-color:#f5d36b !important; color:#1a1406 !important; }
+button { transition:background-color .15s ease, border-color .15s ease, color .15s ease; }
+[data-testid="stCaptionContainer"] { color:#a3acba; }
+@keyframes cg-view { from { opacity:0; transform:translateY(8px); } to { opacity:1; transform:none; } }
+[class*="st-key-cg_view_"] { animation:cg-view .18s ease-out both; }
+@keyframes cg-bar { to { background-position:28px 0; } }
+.cg-progress { width:min(360px, 80vw); height:10px; border-radius:6px; background:rgba(255,255,255,.14); overflow:hidden; }
+.cg-progress i { display:block; height:100%; border-radius:6px; transition:width .35s ease;
+  background:repeating-linear-gradient(-45deg, #e8b931 0 8px, #f5d36b 8px 14px); background-size:28px 100%;
+  animation:cg-bar .8s linear infinite; }
+.cg-progress-step { color:#e9ecf1; font:13px 'JetBrains Mono', monospace; opacity:.85; }
+@media (prefers-reduced-motion: reduce) {
+  [class*="st-key-cg_view_"], .cg-progress i { animation:none; } button, .cg-progress i { transition:none; } }
+</style>"""
+st.markdown(THEME_CSS, unsafe_allow_html=True)
+
 
 @st.cache_resource
 def db_scheduler():
@@ -590,15 +613,16 @@ def render_backtest(beta: bool = False) -> None:
             st.error("Tanggal akhir harus setelah tanggal mulai.")
             return
         first_time = not EPHEMERIS_DB.exists()
-        with loading("Membangun database posisi planet (sekali saja, ±1 menit)…" if first_time
-                     else "Menjalankan backtest astrologi…"):
+        with progress_loading("Membangun database posisi planet (sekali saja, ±1 menit)…" if first_time
+                              else f"Backtest astro × swing · {name}") as step:
             try:
                 # swings come from the whole data set, so Denoised blocks line up with the chart's
                 data = swings_tagged(df, period)
                 if tz != WIB_OFFSET:   # candle times to WIB, like the event times
                     data = data.assign(Date=times_to_wib(data["Date"], tz))
                 result = run_backtest(data, start, end, window, threshold, min_samples, eph=ephemeris(),
-                                      tf=tf if beta else None)
+                                      tf=tf if beta else None, on_progress=step)
+                step(5, 5, "Menyimpan hasil ke riwayat")
                 result["meta"]["denoise"] = period
                 result["meta"]["tz"] = tz
                 result["meta"]["beta"] = beta
@@ -968,9 +992,9 @@ def render_tg_backtest() -> None:
     run_key = (name, len(df), str(df["Date"].iloc[-1]), period)
     if st.button("▶ Start Backtest", type="primary", key="tgbt_go"):
         log_activity("Time Geometry Backtest", name)
-        with loading("Backtest Time Geometry: menghitung poin tiap var F…"):
+        with progress_loading(f"Backtest Time Geometry · {name}") as step:
             try:
-                result = run_tg_backtest(tagged, history=TG_LAST_N)
+                result = run_tg_backtest(tagged, history=TG_LAST_N, on_progress=step)
             except ValueError as exc:
                 st.error(str(exc))
                 return
@@ -1616,6 +1640,28 @@ def loading(text: str, delay: float = 0):
         ph.empty()
 
 
+@contextmanager
+def progress_loading(title: str):
+    """`with progress_loading("…") as step:` shows the coin loader with a progress bar under its text.
+    Pass `step` as a backtest's on_progress(done, total, text): each call redraws the bar and the
+    "done/total · text" line (bar style in THEME_CSS)."""
+    ph = st.empty()
+
+    def step(done: int, total: int, text: str) -> None:
+        pct = 100 * done / max(total, 1)
+        bar = (f'<div class="cg-loader-text">{html_escape(title)}</div>'
+               f'<div class="cg-progress" role="progressbar" aria-valuenow="{pct:.0f}" aria-valuemin="0" '
+               f'aria-valuemax="100"><i style="width:{pct:.1f}%"></i></div>'
+               f'<div class="cg-progress-step">{done}/{total} · {html_escape(text)}</div>')
+        ph.markdown(LOADER_HTML.replace('<div class="cg-loader-text">{text}</div>', bar), unsafe_allow_html=True)
+
+    step(0, 1, "Menyiapkan…")
+    try:
+        yield step
+    finally:
+        ph.empty()
+
+
 # The same coins, drawn on every run but shown by CSS alone: only while Streamlit marks the app
 # as running (page switch, calculation, backtest, first Calendar trend scan, ...) for longer than
 # 0.6 s, so quick reruns never flash it. It disappears by itself when the run ends, even on an
@@ -1734,7 +1780,11 @@ NAV_CSS = """<style>
 .st-key-navtree button > div { justify-content:flex-start; width:100%; }
 .st-key-navtree button p { font-size:14px; }
 .st-key-navtree button:hover { background:rgba(128,128,128,.12); color:var(--text-color); }
-.st-key-navtree button[kind="secondary"] { background:rgba(128,128,128,.22); }
+.st-key-navtree button[kind="secondary"] { background:#2a2410; color:#f5d36b; box-shadow:inset 3px 0 0 #e8b931;
+  animation:cg-nav-on .25s ease-out both; }
+.st-key-navtree button[kind="secondary"] p { font-weight:600; }
+@keyframes cg-nav-on { from { box-shadow:inset 0 0 0 #e8b931; } }
+@media (prefers-reduced-motion: reduce) { .st-key-navtree button[kind="secondary"] { animation:none; } }
 .st-key-navtree [class*="st-key-navc_"] button { padding-left:30px; }
 </style>"""
 
@@ -1880,58 +1930,60 @@ else:
 
 # ---------------------------------------------------------------- chosen tool
 st.divider()
-page = TIME_GEOMETRY_PAGE if nav == NAV_TIME_GEOMETRY else ASTRONOMY_PAGE
-st.subheader(f"{nav} · {nav_view_label}" if nav_view_label else nav)
-if nav_view == "userlog":
-    render_user_log()
-elif nav_view == "accounts":
-    render_manage_account()
-elif nav_view == "release":
-    render_release_token()
-elif nav_view == "database":
-    render_database()
-elif nav_view in COMING_SOON:
-    st.markdown('<div style="display:flex;align-items:center;justify-content:center;min-height:420px">'
-                '<span style="font-size:64px;font-weight:700;letter-spacing:.02em;opacity:.75">Coming Soon</span>'
-                '</div>', unsafe_allow_html=True)
-elif nav_view == "tg_backtest":
-    render_tg_backtest()
-elif not page.exists():
-    st.error(f"File tidak ditemukan: `{page}`")
-elif page == TIME_GEOMETRY_PAGE:
-    html = page.read_text(encoding="utf-8")
-    # IHSG holidays come from db/ihsg_holidays.csv; the page has no holiday input.
-    html = inject_before_first_script(html, load_ihsg_holidays(), "CHRONOGAZE_HOLIDAYS")
-    weights = st.session_state.get("tg_weights")
-    if weights:
-        html = inject_before_first_script(html, weights, "CHRONOGAZE_WEIGHTS")
-        if st.session_state.pop("tg_weights_notice", False):
-            tol = tol_label(weights.get("tolW") or 0) if weights.get("tolOn") else "OFF"
-            st.success(f"Setting dari backtest **{weights['label']}** sudah diterapkan ke Calculator: "
-                       f"bobot var F, faktor silang, dan ±1 {weights.get('unit', 'hari')}: {tol}. "
-                       "Var F atau faktor silang dengan "
-                       "bobot 0 dimatikan. Semuanya masih bisa diubah manual di panel kiri Calculator.")
-    if "df" in st.session_state:
-        df = st.session_state["df"]
-        market = st.session_state["market"]
-        payload = time_geometry_payload(df, st.session_state["name"], market, TG_LAST_N)
-        html = inject_before_first_script(html, payload)
-        future = (f"candle ke depan mengikuti pola {CANDLE_PATTERN_DAYS} hari bursa terakhir di data"
-                  + (", dan libur BEI dari database dilewati." if market == "ihsg" else ", tanpa libur bursa."))
-        st.caption(f"{TG_LAST_N} swing high dan {TG_LAST_N} swing low terakhir dari **{st.session_state['name']}** "
-                   f"sudah diisi ke Calculator (pasar {MARKETS[market]}, timeframe {payload['tf']}), dari "
-                   "indikator swing yang sedang aktif di chart (Swing atau Denoised Swing). Isinya ditimpa "
-                   "ulang setiap kali data di-load atau indikator swing diubah. Jarak dihitung per candle data "
-                   "ini; " + future + (" Format waktu: DD-MM-YY HH:mm." if payload["intraday"] else ""))
-    components.html(html, height=TOOL_HEIGHT, scrolling=True)
-else:
-    _, view, height, css = next(v for v in ASTRO_VIEWS if v[1] == nav_view)
-    if view == "backtest":
-        render_backtest()
-    elif view == "backtest_beta":
-        render_backtest(beta=True)
-    else:
+# keyed by the view, so the fade-in (THEME_CSS) runs on a menu change only
+with st.container(key=f"cg_view_{nav_view}"):
+    page = TIME_GEOMETRY_PAGE if nav == NAV_TIME_GEOMETRY else ASTRONOMY_PAGE
+    st.subheader(f"{nav} · {nav_view_label}" if nav_view_label else nav)
+    if nav_view == "userlog":
+        render_user_log()
+    elif nav_view == "accounts":
+        render_manage_account()
+    elif nav_view == "release":
+        render_release_token()
+    elif nav_view == "database":
+        render_database()
+    elif nav_view in COMING_SOON:
+        st.markdown('<div style="display:flex;align-items:center;justify-content:center;min-height:420px">'
+                    '<span style="font-size:64px;font-weight:700;letter-spacing:.02em;opacity:.75">Coming Soon</span>'
+                    '</div>', unsafe_allow_html=True)
+    elif nav_view == "tg_backtest":
+        render_tg_backtest()
+    elif not page.exists():
+        st.error(f"File tidak ditemukan: `{page}`")
+    elif page == TIME_GEOMETRY_PAGE:
         html = page.read_text(encoding="utf-8")
-        with loading("Memuat halaman…", delay=0.6):
-            view_html = astronomy_view(html, view, css)
-        components.html(view_html, height=height, scrolling=True)
+        # IHSG holidays come from db/ihsg_holidays.csv; the page has no holiday input.
+        html = inject_before_first_script(html, load_ihsg_holidays(), "CHRONOGAZE_HOLIDAYS")
+        weights = st.session_state.get("tg_weights")
+        if weights:
+            html = inject_before_first_script(html, weights, "CHRONOGAZE_WEIGHTS")
+            if st.session_state.pop("tg_weights_notice", False):
+                tol = tol_label(weights.get("tolW") or 0) if weights.get("tolOn") else "OFF"
+                st.success(f"Setting dari backtest **{weights['label']}** sudah diterapkan ke Calculator: "
+                           f"bobot var F, faktor silang, dan ±1 {weights.get('unit', 'hari')}: {tol}. "
+                           "Var F atau faktor silang dengan "
+                           "bobot 0 dimatikan. Semuanya masih bisa diubah manual di panel kiri Calculator.")
+        if "df" in st.session_state:
+            df = st.session_state["df"]
+            market = st.session_state["market"]
+            payload = time_geometry_payload(df, st.session_state["name"], market, TG_LAST_N)
+            html = inject_before_first_script(html, payload)
+            future = (f"candle ke depan mengikuti pola {CANDLE_PATTERN_DAYS} hari bursa terakhir di data"
+                      + (", dan libur BEI dari database dilewati." if market == "ihsg" else ", tanpa libur bursa."))
+            st.caption(f"{TG_LAST_N} swing high dan {TG_LAST_N} swing low terakhir dari **{st.session_state['name']}** "
+                       f"sudah diisi ke Calculator (pasar {MARKETS[market]}, timeframe {payload['tf']}), dari "
+                       "indikator swing yang sedang aktif di chart (Swing atau Denoised Swing). Isinya ditimpa "
+                       "ulang setiap kali data di-load atau indikator swing diubah. Jarak dihitung per candle data "
+                       "ini; " + future + (" Format waktu: DD-MM-YY HH:mm." if payload["intraday"] else ""))
+        components.html(html, height=TOOL_HEIGHT, scrolling=True)
+    else:
+        _, view, height, css = next(v for v in ASTRO_VIEWS if v[1] == nav_view)
+        if view == "backtest":
+            render_backtest()
+        elif view == "backtest_beta":
+            render_backtest(beta=True)
+        else:
+            html = page.read_text(encoding="utf-8")
+            with loading("Memuat halaman…", delay=0.6):
+                view_html = astronomy_view(html, view, css)
+            components.html(view_html, height=height, scrolling=True)
