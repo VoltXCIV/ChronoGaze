@@ -57,6 +57,7 @@ TABLE_MAX_ROWS = 20_000      # rows of the data table under the chart (Styler li
 TIME_GEOMETRY_PAGE = TOOLS[0][1]
 ASTRONOMY_PAGE = TOOLS[1][1]
 # Small scripts added to the Astronomy page (the page file itself is unchanged).
+TG_PATCH_LAYOUT = (TIME_GEOMETRY_PAGE.parent / "patch_layout.js").read_text(encoding="utf-8")
 ASTRO_PATCH_DATES = (ASTRONOMY_PAGE.parent / "patch_dates.js").read_text(encoding="utf-8")
 ASTRO_PATCH_MOON_SECTORS = (ASTRONOMY_PAGE.parent / "patch_moon_sectors.js").read_text(encoding="utf-8")
 ASTRO_PATCH_RETROGRADE = (ASTRONOMY_PAGE.parent / "patch_retrograde.js").read_text(encoding="utf-8")
@@ -1611,6 +1612,7 @@ if is_admin(auth_user):
 # whose tool doesn't write its own.
 PAGE_TITLES = {"backtest": "Backtest astro × swing"}
 PAGE_LEDES = {
+    "tg": "Tanggal swing berikutnya dari jarak antar swing × rasio Fibonacci.",
     "calendar": "Emiten dan sektor yang didukung posisi Bulan, Matahari dan planet pada satu hari.",
     "seeker": "Kapan dua planet membentuk aspek, dan apakah {name} sedang di swing saat itu.",
     "calculator": "Fase bulan berikutnya, event astronomi mendatang dan aspek antar planet.",
@@ -2040,6 +2042,35 @@ def nav_menu() -> tuple[str, str, str]:
     return tool, sel, next(child for child, v in items if v == sel)
 
 
+TG_STRIP_CSS = """<style>
+.st-key-cg_tg_strip { background:#171a21; border:1px solid #2a2f3a; border-radius:12px; padding:6px 8px 6px 14px; }
+.cg-dot { display:inline-block; width:8px; height:8px; border-radius:50%; background:#e8b931; margin-right:10px; }
+.st-key-cg_tg_strip p { font-size:14px; color:#c9d0db; margin:0; }
+.st-key-cg_tg_strip [data-testid="stMarkdownContainer"] { margin-bottom:0; }
+.st-key-cg_tg_strip button p { color:#e8b931; font-weight:600; }
+</style>"""
+
+
+def tg_backtest_strip(weights: dict | None) -> None:
+    """One line above the Calculator: which backtest setting it uses, with a way to the backtest."""
+    def go() -> None:
+        st.session_state["nav_sel"] = "tg_backtest"
+    with st.container(key="cg_tg_strip"):
+        st.markdown(TG_STRIP_CSS, unsafe_allow_html=True)
+        text, btn = st.columns([5, 1], vertical_alignment="center")
+        if weights:
+            tol = tol_label(weights.get("tolW") or 0) if weights.get("tolOn") else "OFF"
+            msg = (f"Pakai setting terbaik dari backtest **{html_escape(str(weights['label']))}**: "
+                   f"±1 {weights.get('unit', 'hari')} = {tol}.")
+            label = "Lihat backtest"
+        else:
+            msg = (f"Belum ada backtest untuk **{html_escape(st.session_state['name'])}**. "
+                   "Backtest mencari setting ±1 bar yang paling sering tepat.")
+            label = "Jalankan backtest"
+        text.markdown(f"<span class='cg-dot'></span>{msg}", unsafe_allow_html=True)
+        btn.button(label, key="tg_strip_go", type="tertiary", on_click=go, width="stretch")
+
+
 def render_chart_page(df: pd.DataFrame) -> None:
     """The chart on its own page: code, company, market and timeframe as the header, the chart
     (price strip, range buttons and indicator switches are inside it), and the data table."""
@@ -2202,11 +2233,9 @@ with st.container(key=f"cg_view_{nav_view}"):
         weights = st.session_state.get("tg_weights")
         if weights:
             html = inject_before_first_script(html, weights, "CHRONOGAZE_WEIGHTS")
-            if st.session_state.pop("tg_weights_notice", False):
-                tol = tol_label(weights.get("tolW") or 0) if weights.get("tolOn") else "OFF"
-                st.success(f"Setting terbaik dari backtest **{weights['label']}** sudah dipakai: "
-                           f"±1 {weights.get('unit', 'hari')} = {tol}, var F berbobot 0 dimatikan. "
-                           "Semua masih bisa diubah di panel Pengaturan.")
+        st.session_state.pop("tg_weights_notice", None)
+        if "df" in st.session_state:
+            tg_backtest_strip(weights)
         if "df" in st.session_state:
             df = st.session_state["df"]
             market = st.session_state["market"]
@@ -2214,7 +2243,6 @@ with st.container(key=f"cg_view_{nav_view}"):
             html = inject_before_first_script(html, payload)
             future = (f"candle ke depan mengikuti pola {CANDLE_PATTERN_DAYS} hari bursa terakhir di data"
                       + (", dan libur BEI dari database dilewati." if market == "ihsg" else ", tanpa libur bursa."))
-            st.markdown("Tanggal swing berikutnya dari jarak antar swing × rasio Fibonacci.")
             st.caption(f"Diisi otomatis dari {TG_LAST_N} swing high dan {TG_LAST_N} swing low terakhir "
                        f"**{st.session_state['name']}** · pasar {MARKETS[market]} · timeframe {payload['tf']}"
                        + (" · libur BEI dilewati" if market == "ihsg" else ""))
@@ -2223,7 +2251,8 @@ with st.container(key=f"cg_view_{nav_view}"):
                        "indikator swing yang sedang aktif di chart (Swing atau Denoised Swing). Isinya ditimpa "
                        "ulang setiap kali data di-load atau indikator swing diubah. Jarak dihitung per candle data "
                        "ini; " + future + (" Format waktu: DD-MM-YY HH:mm." if payload["intraday"] else ""))
-        components.html(with_theme(html, TG_THEME), height=TOOL_HEIGHT, scrolling=True)
+        # the layout patch sizes the frame to its content, so the page has no inner scroll bar
+        components.html(with_theme(html, TG_THEME) + f"<script>{TG_PATCH_LAYOUT}</script>", height=TOOL_HEIGHT)
     else:
         _, view, height, css = next(v for v in ASTRO_VIEWS if v[1] == nav_view)
         if view == "backtest":
