@@ -1,7 +1,7 @@
 // ChronoGaze patch: the Calculator laid out as in the design.
-// Two columns: "Pengaturan" (market, Fibonacci ratios, ±1 bar, cross factor, the swing dates)
-// and "Hasil" (the strongest next swing date as a gold card, #2–#5 as gold bars, and every
-// projection folded under "Semua proyeksi"). The tool's own panels are moved, not copied, so
+// The result on top at full width (the strongest next swing date as a gold card, #2–#5 as
+// small cards, every projection folded under "Semua proyeksi"), then "Pengaturan" folded under
+// one summary line (market, Fibonacci ratios, ±1 bar, cross factor, the swing dates). The tool's own panels are moved, not copied, so
 // all its inputs and calculations work as before. The result card is read from the tool's
 // projection tables, which already mark #1–#5 per swing kind.
 (function () {
@@ -14,9 +14,22 @@
 .app{display:block!important;max-width:none!important}
 .app>header,.app>.tabs,.app>.side,.app>.main{display:none!important}
 body{padding:0 2px 8px!important}
-.cg-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);gap:20px;align-items:start}
-@media (max-width:900px){.cg-grid{grid-template-columns:1fr}.cg-res{order:-1}}
+.cg-grid{display:flex;flex-direction:column;gap:16px}
 .cg-col{background:#171a21;border:1px solid #2a2f3a;border-radius:16px;padding:20px;display:flex;flex-direction:column;gap:16px;min-width:0}
+.cg-set{padding:0;gap:0}
+.cg-sethead{all:unset;box-sizing:border-box;display:flex;align-items:center;gap:12px;padding:16px 20px;cursor:pointer;border-radius:16px;width:100%}
+.cg-sethead:focus-visible{outline:2px solid #e8b931;outline-offset:2px}
+.cg-sethead .cg-h{font-size:17px!important;flex:none}
+.cg-sum{display:flex;flex-wrap:wrap;gap:6px;flex:1;min-width:0}
+.cg-sum span{background:#1e222b;border:1px solid #2a2f3a;border-radius:99px;padding:2px 10px;color:#a3acba;font-size:12px;white-space:nowrap}
+.cg-chev{flex:none;width:8px;height:8px;margin:0 4px 4px;border:solid #a3acba;border-width:0 2px 2px 0;transform:rotate(45deg);transition:transform .2s ease}
+.cg-set.open .cg-chev{transform:translateY(4px) rotate(-135deg)}
+.cg-sethead:hover .cg-h{color:#f5d36b!important}
+.cg-sethead:hover .cg-chev{border-color:#f5d36b}
+.cg-setbody{display:none;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:28px;padding:16px 20px 20px;border-top:1px solid #2a2f3a}
+.cg-set.open .cg-setbody{display:grid}
+.cg-setbody>div{display:flex;flex-direction:column;gap:16px;min-width:0}
+@media (max-width:760px){.cg-setbody{grid-template-columns:1fr}}
 .cg-h{font:700 20px/1.2 'Space Grotesk',Inter,sans-serif!important;margin:0;color:#e9ecf1;text-transform:none!important;letter-spacing:-.01em!important}
 .cg-col .panel{background:none;border:0;border-radius:0;padding:0}
 .cg-col .v-input,.cg-col .v-hasil,.cg-col .v-set{display:block!important}
@@ -28,6 +41,7 @@ body{padding:0 2px 8px!important}
 @media (max-width:420px){.cg-swings{grid-template-columns:1fr}}
 .cg-swings .series{border-top:0!important}
 .cg-swings .series h2{font-size:14px}
+.cg-swings .series>.row:first-child{flex-wrap:wrap;gap:6px;flex-direction:column;align-items:flex-start!important}
 .cg-swings .swing-list{gap:6px}
 .cg-swings .swing-row{grid-template-columns:minmax(0,1fr) 26px 26px 26px;gap:3px}
 .cg-swings.wide{grid-template-columns:1fr}
@@ -64,20 +78,25 @@ body{padding:0 2px 8px!important}
 .cg-score div{font:600 32px/1 'JetBrains Mono',monospace;color:#f5d36b}
 .cg-hero.low .cg-score div{color:#8fbaf8}
 .cg-score small{font-size:12px;color:#a3acba}
-.cg-list{display:grid;grid-template-columns:28px minmax(0,1fr) 44px minmax(0,1.3fr) 52px;gap:8px 12px;align-items:center;font-size:14px}
-.cg-list .hd{font-size:12px;color:#a3acba}
-.cg-list .m{font-family:'JetBrains Mono',monospace}
-.cg-list .r{text-align:right}
-.cg-list .rk{color:#a3acba}
-.cg-list .row{display:contents;cursor:pointer}
-.cg-list .row:hover>*{color:#f5d36b}
-.cg-trk{height:8px;background:#2a2f3a;border-radius:6px;overflow:hidden}
+.cg-list{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.cg-mini{all:unset;box-sizing:border-box;display:flex;flex-direction:column;gap:6px;background:#1e222b;border:1px solid transparent;border-radius:10px;padding:10px 12px;cursor:pointer;min-width:0}
+.cg-mini:hover{border-color:#e8b93166}
+.cg-mini:focus-visible{outline:2px solid #e8b931;outline-offset:2px}
+.cg-mini .top{display:flex;justify-content:space-between;font-size:12px;color:#a3acba}
+.cg-mini .d{font:14px 'JetBrains Mono',monospace;color:#e9ecf1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cg-mini .bot{display:flex;align-items:center;gap:8px}
+.cg-mini .bot .cg-trk{flex:1}
+.cg-mini .s{font:13px 'JetBrains Mono',monospace;color:#e9ecf1}
+.cg-trk{height:6px;background:#2a2f3a;border-radius:6px;overflow:hidden}
 .cg-trk i{display:block;height:100%;background:#e8b931;border-radius:6px;transform-origin:left;animation:cg-grow .4s cubic-bezier(.2,.7,.2,1) both}
 .cg-res.low .cg-trk i{background:#5b9cf5}
 @media (max-width:520px){
   .cg-col{padding:16px}
-  .cg-list{grid-template-columns:16px max-content 22px minmax(30px,1fr) max-content;gap:8px 8px;font-size:13px}
-  .cg-list .m{white-space:nowrap}
+  .cg-list{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+  .cg-sethead{flex-wrap:wrap;padding:14px 16px}
+  .cg-sum{order:3;flex-basis:100%}
+  .cg-chev{margin-left:auto}
+  .cg-setbody{padding:14px 16px 16px}
   .cg-hero{gap:12px;padding:14px}
   .cg-what b{font-size:15px}
   .cg-score div{font-size:26px}
@@ -86,27 +105,65 @@ body{padding:0 2px 8px!important}
 @keyframes cg-grow{from{transform:scaleX(0)}}
 @keyframes cg-pop{0%{opacity:0;transform:scale(.96)}60%{opacity:1;transform:scale(1.015)}100%{transform:none}}
 .cg-hero.pop{animation:cg-pop .45s cubic-bezier(.2,.7,.2,1) both}
-@media (prefers-reduced-motion:reduce){.cg-trk i,.cg-hero.pop{animation:none}.cg-fold>summary::before{transition:none}}
+@media (prefers-reduced-motion:reduce){.cg-trk i,.cg-hero.pop{animation:none}.cg-fold>summary::before,.cg-chev{transition:none}}
 `);
   document.head.appendChild(css);
 
-  // ---------- Pengaturan ----------
+  // ---------- Pengaturan: folded under one line that sums up the setup ----------
   const left = el('section', 'cg-col cg-set');
   left.setAttribute('aria-label', 'Pengaturan');
-  left.append(el('h2', 'cg-h', 'Pengaturan'));
+  const setHead = el('button', 'cg-sethead', '<h2 class="cg-h">Pengaturan</h2><span class="cg-sum"></span><span class="cg-chev" aria-hidden="true"></span>');
+  setHead.type = 'button';
+  const body = el('div', 'cg-setbody');
+  body.id = 'cgSetBody';
+  setHead.setAttribute('aria-controls', body.id);
+  const colA = el('div'), colB = el('div');
+  body.append(colA, colB);
+  left.append(setHead, body);
+  const OPEN_KEY = 'cg.tg.setOpen';
+  const setOpen = on => {
+    left.classList.toggle('open', on);
+    setHead.setAttribute('aria-expanded', String(on));
+    try { localStorage.setItem(OPEN_KEY, on ? '1' : '0'); } catch (e) { /* private mode */ }
+  };
+  setHead.addEventListener('click', () => setOpen(!left.classList.contains('open')));
+  let wasOpen = false;
+  try { wasOpen = localStorage.getItem(OPEN_KEY) === '1'; } catch (e) { /* private mode */ }
+  setOpen(wasOpen);
+
   const seg = $('.market-bar .seg');
-  if (seg) left.append(seg);
-  [...document.querySelectorAll('#panelSettings > details.group')].forEach(d => left.append(d));
+  if (seg) colA.append(seg);
+  [...document.querySelectorAll('#panelSettings > details.group')].forEach(d => colA.append(d));
   const swings = el('div', 'cg-swings');
   [...document.querySelectorAll('.main .two.v-input > .series')].forEach(s => swings.append(s));
-  left.append(swings);
+  colB.append(swings);
   const more = el('button', 'cg-more');
   more.type = 'button';
-  left.append(more);
-  left.append(el('p', 'cg-note', 'Diisi otomatis dari swing di grafik. Hapus centang untuk tidak memakai satu tanggal.'));
+  colB.append(more);
+  colB.append(el('p', 'cg-note', 'Diisi otomatis dari swing di grafik. Hapus centang untuk tidak memakai satu tanggal.'));
   const cal = el('details', 'cg-fold', '<summary>Kalender pasar &amp; libur bursa</summary>');
   ['#panelWeekend', '#panelHolidays'].forEach(id => { const p = $(id); if (p) cal.append(p); });
-  left.append(cal);
+  colB.append(cal);
+
+  const sum = setHead.querySelector('.cg-sum');
+  function syncSum() {
+    const q = s => document.querySelector(s);
+    const market = (q('.cg-set .seg [aria-checked=true]') || {}).textContent || '';
+    const ratios = document.querySelectorAll('#fchips [aria-pressed=true]').length;
+    const tolOn = q('#tolOn'), tolW = q('#tolW'), crossOn = q('#crossOn'), crossW = q('#crossW');
+    const tolTxt = tolW && tolW.selectedOptions[0] ? tolW.selectedOptions[0].textContent.split(' ')[0] : '';
+    const used = k => document.querySelectorAll(`#list-${k} .chk input:checked`).length;
+    const parts = [
+      market.trim(),
+      `${ratios} rasio`,
+      tolOn && tolOn.checked ? `±1 bar ${tolTxt}`.trim() : '±1 bar mati',
+      crossOn && crossOn.checked ? `Faktor silang ×${(crossW && crossW.value) || 1}` : 'Faktor silang mati',
+      `${used('high')} high · ${used('low')} low`,
+    ].filter(Boolean);
+    sum.innerHTML = '';
+    parts.forEach(p => sum.append(el('span', '', p.replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]))));
+  }
+  ['input', 'change', 'click'].forEach(ev => body.addEventListener(ev, () => setTimeout(syncSum, 0)));
   more.addEventListener('click', () => { swings.classList.toggle('all'); syncMore(); });
   function syncMore() {
     const n = Math.max(...[...swings.querySelectorAll('.swing-list')].map(l => l.children.length), 0);
@@ -135,7 +192,7 @@ body{padding:0 2px 8px!important}
   right.append(all);
 
   const grid = el('div', 'cg-grid');
-  grid.append(left, right);
+  grid.append(right, left);
   app.append(grid);
 
   // ---------- result card ----------
@@ -195,6 +252,7 @@ body{padding:0 2px 8px!important}
     seek.title = (document.getElementById('top5-stat') || {}).textContent || '';
     right.classList.toggle('low', kind === 'low');
     syncMore();
+    syncSum();
     const sig = kind + '|' + rows.map(r => r.key + r.score + r.hits).join(';');
     if (!force && sig === lastSig) return;
     lastSig = sig;
@@ -216,13 +274,18 @@ body{padding:0 2px 8px!important}
     hero.onclick = () => openRow(first);
     hero.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openRow(first); } };
     const max = num(first.score) || 1;
-    list.innerHTML = rest.length ? '<span class="hd">#</span><span class="hd">Tanggal</span><span class="hd r">Hit</span><span class="hd">Skor</span><span></span>' : '';
+    list.innerHTML = '';
     rest.forEach((r, i) => {
-      const row = el('div', 'row', `<span class="m rk">${r.rank}</span><span class="m">${r.date}</span><span class="m r">${r.hits}</span>` +
-        `<span class="cg-trk"><i style="width:${Math.round(num(r.score) / max * 1000) / 10}%;animation-delay:${450 + i * 60}ms"></i></span>` +
-        `<span class="m r">${r.score}</span>`);
-      row.addEventListener('click', () => openRow(r));
-      list.append(row);
+      // "Kam, 10 Des 26" -> "Kam, 10 Des": the year is the card's, said once in the hero
+      const short = r.date.replace(/^(\S+ \d+ \S+) \d{2}(?=$| )/, '$1');
+      const card = el('button', 'cg-mini', `<span class="top"><span>#${r.rank}</span><span>${r.hits} hit</span></span>` +
+        `<span class="d" title="${r.date}">${short}</span>` +
+        `<span class="bot"><span class="cg-trk"><i style="width:${Math.round(num(r.score) / max * 1000) / 10}%;animation-delay:${450 + i * 60}ms"></i></span>` +
+        `<span class="s">${r.score}</span></span>`);
+      card.type = 'button';
+      card.setAttribute('aria-label', `#${r.rank} ${r.date}, ${r.hits} proyeksi, skor ${r.score}`);
+      card.addEventListener('click', () => openRow(r));
+      list.append(card);
     });
   }
   let frame = 0;
@@ -238,9 +301,11 @@ body{padding:0 2px 8px!important}
   const fit = () => {
     try {
       const f = window.frameElement;
-      if (f) f.style.height = Math.ceil(document.documentElement.scrollHeight) + 'px';
+      // measure the content, not the document: the document is never shorter than the frame,
+      // so it would let the frame grow but never shrink again
+      if (f) f.style.height = Math.ceil(grid.getBoundingClientRect().bottom + window.scrollY + 8) + 'px';
     } catch (e) { /* not same-origin: keep the fixed height */ }
   };
-  new ResizeObserver(fit).observe(document.body);
+  new ResizeObserver(fit).observe(grid);
   fit();
 })();
