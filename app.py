@@ -1025,45 +1025,76 @@ def swing_source_label(period: int) -> str:
     return "Swing biasa" if period == 1 else f"Denoised Swing {period} candle"
 
 
+TGBT_CSS = """<style>
+.st-key-cg_tgbt_form, .st-key-cg_tgbt_res { background:#171a21; border:1px solid #2a2f3a !important; border-radius:16px; padding:20px; }
+.st-key-cg_tgbt_res { gap:18px; }
+.st-key-cg_tgbt_form [data-testid="stMarkdownContainer"], .st-key-cg_tgbt_res [data-testid="stMarkdownContainer"] { margin-bottom:0; }
+.cg-bt-data { display:flex; flex-direction:column; gap:6px; font-size:14px; }
+.cg-bt-data b { font:400 14px 'JetBrains Mono',monospace; color:#c9d0db; min-height:40px; display:flex; align-items:center; }
+.cg-bt-data small { color:#a3acba; font-size:12px; }
+.cg-bt-kicker { font-size:13px; color:#a3acba; }
+.cg-bt-title { margin:4px 0 0; font:700 24px/1.2 'Space Grotesk',Inter,sans-serif; color:#e9ecf1; letter-spacing:-.01em; }
+.cg-bt-cards { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:14px; }
+@media (max-width:760px) { .cg-bt-cards { grid-template-columns:1fr; } .cg-bt-card { gap:8px; padding:12px 14px; } .cg-bt-big b { font-size:26px; }
+  .cg-bt-tbl { font-size:12px; } .cg-bt-tbl th, .cg-bt-tbl td { padding:7px 4px; } .cg-bt-tbl th { font-size:11px; } .cg-bt-tbl td.w .cg-bt-trk { display:none; }
+  .cg-bt-tbl th:nth-child(2), .cg-bt-tbl td:nth-child(2) { display:none; } .cg-bt-tbl td:first-child { white-space:normal; } }
+.cg-bt-card { display:flex; flex-direction:column; gap:10px; padding:16px; border-radius:12px; background:#1e222b; border:1px solid #2a2f3a;
+  animation:cg-bt-in .3s ease-out both; }
+.cg-bt-card.best { background:#2a2410; border-color:#e8b931; }
+.cg-bt-card .hd { display:flex; justify-content:space-between; align-items:center; font-weight:600; font-size:15px; }
+.cg-bt-badge { padding:2px 10px; border-radius:99px; background:#e8b931; color:#1a1406; font-size:12px; font-weight:600;
+  animation:cg-bt-pop .35s cubic-bezier(.2,.7,.2,1) .6s both; }
+.cg-bt-big { display:flex; align-items:baseline; gap:8px; }
+.cg-bt-big b { font:600 32px/1 'JetBrains Mono',monospace; color:#e9ecf1; }
+.cg-bt-big span, .cg-bt-card .ft { font-size:13px; color:#a3acba; }
+.cg-bt-card .ft b { font:400 13px 'JetBrains Mono',monospace; color:#e9ecf1; }
+.cg-bt-trk { height:8px; background:#2a2f3a; border-radius:6px; overflow:hidden; }
+.cg-bt-trk i { display:block; height:100%; border-radius:6px; background:#6b7380; transform-origin:left; animation:cg-bt-grow .5s cubic-bezier(.2,.7,.2,1) .2s both; }
+.cg-bt-card.best .cg-bt-trk i, .cg-bt-tbl .cg-bt-trk i { background:#e8b931; }
+.cg-bt-tblwrap { overflow-x:auto; }
+.cg-bt-tbl { width:100%; border-collapse:collapse; font-size:14px; border:0 !important; }
+.cg-bt-tbl th, .cg-bt-tbl td { border-left:0 !important; border-right:0 !important; border-top:0 !important; background:none !important; }
+.cg-bt-tbl th { padding:8px 10px; font-size:13px; font-weight:600; color:#a3acba; text-align:right; border-bottom:1px solid #2a2f3a; white-space:nowrap; }
+.cg-bt-tbl td { padding:8px 10px; text-align:right; border-bottom:1px solid #222733; font-family:'JetBrains Mono',monospace; color:#e9ecf1; white-space:nowrap; }
+.cg-bt-tbl th:first-child, .cg-bt-tbl td:first-child { text-align:left; }
+.cg-bt-tbl td.w span.wv { display:flex; align-items:center; gap:10px; justify-content:flex-end; }
+.cg-bt-tbl td.w .cg-bt-trk { width:120px; height:6px; }
+.cg-bt-tbl tr.zero td { color:#6b7380; }
+.cg-bt-tbl caption.sr-only { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); }
+@keyframes cg-bt-in { from { opacity:0; transform:translateY(8px); } }
+@keyframes cg-bt-grow { from { transform:scaleX(0); } }
+@keyframes cg-bt-pop { 0% { opacity:0; transform:scale(.6); } 70% { opacity:1; transform:scale(1.1); } 100% { transform:none; } }
+@media (prefers-reduced-motion:reduce) { .cg-bt-card, .cg-bt-badge, .cg-bt-trk i { animation:none; } }
+</style>"""
+
+
 def render_tg_backtest() -> None:
-    """Time Geometry > Backtest: a confirmation, then the Calculator setting scored
-    on the loaded chart (points per var F, +-1 bar on/off, cross factor)."""
+    """Time Geometry > Backtest: pick the swing source, run, then the three +-1 bar settings as
+    cards (the best one marked) with the var F weights it gives, ready for the Calculator."""
     if "df" not in st.session_state:
-        st.info("Pilih dan load data dulu di bagian **Mulai** di atas. Backtest memakai data yang sedang dibuka.")
+        st.info("Pilih dan load data dulu. Backtest memakai data yang sedang dibuka.")
         return
     df, name, market = st.session_state["df"], st.session_state["name"], st.session_state["market"]
     daily = is_daily(df)
     unit = tg_unit(df)
-    st.markdown(f"Uji setting Calculator pada seluruh riwayat **{name}**, lalu pakai yang paling sering tepat.")
-    c = st.columns(3)
-    period = int(c[0].number_input(
-        "Denoised Swing (candle)", min_value=1, max_value=DENOISE_MAX,
-        value=1, step=1, key="tgbt_period",
-        help="1 = Swing biasa. Samakan dengan indikator swing yang Anda pakai di chart, karena itulah yang "
-             "dikirim ke Calculator."))
-    tagged = swings_tagged(df, period)
-    counts = tagged["Tag"].value_counts()
-    ratios = ", ".join(f"{f:g}" for f in TG_RATIOS)
-    st.caption(f"{_dmy(df['Date'].iloc[0], not daily)} → {_dmy(df['Date'].iloc[-1], not daily)} · "
-               f"{idn(len(df), '{:,}')} bar · {idn(counts.get(TAG_SWING_HIGH, 0), '{:,}')} swing high · "
-               f"{idn(counts.get(TAG_SWING_LOW, 0), '{:,}')} swing low · {swing_source_label(period)} · "
-               f"pasar {MARKETS[market]}")
-    how_it_works(
-        "Backtest berjalan maju dari swing paling awal sampai paling akhir. Di setiap swing, proyeksi dihitung "
-        f"hanya dari {TG_LAST_N} swing high dan {TG_LAST_N} swing low terakhir yang sudah terbentuk saat itu, "
-        f"untuk semua var F ({ratios}) di setiap interval dan di faktor silang. Lalu dicek di bar mana swing "
-        "berikutnya benar-benar terjadi:\n"
-        "- Proyeksi yang jatuh **tepat** di bar itu: 1 poin untuk var F-nya.\n"
-        f"- Proyeksi yang meleset **1 bar** (sebelum atau sesudah): 0, 0.5 atau 1 poin, sesuai setting ±1 {unit}.\n\n"
-        f"Tiga setting ±1 {unit} diuji: **OFF**, **0.5x bobot F Var** dan **1x bobot F Var**. Untuk tiap setting, "
-        "bobot var F dan faktor silang dihitung dari poin di atas, lalu skor Calculator dihitung di setiap swing "
-        f"seperti di halaman Calculator. Setting yang paling sering memasukkan swing berikutnya ke **Top {TG_TOP_N}** "
-        "Calculator yang dipakai.\n\n"
-        f"Hasilnya: **setting ±1 {unit}**, **bobot 0–1 tiap var F**, dan **bobot faktor silang**. "
-        "Interval lama dan baru dihitung sama."
-        + ("" if daily else " Data intraday: jarak dihitung per candle."))
+    st.markdown(TGBT_CSS, unsafe_allow_html=True)
+    with st.container(key="cg_tgbt_form"):
+        c = st.columns([1.3, 2.2, 1.2], vertical_alignment="bottom")
+        period = int(c[0].selectbox(
+            "Swing dari", range(1, DENOISE_MAX + 1), format_func=swing_source_label, key="tgbt_period",
+            help="Samakan dengan indikator swing yang Anda pakai di grafik, karena itulah yang dikirim ke "
+                 "Kalkulator."))
+        tagged = swings_tagged(df, period)
+        counts = tagged["Tag"].value_counts()
+        n_high, n_low = counts.get(TAG_SWING_HIGH, 0), counts.get(TAG_SWING_LOW, 0)
+        c[1].markdown(
+            f'<div class="cg-bt-data"><span>Data</span><b>{_dmy(df["Date"].iloc[0], not daily)} → '
+            f'{_dmy(df["Date"].iloc[-1], not daily)} · {idn(n_high + n_low, "{:,}")} swing</b>'
+            f'<small>{idn(len(df), "{:,}")} bar · {idn(n_high, "{:,}")} high · {idn(n_low, "{:,}")} low · '
+            f'pasar {MARKETS[market]}</small></div>', unsafe_allow_html=True)
+        go = c[2].button("Mulai backtest", type="primary", key="tgbt_go", width="stretch")
     run_key = (name, len(df), str(df["Date"].iloc[-1]), period)
-    if st.button("▶ Mulai backtest", type="primary", key="tgbt_go"):
+    if go:
         log_activity("Time Geometry Backtest", name)
         with progress_loading(f"Backtest Time Geometry · {name}") as step:
             try:
@@ -1075,11 +1106,28 @@ def render_tg_backtest() -> None:
     bt = st.session_state.get("tg_backtest")
     if bt and bt.get("key") == run_key:
         show_tg_backtest(bt["result"], name, swing_source_label(period), daily)
+    else:
+        st.caption(f"Belum ada hasil untuk {swing_source_label(period).lower()}. Tekan **Mulai backtest**.")
+    ratios = ", ".join(f"{f:g}" for f in TG_RATIOS)
+    how_it_works(
+        "Backtest berjalan maju dari swing paling awal sampai paling akhir. Di setiap swing, proyeksi dihitung "
+        f"hanya dari {TG_LAST_N} swing high dan {TG_LAST_N} swing low terakhir yang sudah terbentuk saat itu, "
+        f"untuk semua var F ({ratios}) di setiap interval dan di faktor silang. Lalu dicek di bar mana swing "
+        "berikutnya benar-benar terjadi:\n"
+        "- Proyeksi yang jatuh **tepat** di bar itu: 1 poin untuk var F-nya.\n"
+        f"- Proyeksi yang meleset **1 bar** (sebelum atau sesudah): 0, 0.5 atau 1 poin, sesuai setting ±1 {unit}.\n\n"
+        f"Tiga setting ±1 {unit} diuji: **OFF**, **0,5× bobot F var** dan **1× bobot F var**. Untuk tiap setting, "
+        "bobot var F dan faktor silang dihitung dari poin di atas, lalu skor Kalkulator dihitung di setiap swing "
+        f"seperti di halaman Kalkulator. Setting yang paling sering memasukkan swing berikutnya ke **Top {TG_TOP_N}** "
+        "Kalkulator yang dipakai.\n\n"
+        f"Hasilnya: **setting ±1 {unit}**, **bobot 0–1 tiap var F**, dan **bobot faktor silang**. "
+        "Interval lama dan baru dihitung sama."
+        + ("" if daily else " Data intraday: jarak dihitung per candle."))
 
 
 def tol_label(tw: float) -> str:
     """A +-1 bar setting as the Calculator shows it: OFF, 0.5x or 1x bobot F Var."""
-    return f"{tw:g}x bobot F Var" if tw else "OFF"
+    return f"{idn(tw, '{:g}')}× bobot F var" if tw else "OFF"
 
 
 def tg_unit(df: pd.DataFrame) -> str:
@@ -1096,52 +1144,65 @@ def apply_tg_weights(setting: dict, label: str, unit: str = "hari") -> None:
 
 
 def show_tg_backtest(res: dict, name: str, source: str, daily: bool = True) -> None:
+    """The result as one card: the three +-1 bar settings side by side (the best marked "Terbaik"),
+    the var F weights of the best one, and the button that puts them in the Calculator."""
     m, tol, rows = res["meta"], res["tolerance"], res["rows"]
     unit, when = ("hari", "tanggal") if daily else ("candle", "candle")
-    pct = lambda x: idn(100 * x, "{:.2f}%")
+    pct = lambda x, f="{:.1f}%": idn(100 * x, f)
     state = tol_label(tol["tw"])
-    st.divider()
-    st.markdown(f"##### Hasil backtest · {name} · {source}")
-    st.caption(f"{idn(m['steps'], '{:,}')} swing dinilai · {_dmy(m['first'], not daily)} – "
-               f"{_dmy(m['last'], not daily)}")
     top_n = tol["top_n"]
-    st.markdown(f"**±1 {unit}: {state}.** Setting ini paling sering memasukkan swing berikutnya ke Top {top_n} "
-                "Calculator. Ketiga setting dengan bobot var F dan faktor silangnya masing-masing:")
-    opts = pd.DataFrame({
-        f"Setting ±1 {unit}": [tol_label(o["tw"]) + ("  ✓" if o["tw"] == tol["tw"] else "") for o in tol["options"]],
-        f"Masuk Top {top_n}": [100 * o["topn"] / o["steps"] for o in tol["options"]],
-        "Jadi #1": [100 * o["top1"] / o["steps"] for o in tol["options"]]})
-    st.dataframe(idn_styler(opts, {f"Masuk Top {top_n}": "{:.1f}%", "Jadi #1": "{:.1f}%"}), hide_index=True,
-                 use_container_width=True, height=35 * (len(opts) + 1) + 3)
-    how_it_works(f"Dari {idn(m['steps'], '{:,}')} swing: berapa persen swing berikutnya ada di Top {top_n} Calculator, "
-               "dan berapa persen menjadi peringkat #1. Bila sama, setting yang lebih sederhana dipilih (OFF, lalu "
-               f"0.5x). Bobot di bawah memakai setting ±1 {unit} yang dipilih.", "Cara membaca")
-    table = pd.DataFrame({
-        "Variabel": [r["variable"] for r in rows],
-        "Bobot": [r["weight"] for r in rows],
-        "Poin": [r["hits"] for r in rows],
-        "Proyeksi": [r["projections"] for r in rows],
-        "Kena %": [100 * r["rate"] for r in rows]})
-    st.dataframe(idn_styler(table, {"Kena %": "{:.2f}%", "Poin": "{:,.1f}" if tol["tw"] == 0.5 else "{:,.0f}",
-                                    "Proyeksi": "{:,}"}),
-                 hide_index=True, use_container_width=True, height=35 * (len(table) + 1) + 3,
-                 column_config={
-                     "Bobot": st.column_config.ProgressColumn(min_value=0, max_value=1, format="%.3f")})
-    hit = ("tepat (1 poin) atau meleset 1 bar (" + f"{tol['tw']:g} poin)" if tol["on"] else "tepat")
-    how_it_works(
-        f"**Poin** = berapa kali proyeksi var F itu jatuh {hit} di swing berikutnya. **Proyeksi** = berapa kali "
-        f"var F itu menunjuk {when} sesudah swing terakhir. **Kena %** = Poin ÷ Proyeksi. **Bobot** = Kena % "
-        "dibagi Kena % tertinggi di antara var F, jadi var F terbaik = 1. Bobot faktor silang = Kena % faktor "
-        f"silang ÷ Kena % interval swing sejenis ({pct(m['same_rate'])}), paling tinggi 1.", "Cara membaca bobot")
-    c = st.columns([1.5, 1, 2.5])
-    c[0].button("✅ Terapkan ke Calculator", type="primary", key="tgbt_apply", use_container_width=True,
-                on_click=apply_tg_weights, args=(res["setting"], f"{name} · {source}", unit),
-                help="Bobot var F dan faktor silang dipasang di Calculator (bobot 0 = dimatikan), "
-                     f"dan ±1 {unit} diatur ke {state}.")
-    csv = pd.concat([pd.DataFrame({"Variabel": [f"±1 {unit}"], "Bobot": [state]}), table.astype({"Bobot": object})],
-                    ignore_index=True)
-    c[1].download_button("⬇ Download CSV", csv.to_csv(index=False).encode("utf-8"), use_container_width=True,
-                         file_name=f"tg_setting_{name}.csv", mime="text/csv", key="tgbt_csv")
+    title = f"{state} paling sering tepat" if tol["tw"] else f"Tanpa ±1 {unit} paling sering tepat"
+    with st.container(key="cg_tgbt_res"):
+        c = st.columns([3, 1.2], vertical_alignment="center")
+        c[0].markdown(
+            f'<div class="cg-bt-kicker">Hasil · {html_escape(name)} · {html_escape(source.lower())} · '
+            f'{idn(m["steps"], "{:,}")} swing · {_dmy(m["first"], not daily)} – {_dmy(m["last"], not daily)}</div>'
+            f'<h2 class="cg-bt-title">{html_escape(title)}</h2>', unsafe_allow_html=True)
+        c[1].button("Terapkan ke Kalkulator", type="primary", key="tgbt_apply", width="stretch",
+                    on_click=apply_tg_weights, args=(res["setting"], f"{name} · {source}", unit),
+                    help="Bobot var F dan faktor silang dipasang di Kalkulator (bobot 0 = dimatikan), "
+                         f"dan ±1 {unit} diatur ke {state}.")
+        cards = []
+        for k, o in enumerate(tol["options"]):
+            best = o["tw"] == tol["tw"]
+            share = o["topn"] / o["steps"] if o["steps"] else 0
+            label = "OFF" if not o["tw"] else tol_label(o["tw"])
+            cards.append(
+                f'<div class="cg-bt-card{" best" if best else ""}" style="animation-delay:{150 + 120 * k}ms">'
+                f'<div class="hd"><span>{label}</span>{"<span class=cg-bt-badge>Terbaik</span>" if best else ""}</div>'
+                f'<div class="cg-bt-big"><b>{pct(share)}</b><span>masuk Top {top_n}</span></div>'
+                f'<div class="cg-bt-trk"><i style="width:{100 * share:.1f}%"></i></div>'
+                f'<div class="ft">Jadi #1: <b>{pct(o["top1"] / o["steps"] if o["steps"] else 0)}</b></div></div>')
+        st.markdown(f'<div class="cg-bt-cards" role="list" aria-label="Setting ±1 {unit}">{"".join(cards)}</div>',
+                    unsafe_allow_html=True)
+        pts = "{:,.1f}" if tol["tw"] == 0.5 else "{:,.0f}"
+        body = "".join(
+            f'<tr class="{"zero" if not r["weight"] else ""}"><td>{html_escape(r["variable"].replace("F ", "×"))}</td>'
+            f'<td>{idn(r["projections"], "{:,}")}</td><td>{idn(r["hits"], pts)}</td><td>{pct(r["rate"])}</td>'
+            f'<td class="w"><span class="wv"><span class="cg-bt-trk"><i style="width:{100 * r["weight"]:.1f}%"></i></span>'
+            f'{idn(r["weight"], "{:.2f}")}</span></td></tr>' for r in rows)
+        st.markdown(
+            f'<div class="cg-bt-tblwrap"><table class="cg-bt-tbl"><caption class="sr-only">Bobot var F untuk {state}'
+            '</caption><thead><tr><th>Var F</th><th>Proyeksi</th><th>Poin</th><th>Kena %</th><th>Bobot</th></tr></thead>'
+            f'<tbody>{body}</tbody></table></div>', unsafe_allow_html=True)
+        hit = ("tepat (1 poin) atau meleset 1 bar (" + f"{idn(tol['tw'], '{:g}')} poin)" if tol["on"] else "tepat")
+        how_it_works(
+            f"**Kartu atas:** dari {idn(m['steps'], '{:,}')} swing, berapa persen swing berikutnya masuk Top {top_n} "
+            "Kalkulator, dan berapa persen menjadi peringkat #1, untuk tiap setting ±1 " + unit + ". Bila sama, "
+            "setting yang lebih sederhana dipilih (OFF, lalu 0,5×).\n\n"
+            f"**Tabel** memakai setting terbaik. **Poin** = berapa kali proyeksi var F itu jatuh {hit} di swing "
+            f"berikutnya. **Proyeksi** = berapa kali var F itu menunjuk {when} sesudah swing terakhir. **Kena %** = "
+            "Poin ÷ Proyeksi. **Bobot** = Kena % dibagi Kena % tertinggi di antara var F, jadi var F terbaik = 1. "
+            f"Bobot faktor silang = Kena % faktor silang ÷ Kena % interval swing sejenis ({pct(m['same_rate'], '{:.2f}%')}), "
+            "paling tinggi 1.", "Cara membaca")
+        table = pd.DataFrame({
+            "Variabel": [r["variable"] for r in rows], "Bobot": [r["weight"] for r in rows],
+            "Poin": [r["hits"] for r in rows], "Proyeksi": [r["projections"] for r in rows],
+            "Kena %": [100 * r["rate"] for r in rows]})
+        csv = pd.concat([pd.DataFrame({"Variabel": [f"±1 {unit}"], "Bobot": [state]}),
+                         table.astype({"Bobot": object})], ignore_index=True)
+        st.download_button("Download CSV", csv.to_csv(index=False).encode("utf-8"), type="tertiary",
+                           file_name=f"tg_setting_{name}.csv", mime="text/csv", key="tgbt_csv")
 
 
 def _release_token(user: str) -> None:
@@ -1616,6 +1677,7 @@ PAGE_LEDES = {
     "calendar": "Emiten dan sektor yang didukung posisi Bulan, Matahari dan planet pada satu hari.",
     "seeker": "Kapan dua planet membentuk aspek, dan apakah {name} sedang di swing saat itu.",
     "calculator": "Fase bulan berikutnya, event astronomi mendatang dan aspek antar planet.",
+    "tg_backtest": "Uji setting Kalkulator pada seluruh riwayat {name}, lalu pakai yang paling sering tepat.",
 }
 
 
