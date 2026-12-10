@@ -14,6 +14,8 @@ with at least MIN_SAMPLES occurrences:
   * Retrograde:  Mercury / Venus station retrograde and station direct, measured at the
                  station; passes when % Swing is above MIN_PCT. The price change over the
                  retrograde periods is added as well.
+  * Moon Phase:  New Moon, First Quarter, Full Moon, Last Quarter, measured at the exact
+                 phase; passes when % Swing is above MIN_PCT.
 
 "% Swing" = share of occurrences with a swing high or low within +/- WINDOW days.
 "% Trend Berubah" = share of stays whose trend (shared.trend) was not the same from the first
@@ -27,6 +29,9 @@ rows it made itself ("Sumber" = Backtest) for the tickers it tested:
     of the same Ticker + Kategori + Event,
   * tickers that could not be tested keep their old rows.
 The rows are meant to drive warnings when an event is near or happening ("Aktif" = Ya).
+
+Other sheets in the file (the Universe Backtest's "Universe Tag" and "Universe Info", see
+shared.universe) are kept as they are when this sheet is saved.
 """
 from __future__ import annotations
 
@@ -35,7 +40,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from shared.backtest import KIND_ASPECT, KIND_STATION, run_backtest, summarize
+from shared.backtest import KIND_ASPECT, KIND_MOON, KIND_STATION, run_backtest, summarize
 
 PATH = Path(__file__).resolve().parent.parent / "Astro Tested Event.xlsx"
 SHEET = "Astro Tested Event"
@@ -45,7 +50,8 @@ MIN_SAMPLES = 10      # ... and it happened at least this often
 SIGN_PLANETS = ["Moon"]   # In Sign: only the Moon (see above)
 WINDOW = 1            # swing within +/- this many days of the event
 
-CAT_ASPECT, CAT_SIGN, CAT_RETRO = "Aspect", "In Sign", "Retrograde"
+CAT_ASPECT, CAT_SIGN, CAT_RETRO, CAT_MOON = "Aspect", "In Sign", "Retrograde", "Moon Phase"
+NOTES_SHEET = "Keterangan"
 SOURCE_AUTO, SOURCE_MANUAL = "Backtest", "Manual"
 KEY = ["Ticker", "Kategori", "Event"]
 AUTO_COLS = KEY + [
@@ -57,9 +63,9 @@ COLUMNS = AUTO_COLS + ADMIN_COLS
 
 NOTES = [
     ("Ticker", "Nama dataset = nama file harga di data/ tanpa .csv (sama dengan nama chart saat di-load)."),
-    ("Kategori", "Aspect (planet-aspect-planet), In Sign (Moon di rasi; Sun/Mercury/Venus tidak dipakai), Retrograde (station Mercury/Venus)."),
+    ("Kategori", "Aspect (planet-aspect-planet), In Sign (Moon di rasi; Sun/Mercury/Venus tidak dipakai), Retrograde (station Mercury/Venus), Moon Phase (New/First Quarter/Full/Last Quarter)."),
     ("Event", "Aspect: 'Sun Square Mars'. In Sign: 'Moon in Aries'. Retrograde: 'Mercury station retrograde' / 'station direct'."),
-    ("Filter backtest", f"Aspect dan Retrograde: % Swing > {MIN_PCT:g}% dengan Sampel ≥ {MIN_SAMPLES}. In Sign (Moon saja): % Trend Berubah ≥ {MIN_TREND_PCT:g}% dengan Periode ≥ {MIN_SAMPLES}."),
+    ("Filter backtest", f"Aspect, Retrograde dan Moon Phase: % Swing > {MIN_PCT:g}% dengan Sampel ≥ {MIN_SAMPLES}. In Sign (Moon saja): % Trend Berubah ≥ {MIN_TREND_PCT:g}% dengan Periode ≥ {MIN_SAMPLES}."),
     ("Sampel", "Berapa kali event terjadi di rentang data (In Sign: berapa kali planet masuk rasi itu)."),
     ("Swing", "Berapa kali ada swing high/low dalam ± Jendela hari dari event (In Sign: dari hari masuk rasi)."),
     ("% Swing", "Swing ÷ Sampel."),
@@ -100,9 +106,10 @@ def tested_rows(result: dict, ticker: str, yahoo: str = "", tested_at: str = "",
 
     rows = []
     summary = result["summary"]
-    for r in summary[summary["kind"] == KIND_ASPECT].to_dict("records"):
-        if ok(r["samples"], r["pct_swing"]):
-            rows.append({**base, "Kategori": CAT_ASPECT, "Event": r["event"], **swing_cols(r)})
+    for kind, cat in ((KIND_ASPECT, CAT_ASPECT), (KIND_MOON, CAT_MOON)):
+        for r in summary[summary["kind"] == kind].to_dict("records"):
+            if ok(r["samples"], r["pct_swing"]):
+                rows.append({**base, "Kategori": cat, "Event": r["event"], **swing_cols(r)})
 
     retro = result.get("retro", pd.DataFrame())
     for r in summary[summary["kind"] == KIND_STATION].to_dict("records"):
@@ -171,7 +178,7 @@ def merge(old: pd.DataFrame, new_rows: list[dict], tested: set[str]) -> pd.DataF
                 new[c] = None
             new.loc[hit, c] = keep_admin.loc[idx[hit], c].to_numpy()
     out = pd.concat([old[~replace], new], ignore_index=True)
-    order = {CAT_ASPECT: 0, CAT_SIGN: 1, CAT_RETRO: 2}
+    order = {CAT_ASPECT: 0, CAT_MOON: 1, CAT_SIGN: 2, CAT_RETRO: 3}
     rate = pd.to_numeric(out["% Swing"], errors="coerce").where(
         out["Kategori"] != CAT_SIGN, pd.to_numeric(out["% Trend Berubah"], errors="coerce"))
     out = out.assign(_k=out["Kategori"].map(order).fillna(9), _p=-rate)
@@ -180,21 +187,47 @@ def merge(old: pd.DataFrame, new_rows: list[dict], tested: set[str]) -> pd.DataF
     return out[cols].reset_index(drop=True)
 
 
-def save(df: pd.DataFrame, path: Path | None = None) -> None:
-    """Write the table (header frozen, filters on, readable widths) plus a "Keterangan" sheet."""
+def _write_table(xw, df: pd.DataFrame, sheet: str, freeze: str = "D2") -> None:
     from openpyxl.utils import get_column_letter
 
-    with pd.ExcelWriter(path or PATH, engine="openpyxl") as xw:
-        df.to_excel(xw, sheet_name=SHEET, index=False)
-        ws = xw.sheets[SHEET]
-        ws.freeze_panes = "D2"
-        ws.auto_filter.ref = ws.dimensions
-        for i, c in enumerate(df.columns, start=1):
-            longest = max([len(str(c))] + [len(str(v)) for v in df[c].head(500) if v is not None])
-            ws.column_dimensions[get_column_letter(i)].width = min(45, max(8, longest + 2))
-        pd.DataFrame(NOTES, columns=["Kolom", "Keterangan"]).to_excel(xw, sheet_name="Keterangan", index=False)
-        notes = xw.sheets["Keterangan"]
+    df.to_excel(xw, sheet_name=sheet, index=False)
+    ws = xw.sheets[sheet]
+    ws.freeze_panes = freeze
+    ws.auto_filter.ref = ws.dimensions
+    for i, c in enumerate(df.columns, start=1):
+        longest = max([len(str(c))] + [len(str(v)) for v in df[c].head(500) if v is not None])
+        ws.column_dimensions[get_column_letter(i)].width = min(45, max(8, longest + 2))
+
+
+def read_sheet(name: str, path: Path | None = None) -> pd.DataFrame | None:
+    """Another sheet of the file (e.g. "Universe Tag"), or None when the file or sheet is missing."""
+    path = path or PATH
+    if not path.exists():
+        return None
+    try:
+        return pd.read_excel(path, sheet_name=name)
+    except ValueError:      # no such sheet
+        return None
+
+
+def save(df: pd.DataFrame | None, path: Path | None = None, sheets: dict[str, pd.DataFrame] | None = None,
+         drop: list[str] | None = None) -> None:
+    """Write the table (header frozen, filters on, readable widths) plus a "Keterangan" sheet.
+    `sheets` adds or replaces other sheets; every other sheet already in the file is kept.
+    `drop` names sheets to remove. df=None keeps the main table as it is in the file."""
+    path = path or PATH
+    old = pd.read_excel(path, sheet_name=None) if path.exists() else {}
+    if df is None:
+        df = load(path)
+    extra = {k: v for k, v in old.items() if k not in (SHEET, NOTES_SHEET, *(drop or []))}
+    extra.update(sheets or {})
+    with pd.ExcelWriter(path, engine="openpyxl") as xw:
+        _write_table(xw, df, SHEET)
+        pd.DataFrame(NOTES, columns=["Kolom", "Keterangan"]).to_excel(xw, sheet_name=NOTES_SHEET, index=False)
+        notes = xw.sheets[NOTES_SHEET]
         notes.column_dimensions["A"].width, notes.column_dimensions["B"].width = 34, 120
+        for name, table in extra.items():
+            _write_table(xw, table, name)
 
 
 def calendar_index(df: pd.DataFrame | None = None) -> dict[str, list[dict]]:

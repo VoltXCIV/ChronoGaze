@@ -3,8 +3,7 @@
     "admin": false,
     "device_locked": false
   },
-  "VoltAge": {
-    "admin": true,
-    "device_locked": false
+  "voltage": {
+    "role": "Administrator"
   }
 }

@@ -63,11 +63,45 @@ def progress() -> dict:
 
 
 # ---------------------------------------------------------------- lock across processes
+def _pid_alive(pid: int) -> bool:
+    """Whether a process with this id is running (on Windows without sending it any signal)."""
+    if pid <= 0:
+        return False
+    if os.name == "nt":
+        import ctypes
+        k32 = ctypes.windll.kernel32
+        h = k32.OpenProcess(0x1000, False, pid)          # PROCESS_QUERY_LIMITED_INFORMATION
+        if not h:
+            return False
+        code = ctypes.c_ulong()
+        ok = k32.GetExitCodeProcess(h, ctypes.byref(code))
+        k32.CloseHandle(h)
+        return bool(ok) and code.value == 259           # STILL_ACTIVE
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def _lock_is_stale(path: Path) -> bool:
+    """Left behind by a run that crashed or was killed: too old, or its process is gone."""
+    if datetime.now() - datetime.fromtimestamp(path.stat().st_mtime) > LOCK_STALE:
+        return True
+    try:
+        pid = int(path.read_text(encoding="utf-8").strip() or 0)
+    except (OSError, ValueError):
+        return False
+    return pid != os.getpid() and not _pid_alive(pid)
+
+
 def _take_file_lock(path: Path = LOCK_PATH) -> bool:
     path.parent.mkdir(parents=True, exist_ok=True)
     try:
-        if path.exists() and datetime.now() - datetime.fromtimestamp(path.stat().st_mtime) > LOCK_STALE:
-            path.unlink()        # left behind by a crashed run
+        if path.exists() and _lock_is_stale(path):
+            path.unlink()        # left behind by a crashed or killed run
         fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
     except FileExistsError:
         return False
@@ -289,9 +323,17 @@ def _scheduler_loop(interval: float) -> None:
 _scheduler: threading.Thread | None = None
 
 
-def start_scheduler(interval: float = 30.0) -> threading.Thread:
-    """Start the daily schedule in a background thread (once per process)."""
+def lock_held(path: Path = LOCK_PATH) -> bool:
+    """An update is running in another process (its lock file is there and not stale)."""
+    return path.exists() and not _lock_is_stale(path)
+
+
+def start_scheduler(interval: float = 30.0) -> threading.Thread | None:
+    """Start the daily schedule in a background thread (once per process). Set the environment
+    variable CHRONOGAZE_NO_SCHEDULER=1 for test runs of the app, which must not update anything."""
     global _scheduler
+    if os.environ.get("CHRONOGAZE_NO_SCHEDULER"):
+        return None
     if _scheduler is None or not _scheduler.is_alive():
         _scheduler = threading.Thread(target=_scheduler_loop, args=(interval,), daemon=True, name="db-update")
         _scheduler.start()

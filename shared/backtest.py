@@ -22,8 +22,8 @@ page passes the loaded data's): "day" above then reads "candle slot" - the
 time axis cut into pieces one candle long - and the window is +/- N candles.
 With daily data the results are exactly the daily ones.
 
-Mercury and Venus retrograde periods, and every stay of the Moon, Sun,
-Mercury and Venus in a zodiac sign, get the price change from the Open of
+Mercury and Venus retrograde periods, and every stay of the Moon, Sun, Mercury,
+Venus, Mars, Jupiter and Saturn in a zodiac sign, get the price change from the Open of
 their first bar to the Close of their last bar, the swings inside them and
 whether the trend changed. Each sign ingress is also scored like an event.
 Every run is saved to db/backtest.sqlite.
@@ -341,7 +341,7 @@ def evaluate_retro(tagged: pd.DataFrame, periods: pd.DataFrame, states: list[str
 # ---------------------------------------------------------------- planet in sign
 SIGNS = ["Aries", "Taurus", "Gemini", "Cancer", "Leo", "Virgo",
          "Libra", "Scorpio", "Sagittarius", "Capricorn", "Aquarius", "Pisces"]
-SIGN_BODIES = ["Moon", "Sun", "Mercury", "Venus"]
+SIGN_BODIES = ["Moon", "Sun", "Mercury", "Venus", "Mars", "Jupiter", "Saturn"]
 KIND_INGRESS = "Masuk rasi"
 BAR_HOUR = 12        # a daily bar belongs to the sign the planet is in at 12:00 WIB that day
                      # (in general: at the middle of its candle slot)
