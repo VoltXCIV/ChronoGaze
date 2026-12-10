@@ -707,7 +707,7 @@ def show_next_events(nxt: pd.DataFrame | None, meta: dict, on_chart: bool = True
     except for Backtest Beta runs)."""
     lim = bt_next_min()
     st.markdown(f"**Tanggal kejadian berikutnya** · event dengan swing ≥ {idn(lim, '{:g}')}% "
-                f"dan ≥ {meta['min_samples']} sampel" + (", ditandai ◆ di chart" if on_chart else ""))
+                f"dan ≥ {meta['min_samples']} sampel" + (", ditandai ◆ di grafik (buka 📈 Grafik di atas)" if on_chart else ""))
     st.caption("Batas % swing diubah lewat kotak input di bawah indikator **Event Backtest** pada chart."
                + ("" if on_chart else " Hasil Backtest Beta tidak ditandai di chart."))
     if nxt is None:
@@ -1983,21 +1983,28 @@ if "df" not in st.session_state:
     st.write("Buka **📂 Load Data** di sidebar kiri, pilih file CSV, lalu klik "
              "**Load Saham IHSG** untuk emiten BEI atau **Load Komoditas Global** untuk emas, forex, crypto.")
 else:
+    # Tool first: the chart folds into one bar above the chosen tool. Its open/closed state is
+    # kept for the session, and while folded the chart isn't built at all. The chart and the
+    # Calculator share settings through localStorage, so folding changes nothing in either.
     df = st.session_state["df"]
-    render_chart(df, st.session_state["name"])
-    with st.expander("Lihat data tabel"):
-        prices = {c: "{:,.2f}" for c in ("Open", "High", "Low", "Close")}
-        # pandas Styler stops at 262,144 cells, so long (intraday) data shows its newest bars only
-        shown = df.drop(columns="Tag").iloc[::-1].head(TABLE_MAX_ROWS)
-        if len(df) > TABLE_MAX_ROWS:
-            st.caption(f"Menampilkan {idn(TABLE_MAX_ROWS, '{:,}')} bar terbaru dari {idn(len(df), '{:,}')} bar.")
-        st.dataframe(idn_styler(shown, {**prices, "Volume": "{:,.0f}"}),
-                     use_container_width=True, hide_index=True,
-                     column_config={"Date": st.column_config.DatetimeColumn(
-                         format="DD/MM/YY" if is_daily(df) else "DD/MM/YY HH:mm")})
+    chart = st.expander(f"Grafik · **{st.session_state['name']}** · {MARKETS[st.session_state['market']]}",
+                        icon="📈", key="cg_chart_open", on_change="rerun")
+    if chart.open:
+        with chart:
+            render_chart(df, st.session_state["name"])
+            # a toggle, not an expander: Streamlit doesn't allow expanders inside expanders
+            if st.toggle("Lihat data tabel", key="cg_chart_table"):
+                prices = {c: "{:,.2f}" for c in ("Open", "High", "Low", "Close")}
+                # pandas Styler stops at 262,144 cells, so long (intraday) data shows its newest bars only
+                shown = df.drop(columns="Tag").iloc[::-1].head(TABLE_MAX_ROWS)
+                if len(df) > TABLE_MAX_ROWS:
+                    st.caption(f"Menampilkan {idn(TABLE_MAX_ROWS, '{:,}')} bar terbaru dari {idn(len(df), '{:,}')} bar.")
+                st.dataframe(idn_styler(shown, {**prices, "Volume": "{:,.0f}"}),
+                             use_container_width=True, hide_index=True,
+                             column_config={"Date": st.column_config.DatetimeColumn(
+                                 format="DD/MM/YY" if is_daily(df) else "DD/MM/YY HH:mm")})
 
 # ---------------------------------------------------------------- chosen tool
-st.divider()
 # keyed by the view, so the fade-in (THEME_CSS) runs on a menu change only
 with st.container(key=f"cg_view_{nav_view}"):
     page = TIME_GEOMETRY_PAGE if nav == NAV_TIME_GEOMETRY else ASTRONOMY_PAGE
