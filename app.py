@@ -352,7 +352,8 @@ def inject_before_first_script(html: str, payload: dict, name: str = "CHRONOGAZE
     data = json.dumps(payload).replace("</", "<\\/")
     return html.replace("<script>", f"<script>window.{name}={data};</script>\n<script>", 1)
 LWC_URL = "https://unpkg.com/lightweight-charts@4.2.0/dist/lightweight-charts.standalone.production.js"
-CHART_HEIGHT = 640
+CHART_HEIGHT = 580          # the chart and indicator panel; the price strip and key add CHART_CHROME
+CHART_CHROME = 100
 CHART_PAGE = ROOT / "modules" / "chart" / "chart.html"
 
 st.set_page_config(page_title="ChronoGaze Chart", layout="wide")
@@ -555,7 +556,7 @@ def render_chart(df: pd.DataFrame, title: str) -> None:
             .replace("__PAYLOAD__", payload)
             .replace("__HEIGHT__", str(CHART_HEIGHT))
             .replace("__LWC_URL__", LWC_URL))
-    components.html(html, height=CHART_HEIGHT + 4)
+    components.html(html, height=CHART_HEIGHT + CHART_CHROME)
 
 
 
@@ -716,7 +717,7 @@ def show_next_events(nxt: pd.DataFrame | None, meta: dict, on_chart: bool = True
     except for runs counted per candle)."""
     lim = bt_next_min()
     st.markdown(f"**Tanggal kejadian berikutnya** · event dengan swing ≥ {idn(lim, '{:g}')}% "
-                f"dan ≥ {meta['min_samples']} sampel" + (", ditandai ◆ di grafik (buka 📈 Grafik di atas)" if on_chart else ""))
+                f"dan ≥ {meta['min_samples']} sampel" + (", ditandai ◆ di halaman Grafik" if on_chart else ""))
     st.caption("Batas % swing diubah lewat kotak input di bawah indikator **Event Backtest** pada chart."
                + ("" if on_chart else " Hasil satuan Candle tidak ditandai di grafik."))
     if nxt is None:
@@ -1596,6 +1597,7 @@ NAV_TIME_GEOMETRY, NAV_ASTRONOMY = TOOLS[0][0], TOOLS[1][0]
 TG_VIEWS = [("Kalkulator", "tg"), ("Backtest", "tg_backtest")]
 _ASTRO_LABEL = {view: label for label, view, _, _ in ASTRO_VIEWS}
 NAV_GROUPS = [
+    ("data", "Data", [("Grafik", "chart")]),
     ("tg", NAV_TIME_GEOMETRY, TG_VIEWS),
     ("astro", NAV_ASTRONOMY, [(_ASTRO_LABEL[v], v) for v in ("calendar", "seeker", "retrograde", "calculator", "backtest")]),
 ]
@@ -2038,6 +2040,27 @@ def nav_menu() -> tuple[str, str, str]:
     return tool, sel, next(child for child, v in items if v == sel)
 
 
+def render_chart_page(df: pd.DataFrame) -> None:
+    """The chart on its own page: code, company, market and timeframe as the header, the chart
+    (price strip, range buttons and indicator switches are inside it), and the data table."""
+    name, market = st.session_state["name"], st.session_state["market"]
+    company = ticker_names(tag_db_mtime()).get(f"{name}.csv", "")
+    tf = "harian" if is_daily(df) else timeframe_label(bar_timeframe(df["Date"]))
+    page_header("Data", html_escape(name), " · ".join(html_escape(x) for x in (company, MARKETS[market], tf) if x))
+    render_chart(df, name)
+    table = st.expander(f"Tabel data ({idn(len(df), '{:,}')} bar)", key="cg_chart_table", on_change="rerun")
+    if table.open:   # built only while open
+        with table:
+            prices = {c: "{:,.2f}" for c in ("Open", "High", "Low", "Close")}
+            # pandas Styler stops at 262,144 cells, so long (intraday) data shows its newest bars only
+            shown = df.drop(columns="Tag").iloc[::-1].head(TABLE_MAX_ROWS)
+            if len(df) > TABLE_MAX_ROWS:
+                st.caption(f"Menampilkan {idn(TABLE_MAX_ROWS, '{:,}')} bar terbaru dari {idn(len(df), '{:,}')} bar.")
+            st.dataframe(idn_styler(shown, {**prices, "Volume": "{:,.0f}"}), width="stretch", hide_index=True,
+                         column_config={"Date": st.column_config.DatetimeColumn(
+                             format="DD/MM/YY" if is_daily(df) else "DD/MM/YY HH:mm")})
+
+
 def page_header(section: str, title: str, lede: str = "") -> None:
     """Small section label, the page title, and an optional one-line summary."""
     st.markdown(f"<div class='cg-head'><div class='cg-crumb'>{section}</div><div class='cg-title'>{title}</div>"
@@ -2145,34 +2168,14 @@ if "df" not in st.session_state or changing:
     if changing:
         st.button("Batal", key="change_cancel", on_click=lambda: st.session_state.pop("cg_change_data", None))
         st.stop()
-else:
-    # Tool first: the chart folds into one bar above the chosen tool. Its open/closed state is
-    # kept for the session, and while folded the chart isn't built at all. The chart and the
-    # Calculator share settings through localStorage, so folding changes nothing in either.
-    df = st.session_state["df"]
-    chart = st.expander(f"Grafik · **{st.session_state['name']}** · {MARKETS[st.session_state['market']]}",
-                        icon="📈", key="cg_chart_open", on_change="rerun")
-    if chart.open:
-        with chart:
-            render_chart(df, st.session_state["name"])
-            # a toggle, not an expander: Streamlit doesn't allow expanders inside expanders
-            if st.toggle("Lihat data tabel", key="cg_chart_table"):
-                prices = {c: "{:,.2f}" for c in ("Open", "High", "Low", "Close")}
-                # pandas Styler stops at 262,144 cells, so long (intraday) data shows its newest bars only
-                shown = df.drop(columns="Tag").iloc[::-1].head(TABLE_MAX_ROWS)
-                if len(df) > TABLE_MAX_ROWS:
-                    st.caption(f"Menampilkan {idn(TABLE_MAX_ROWS, '{:,}')} bar terbaru dari {idn(len(df), '{:,}')} bar.")
-                st.dataframe(idn_styler(shown, {**prices, "Volume": "{:,.0f}"}),
-                             use_container_width=True, hide_index=True,
-                             column_config={"Date": st.column_config.DatetimeColumn(
-                                 format="DD/MM/YY" if is_daily(df) else "DD/MM/YY HH:mm")})
 
 # ---------------------------------------------------------------- chosen tool
 # keyed by the view, so the fade-in (THEME_CSS) runs on a menu change only
 with st.container(key=f"cg_view_{nav_view}"):
     page = TIME_GEOMETRY_PAGE if nav == NAV_TIME_GEOMETRY else ASTRONOMY_PAGE
-    page_header(nav, PAGE_TITLES.get(nav_view, nav_view_label),
-                PAGE_LEDES.get(nav_view, "").format(name=html_escape(st.session_state.get("name", "data aktif"))))
+    if nav_view != "chart":   # the chart page writes its own header (code, company, market)
+        page_header(nav, PAGE_TITLES.get(nav_view, nav_view_label),
+                    PAGE_LEDES.get(nav_view, "").format(name=html_escape(st.session_state.get("name", "data aktif"))))
     if nav_view == "userlog":
         render_user_log()
     elif nav_view == "accounts":
@@ -2185,6 +2188,9 @@ with st.container(key=f"cg_view_{nav_view}"):
         st.markdown('<div style="display:flex;align-items:center;justify-content:center;min-height:420px">'
                     '<span style="font-size:64px;font-weight:700;letter-spacing:.02em;opacity:.75">Coming Soon</span>'
                     '</div>', unsafe_allow_html=True)
+    elif nav_view == "chart":
+        if "df" in st.session_state:
+            render_chart_page(st.session_state["df"])
     elif nav_view == "tg_backtest":
         render_tg_backtest()
     elif not page.exists():
