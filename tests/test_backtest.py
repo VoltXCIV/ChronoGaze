@@ -105,11 +105,11 @@ def test_period_change_is_open_to_close():
 def test_run_includes_signs_and_saves_them(tmp_path):
     t = _tagged()
     r = run_backtest(t, "2024-01-01", "2024-01-16", window=1, threshold=60, min_samples=1)
-    assert set(r["sign_summary"].planet) == {"Moon", "Sun", "Mercury", "Venus"}
-    assert len(r["sign_summary"]) == 48 and len(r["signs"]) > 0
+    assert set(r["sign_summary"].planet) == {"Moon", "Sun", "Mercury", "Venus", "Mars", "Jupiter", "Saturn"}
+    assert len(r["sign_summary"]) == 84 and len(r["signs"]) > 0
     rid = save_run(r, "TEST", "ihsg", tmp_path / "bt.sqlite")
     with sqlite3.connect(tmp_path / "bt.sqlite") as con:
-        assert con.execute("select count(*) from sign_stats where run_id=?", (rid,)).fetchone()[0] == 48
+        assert con.execute("select count(*) from sign_stats where run_id=?", (rid,)).fetchone()[0] == 84
         assert con.execute("select count(*) from sign_periods where run_id=?", (rid,)).fetchone()[0] == len(r["signs"])
 
 

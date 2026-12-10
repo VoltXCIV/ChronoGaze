@@ -17,9 +17,12 @@ instead. The first successful login of such an account binds it to that
 token (stored hashed in db/devices.json); later logins from a browser with a
 different token are refused. The admin can reset the binding in Release Token.
 
-Roles: ADMINS and DEVICE_LOCKED are the defaults. When the admin renames an
-account (Administrator > Manage Account), the account's roles move with it via
-db/roles.json, which overrides the defaults for the names it lists.
+Roles: every account is an Administrator, a VIP or a User (ROLES), kept in
+db/roles.json as {username: {"role": ...}}. A User may only log in from its first
+device (the device lock above); Administrator and VIP may use any device. Names the
+file does not list fall back to ADMINS (Administrator), DEVICE_LOCKED (User) or
+DEFAULT_ROLE. Administrator > Manage Account creates accounts, renames them (the role
+and device move along) and changes roles.
 """
 from __future__ import annotations
 
@@ -44,6 +47,9 @@ DEVICE_LOCKED = {"TheBillionaire", "test"}   # may only log in from the first de
 DEVICES_PATH = STATE_DIR / "devices.json"
 ROLES_PATH = USERS_PATH.parent / "roles.json"
 MIN_PASSWORD = 4
+ROLE_ADMIN, ROLE_VIP, ROLE_USER = "Administrator", "VIP", "User"
+ROLES = (ROLE_ADMIN, ROLE_VIP, ROLE_USER)
+DEFAULT_ROLE = ROLE_VIP      # accounts listed nowhere (they had no limits before roles existed)
 DEVICE_COOKIE = "cg_device"
 DEVICE_MSG = "Gunakan device lain (device pertama anda) untuk login."
 
@@ -110,13 +116,68 @@ def _load_roles(path: Path | None = None) -> dict[str, dict]:
         return {}
 
 
+def role_of(username: str | None, path: Path | None = None) -> str:
+    """Administrator, VIP or User: db/roles.json if it lists the name, else the defaults.
+    Entries written before roles existed ({"admin", "device_locked"}) are read as well."""
+    entry = _load_roles(path).get(username) if username else None
+    if entry is not None:
+        if entry.get("role") in ROLES:
+            return entry["role"]
+        return ROLE_ADMIN if entry.get("admin") else ROLE_USER if entry.get("device_locked") else ROLE_VIP
+    if username in ADMINS:
+        return ROLE_ADMIN
+    return ROLE_USER if username in DEVICE_LOCKED else DEFAULT_ROLE
+
+
 def roles_of(username: str | None, path: Path | None = None) -> dict:
-    """{"admin": bool, "device_locked": bool}: db/roles.json if it lists the name, else the defaults."""
-    overrides = _load_roles(path)
-    if username in overrides:
-        return {"admin": bool(overrides[username].get("admin")),
-                "device_locked": bool(overrides[username].get("device_locked"))}
-    return {"admin": username in ADMINS, "device_locked": username in DEVICE_LOCKED}
+    """{"role", "admin": bool, "device_locked": bool} of an account (a User is device-locked)."""
+    role = role_of(username, path)
+    return {"role": role, "admin": role == ROLE_ADMIN, "device_locked": role == ROLE_USER}
+
+
+def _save_roles(roles: dict, path: Path | None = None) -> None:
+    rp = path or ROLES_PATH
+    rp.parent.mkdir(parents=True, exist_ok=True)
+    rp.write_text(json.dumps(roles, indent=2) + "\n", encoding="utf-8")
+
+
+def admins(path: Path | None = None, users_path: Path | None = None) -> list[str]:
+    return [u for u in load_users(users_path or USERS_PATH) if role_of(u, path) == ROLE_ADMIN]
+
+
+def set_role(username: str, role: str, path: Path | None = None, users_path: Path | None = None) -> None:
+    """Give an account a role. Refuses an unknown role and taking the role away from the last
+    Administrator (ValueError with a message for the user)."""
+    if role not in ROLES:
+        raise ValueError(f"Role tidak dikenal: {role}")
+    if role_of(username, path) == ROLE_ADMIN and role != ROLE_ADMIN \
+            and admins(path, users_path) == [username]:
+        raise ValueError("Ini Administrator terakhir: role-nya tidak bisa diturunkan.")
+    roles = _load_roles(path)
+    roles[username] = {"role": role}
+    _save_roles(roles, path)
+
+
+def create_account(username: str, password: str, role: str, users_path: Path = USERS_PATH,
+                   roles_path: Path | None = None) -> str:
+    """New account with a hashed password and a role. Returns the username; raises ValueError
+    with a message for the user when the name is empty, taken or the password too short."""
+    name = username.strip()
+    if not name:
+        raise ValueError("Username tidak boleh kosong.")
+    if any(ch.isspace() for ch in name):
+        raise ValueError("Username tidak boleh mengandung spasi.")
+    if name in load_users(users_path):
+        raise ValueError(f"Username {name} sudah dipakai akun lain.")
+    if len(password or "") < MIN_PASSWORD:
+        raise ValueError(f"Password minimal {MIN_PASSWORD} karakter.")
+    if role not in ROLES:
+        raise ValueError(f"Role tidak dikenal: {role}")
+    add_user(name, password, users_path)
+    roles = _load_roles(roles_path)
+    roles[name] = {"role": role}
+    _save_roles(roles, roles_path)
+    return name
 
 
 def is_admin(username: str | None) -> bool:
@@ -128,6 +189,7 @@ def is_device_locked(username: str) -> bool:
 
 
 def device_locked_users() -> list[str]:
+    """Accounts with the device lock (role User)."""
     return sorted(u for u in load_users() if is_device_locked(u))
 
 
@@ -254,13 +316,13 @@ def update_account(old: str, new: str, password: str | None = None, users_path: 
     users_path.parent.mkdir(parents=True, exist_ok=True)
     users_path.write_text(json.dumps(users, indent=2) + "\n", encoding="utf-8")
     if new != old:
-        roles = roles_of(old, roles_path)
+        role = role_of(old, roles_path)
         overrides = _load_roles(roles_path)
-        overrides[old] = {"admin": False, "device_locked": False}   # the old name no longer holds a role
-        overrides[new] = roles
-        rp = roles_path or ROLES_PATH
-        rp.parent.mkdir(parents=True, exist_ok=True)
-        rp.write_text(json.dumps(overrides, indent=2) + "\n", encoding="utf-8")
+        overrides.pop(old, None)
+        if old in ADMINS or old in DEVICE_LOCKED:
+            overrides[old] = {"role": DEFAULT_ROLE}   # the old name must not get a default role back
+        overrides[new] = {"role": role}
+        _save_roles(overrides, roles_path)
         devices = load_devices(devices_path)
         if old in devices:
             devices[new] = devices.pop(old)

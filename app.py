@@ -12,15 +12,17 @@ import uuid
 from html import escape as html_escape
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 import streamlit as st
 import streamlit.components.v1 as components
 
 from shared.activity_log import distinct as log_distinct, log_event, now_wib, read_log
-from shared.auth import (MIN_PASSWORD, client_ip, device_locked_users, is_admin, load_devices, load_users,
-                         logout, require_login, reset_device, roles_of, update_account)
-from shared import astro_tested
-from shared.backtest import (DB_PATH as BACKTEST_DB, NEXT_MIN_PCT, SIGN_BODIES, SIGNS, TZ_MT5, WIB_OFFSET,
+from shared.auth import (MIN_PASSWORD, ROLE_ADMIN, ROLE_USER, ROLE_VIP, ROLES, client_ip, create_account,
+                         is_admin, load_devices, load_users, logout, require_login, reset_device, role_of,
+                         set_role, update_account)
+from shared import astro_tested, universe
+from shared.backtest import (DB_PATH as BACKTEST_DB, KIND_ASPECT, NEXT_MIN_PCT, SIGN_BODIES, SIGNS, TZ_MT5, WIB_OFFSET,
                              bar_timeframe, next_occurrences, run_backtest, save_run, timeframe_label,
                              times_to_wib)
 from shared.csv_loader import load_ohlc_csv
@@ -82,6 +84,7 @@ ASTRO_VIEWS = [
 """),
     ("📊 Backtest", "backtest", 0, ""),   # native Streamlit, see render_backtest()
     ("🧪 Backtest Beta", "backtest_beta", 0, ""),   # same, at the candle length of the data (intraday too)
+    ("🌐 Universe Backtest", "universe", 0, ""),     # native: the administrator's last Universe Backtest
     ("🧮 Calculator", "calculator", 1100, _ASTRO_COMMON_CSS + """
 #page-calculator > header, .hero,
 section.panel:has(#planets), section.panel:has(#timeInfo) { display:none !important; }
@@ -234,7 +237,7 @@ def astronomy_view(html: str, page: str, css: str) -> str:
         proven = json.dumps(proven_events()).replace("</", "<\\/")
         extra += f"<script>window.CHRONOGAZE_MOON_SIGNS={moon};window.CHRONOGAZE_SUN_SIGNS={sun};window.CHRONOGAZE_PROVEN={proven};"
         extra += f"window.CHRONOGAZE_PLANET_SIGNS={rules};window.CHRONOGAZE_IDX={stocks};window.CHRONOGAZE_TRENDS={trends};{ASTRO_PATCH_ASPECT_CALENDAR}</script>"
-    else:
+    elif not LIMITED:   # a User's Calculator has no Moon in Sign / favoured sectors box
         sectors = json.dumps(moon_sign_tags(tag_db_mtime())).replace("</", "<\\/")
         extra += f"<script>window.CHRONOGAZE_SECTORS={sectors};{ASTRO_PATCH_MOON_SECTORS}</script>"
     if page in ("retrograde", "calendar"):   # own page, built by the patch; nothing to switch to
@@ -314,6 +317,25 @@ def db_scheduler():
 
 db_scheduler()
 auth_user = require_login()   # stops here with the login page until signed in
+# Role "User": fewer features. Read on every run, so a role change applies at the next click.
+LIMITED = role_of(auth_user) == ROLE_USER
+USER_HIDDEN_VIEWS = {"calendar"}                         # not in a User's menu, and refused if reached anyway
+ADMIN_VIEWS = {"userlog", "accounts", "database"}
+
+
+def visible_events(df: pd.DataFrame | None) -> pd.DataFrame | None:
+    """Backtest events this account may see: a User gets no planet aspects (moon phases and
+    stations stay)."""
+    if not LIMITED or df is None or "kind" not in df.columns:
+        return df
+    return df[df["kind"] != KIND_ASPECT]
+
+
+def view_allowed(view: str) -> bool:
+    """Server-side check of a menu view for the signed-in account, whatever way it was reached."""
+    if view in ADMIN_VIEWS:
+        return is_admin(auth_user)
+    return not (LIMITED and view in USER_HIDDEN_VIEWS)
 
 
 def log_activity(action: str, detail: str = "") -> None:
@@ -439,7 +461,7 @@ def backtest_next_marks(name: str) -> list[dict]:
     if not bt or bt["name"] != name or bt.get("next") is None:
         return []
     return [{"date": r.date.strftime("%Y-%m-%d"), "time": r.time.strftime("%H:%M"),
-             "event": r.event, "pct": round(float(r.pct_swing), 1)} for r in bt["next"].itertuples()]
+             "event": r.event, "pct": round(float(r.pct_swing), 1)} for r in visible_events(bt["next"]).itertuples()]
 
 
 def strong_event_dates(summary: pd.DataFrame, min_samples: int) -> pd.DataFrame:
@@ -515,6 +537,41 @@ def _default_tz(name: str):
     return TZ_MT5 if re.search(r"_(M|H|D|W|MN)\d+_\d{12}_\d{12}", name, re.I) else WIB_OFFSET
 
 
+# Backtest form defaults, also used by the backtest that runs by itself when a chart is loaded.
+BT_DEFAULTS = {"window": 1, "threshold": 60, "min_samples": 10, "period": 1}
+
+
+def astro_backtest(df: pd.DataFrame, name: str, market: str, beta: bool, start, end, window: int,
+                   threshold: float, min_samples: int, period: int, tz: float) -> dict:
+    """Run and save one Astronomy backtest; returns the session-state entry of Backtest (Beta)."""
+    tf = bar_timeframe(df["Date"]) if beta else None
+    # swings come from the whole data set, so Denoised blocks line up with the chart's
+    data = swings_tagged(df, period)
+    if tz != WIB_OFFSET:   # candle times to WIB, like the event times
+        data = data.assign(Date=times_to_wib(data["Date"], tz))
+    result = run_backtest(data, start, end, window, threshold, min_samples, eph=ephemeris(), tf=tf)
+    result["meta"]["denoise"] = period
+    result["meta"]["tz"] = tz
+    result["meta"]["beta"] = beta
+    run_id = save_run(result, f"{name} [Beta]" if beta else name, market)
+    return {"name": name, "result": result, "run_id": run_id,
+            "next": strong_event_dates(result["summary"], min_samples)}
+
+
+def auto_astro_backtest(df: pd.DataFrame, name: str, market: str) -> None:
+    """New chart data: the default Astronomy backtest, Backtest for daily data and Backtest Beta
+    for intraday data, so its report (and the chart's next-event marks) are ready at once."""
+    beta = not is_daily(df)
+    first, last = df["Date"].iloc[0].date(), df["Date"].iloc[-1].date()
+    tz = _default_tz(name) if beta and bar_timeframe(df["Date"]) < pd.Timedelta(days=1) else WIB_OFFSET
+    try:
+        st.session_state["backtest_beta" if beta else "backtest"] = astro_backtest(
+            df, name, market, beta, first, last, BT_DEFAULTS["window"], BT_DEFAULTS["threshold"],
+            BT_DEFAULTS["min_samples"], BT_DEFAULTS["period"], tz)
+    except Exception:   # too little data, ...: the user can still run it by hand
+        pass
+
+
 def render_backtest(beta: bool = False) -> None:
     """Backtest tab: swing hit rate around planet aspects, moon phases and stations.
 
@@ -558,31 +615,28 @@ def render_backtest(beta: bool = False) -> None:
         with g[1]:
             st.markdown("**Swing**")
             period = int(st.number_input(
-                "Denoised Swing (candle)", min_value=1, max_value=DENOISE_MAX, value=1, step=1, key=f"{key}_period_{name}",
+                "Denoised Swing (candle)", min_value=1, max_value=DENOISE_MAX, value=BT_DEFAULTS["period"], step=1, key=f"{key}_period_{name}",
                 help="Swing yang dipakai backtest. 1 = Swing biasa. Angka lebih besar menyaring swing kecil: "
                      "hanya swing yang tetap muncul setelah setiap N candle digabung jadi satu yang dihitung. "
                      "Trend di laporan Retrograde dan in Sign juga dibaca dari swing ini."))
             if beta:
                 window = st.number_input(
-                    "Jendela waktu (± candle)", min_value=0, max_value=500, value=1, step=1, key=f"{key}_window_{name}",
+                    "Jendela waktu (± candle)", min_value=0, max_value=500, value=BT_DEFAULTS["window"], step=1, key=f"{key}_window_{name}",
                     help=f"Swing dihitung terjadi saat event bila ada swing dalam ± sekian candle ({tf_name} per candle) "
                          "dari candle tempat event jatuh. 0 = hanya candle itu sendiri.")
             else:
-                window = st.number_input("Jendela waktu (± hari)", min_value=0, max_value=10, value=1, step=1,
+                window = st.number_input("Jendela waktu (± hari)", min_value=0, max_value=10, value=BT_DEFAULTS["window"], step=1,
                                          help="Swing dihitung terjadi saat event bila ada swing dalam ± hari kalender ini.")
         with g[2]:
             st.markdown("**Filter laporan**")
-            threshold = st.number_input("Minimal % swing", min_value=0, max_value=100, value=60, step=5,
+            threshold = st.number_input("Minimal % swing", min_value=0, max_value=100, value=BT_DEFAULTS["threshold"], step=5,
                                         key=f"{key}_thr_{name}", help="Event lolos bila persentase kejadian yang punya swing minimal sebesar ini.")
-            min_samples = st.number_input("Minimal sampel", min_value=1, max_value=1000, value=10, step=1,
+            min_samples = st.number_input("Minimal sampel", min_value=1, max_value=1000, value=BT_DEFAULTS["min_samples"], step=1,
                                           key=f"{key}_min_{name}", help="Event yang terjadi lebih sedikit dari ini tidak lolos filter.")
         b = st.columns([1, 3])
         go = b[0].form_submit_button("▶ Jalankan backtest", type="primary", use_container_width=True)
         b[1].caption(f"Data tersedia {first:%d/%m/%Y} – {last:%d/%m/%Y}. Hasil setiap run otomatis disimpan "
                      f"di `{BACKTEST_DB.relative_to(ROOT).as_posix()}`.")
-    # a click on an Emiten in the Calendar loads that stock and runs the backtest once
-    if not beta and st.session_state.pop("bt_autorun", False):
-        go = True
     if go:
         log_activity("Astronomy Backtest Beta" if beta else "Astronomy Backtest",
                      f"{name} · {start:%d/%m/%y}–{end:%d/%m/%y}" + (f" · {tf_name}" if beta else ""))
@@ -593,21 +647,11 @@ def render_backtest(beta: bool = False) -> None:
         with loading("Membangun database posisi planet (sekali saja, ±1 menit)…" if first_time
                      else "Menjalankan backtest astrologi…"):
             try:
-                # swings come from the whole data set, so Denoised blocks line up with the chart's
-                data = swings_tagged(df, period)
-                if tz != WIB_OFFSET:   # candle times to WIB, like the event times
-                    data = data.assign(Date=times_to_wib(data["Date"], tz))
-                result = run_backtest(data, start, end, window, threshold, min_samples, eph=ephemeris(),
-                                      tf=tf if beta else None)
-                result["meta"]["denoise"] = period
-                result["meta"]["tz"] = tz
-                result["meta"]["beta"] = beta
-                run_id = save_run(result, f"{name} [Beta]" if beta else name, st.session_state["market"])
-                nxt = strong_event_dates(result["summary"], min_samples)
+                st.session_state[state] = astro_backtest(df, name, st.session_state["market"], beta, start, end,
+                                                         window, threshold, min_samples, period, tz)
             except Exception as exc:
                 st.error(f"Backtest gagal: {exc}")
                 return
-        st.session_state[state] = {"name": name, "result": result, "run_id": run_id, "next": nxt}
         if not beta:
             st.rerun()   # so the chart above draws the next event dates
     bt = st.session_state.get(state)
@@ -629,6 +673,7 @@ def show_next_events(nxt: pd.DataFrame | None, meta: dict, on_chart: bool = True
     if nxt is None:
         st.caption("Jalankan backtest lagi untuk menghitung tanggal kejadian berikutnya.")
         return
+    nxt = visible_events(nxt)
     nxt = nxt[nxt["pct_swing"] >= lim]
     if nxt.empty:
         st.info(f"Tidak ada event dengan swing ≥ {idn(lim, '{:g}')}% pada run ini.")
@@ -655,8 +700,11 @@ def _pct_col(label: str, fmt: str = "%.1f%%", help: str | None = None):
 # Event table columns: (DataFrame column, header lines, number format, tooltip).
 # A custom HTML table so long headers can wrap onto two lines and the table stays slim.
 EVENT_COLUMNS = [
+    ("Tag", ["Tag"], None, None),                  # Universe Backtest, tab Event
     ("Event", ["Event"], None, None),
     ("Jenis", ["Jenis"], None, None),
+    ("Ticker", ["Ticker"], "{:,.0f}", "Ticker ber-Tag ini yang mengalami event."),
+    ("Ticker lolos", ["Ticker", "lolos"], "{:,.0f}", "Ticker yang lolos sendiri: % swing > 70% dengan ≥ 10 sampel."),
     ("Sampel", ["Sampel"], "{:,.0f}", "Berapa kali event ini terjadi dan diuji."),
     ("Swing", ["Swing"], "{:,.0f}", "Berapa kejadian yang punya swing dalam jendela."),
     ("% Swing", ["%", "Swing"], "{:.1f}%", None),
@@ -732,6 +780,10 @@ def event_table(view: pd.DataFrame, max_height: int = 420) -> None:
 
 def show_backtest_report(result: dict, run_id: int, name: str) -> None:
     m, summary, hits, retro = result["meta"], result["summary"], result["hits"], result["retro"]
+    if LIMITED:   # no planet aspects for a User; the counts follow what is shown
+        summary, hits = visible_events(summary), visible_events(hits)
+        m = {**m, "event_types": len(summary), "occurrences": int(summary["samples"].sum()),
+             "passed": int(summary["passed"].sum())}
     tf_min = m.get("timeframe_min", 1440)
     intraday = tf_min < 1440
     beta = m.get("beta", False)
@@ -749,17 +801,20 @@ def show_backtest_report(result: dict, run_id: int, name: str) -> None:
     k[1].metric("Event Diuji", idn(m['occurrences'], "{:,}"))
     k[2].metric("Lolos filter", idn(m['passed'], "{:,}"))
 
-    tabs = st.tabs(["🔭 Aspek & fase", "℞ Retrograde"] + [f"{SIGN_TAB_ICON[b]} {b} in Sign" for b in SIGN_BODIES])
+    bodies = SIGN_BODIES   # every planet in Sign, for every role
+    tabs = st.tabs(["🌙 Fase bulan & stasiun" if LIMITED else "🔭 Aspek & fase", "℞ Retrograde"]
+                   + [f"{SIGN_TAB_ICON[b]} {b} in Sign" for b in bodies])
     with tabs[0]:
         show_event_section(summary, hits, run_id, intraday)
     with tabs[1]:
         show_retro_section(retro)
-    for tab, body in zip(tabs[2:], SIGN_BODIES):
+    for tab, body in zip(tabs[2:], bodies):
         with tab:
             show_sign_section(result, body, run_id)
 
 
-SIGN_TAB_ICON = {"Moon": "☽", "Sun": "☉", "Mercury": "☿", "Venus": "♀"}
+SIGN_TAB_ICON = {"Moon": "☽", "Sun": "☉", "Mercury": "☿", "Venus": "♀", "Mars": "♂", "Jupiter": "♃", "Saturn": "♄"}
+SIGN_STAY = {"Mars": "1,5–2 bulan (bisa ±7 bulan saat retrograde)", "Jupiter": "1 tahun", "Saturn": "2,5 tahun"}
 SIGN_SYMBOL = dict(zip(SIGNS, "♈♉♊♋♌♍♎♏♐♑♒♓"))
 TREND_NOTE = ("Trend (teori Dow): Uptrend = swing high terakhir HH dan swing low terakhir HL; Downtrend = LH dan "
               "LL. Trend bertahan sampai ada reversal: Uptrend berakhir saat Close di bawah HL terakhir, "
@@ -770,7 +825,8 @@ TREND_NOTE = ("Trend (teori Dow): Uptrend = swing high terakhir HH dan swing low
 
 
 def show_event_section(summary: pd.DataFrame, hits: pd.DataFrame, run_id: int, intraday: bool = False) -> None:
-    st.markdown("**Event dengan swing ≥ filter** · aspek planet, fase bulan, stasiun Mercury/Venus")
+    st.markdown("**Event dengan swing ≥ filter** · " + ("fase bulan, stasiun Mercury/Venus" if LIMITED
+                else "aspek planet, fase bulan, stasiun Mercury/Venus"))
     show_all = st.toggle("Tampilkan semua event (termasuk yang tidak lolos)", key=f"bt_all_{run_id}")
     table = summary if show_all else summary[summary["passed"]]
     if table.empty:
@@ -848,13 +904,19 @@ def show_sign_section(result: dict, body: str, run_id: int) -> None:
         st.info("Run ini dibuat sebelum fitur *in Sign* ada. Tekan **Jalankan backtest** lagi untuk menghitungnya.")
         return
     summ = result["sign_summary"]
+    if body not in set(summ["planet"]):
+        st.info(f"Run ini dibuat sebelum {body} in Sign dihitung. Tekan **Jalankan backtest** lagi untuk menghitungnya.")
+        return
     summ = summ[summ["planet"] == body]
     stays = result["signs"]
     stays = stays[stays["planet"] == body] if len(stays) else stays
     st.markdown(f"**{body} in Sign** · setiap periode {body} berada di satu rasi; "
                 "perubahan = Open bar pertama → Close bar terakhir periode")
     if summ["periods"].sum() == 0:
-        st.info(f"Tidak ada periode {body} in Sign yang utuh di dalam rentang ini.")
+        stay = SIGN_STAY.get(body)
+        st.info(f"Tidak ada periode {body} in Sign yang utuh di dalam rentang ini."
+                + (f" {body} tinggal ±{stay} di satu rasi, jadi rentang data harus mencakup masuk dan keluarnya."
+                   if stay else ""))
         return
     best = summ.dropna(subset=["avg_change"])
     k = st.columns(3)
@@ -1047,65 +1109,25 @@ def show_tg_backtest(res: dict, name: str, source: str, daily: bool = True) -> N
                          file_name=f"tg_setting_{name}.csv", mime="text/csv", key="tgbt_csv")
 
 
-def _release_token(user: str) -> None:
-    reset_device(user)
-    st.session_state.pop("release_confirm", None)
-    st.session_state["release_done"] = user
-    log_activity("Release token", user)
-
-
-def _last(user: str, action: str) -> str:
-    rows = read_log([user], actions=[action])
-    return f"{rows['ts'].iloc[0]:%d/%m/%y %H:%M:%S}" if not rows.empty else "—"
-
-
-def render_release_token() -> None:
-    """Administrator view: release the device token of device-locked accounts,
-    so their next login registers a new device."""
-    if not is_admin(auth_user):
-        st.error("Menu ini hanya untuk administrator.")
-        return
-    st.caption("Akun di bawah hanya bisa login dari device pertama yang dipakai. Release token menghapus "
-               "device yang terdaftar: login berikutnya (dari device mana pun) akan menjadi device barunya.")
-    if done := st.session_state.pop("release_done", None):
-        st.success(f"Token **{done}** sudah di-release. Login berikutnya akan mendaftarkan device baru.")
-    devices = load_devices()
-    for user in device_locked_users():
-        known = devices.get(user)
-        with st.container(border=True):
-            c = st.columns([1.4, 2, 1.7, 1.7, 2.2], vertical_alignment="center")
-            c[0].markdown(f"**{user}**")
-            if known:
-                c[1].markdown(f"🔒 Terkunci  \n<small>sejak {pd.Timestamp(known['since']):%d/%m/%y %H:%M:%S}</small>",
-                              unsafe_allow_html=True)
-            else:
-                c[1].markdown("⚪ Belum ada device  \n<small>login pertama akan mendaftarkannya</small>",
-                              unsafe_allow_html=True)
-            c[2].markdown(f"Login terakhir  \n<small>{_last(user, 'Login')}</small>", unsafe_allow_html=True)
-            c[3].markdown(f"Ditolak terakhir  \n<small>{_last(user, 'Login ditolak')}</small>",
-                          unsafe_allow_html=True)
-            if not known:
-                c[4].button("🔓 Release token", key=f"release_{user}", disabled=True, width="stretch")
-            elif st.session_state.get("release_confirm") == user:
-                c[4].button("✅ Ya, release", key=f"release_yes_{user}", type="primary", width="stretch",
-                            on_click=_release_token, args=(user,))
-                st.warning(f"Release token **{user}**? Device yang terdaftar sekarang akan dilepas.")
-                st.button("Batal", key=f"release_no_{user}", on_click=st.session_state.pop,
-                          args=("release_confirm", None))
-            else:
-                c[4].button("🔓 Release token", key=f"release_{user}", width="stretch",
-                            on_click=st.session_state.__setitem__, args=("release_confirm", user))
+ROLE_ICON = {ROLE_ADMIN: "🛡️", ROLE_VIP: "⭐", ROLE_USER: "👤"}
+ROLE_NOTE = {ROLE_ADMIN: "semua menu + Administrator", ROLE_VIP: "semua menu, device bebas",
+             ROLE_USER: "menu terbatas, 1 device"}
 
 
 @st.dialog("✏️ Edit akun", on_dismiss=lambda: st.session_state.pop("acct_edit", None))
 def edit_account_dialog(user: str) -> None:
-    """Popup: change the account's username and/or password. Open while
+    """Popup: change the account's username, password and/or role. Open while
     st.session_state["acct_edit"] names the account; closing clears it."""
+    old_role = role_of(user)
     with st.form("edit_account", border=False):
         new = st.text_input("Username", value=user)
         pw = st.text_input("Password baru", type="password", autocomplete="new-password",
                            placeholder="Kosongkan bila password tidak diganti")
         pw2 = st.text_input("Ulangi password baru", type="password", autocomplete="new-password")
+        role = st.selectbox("Role", ROLES, index=ROLES.index(old_role),
+                            format_func=lambda r: f"{ROLE_ICON[r]} {r} — {ROLE_NOTE[r]}",
+                            disabled=user == auth_user,
+                            help="Role akun Anda sendiri tidak bisa diubah dari sini." if user == auth_user else None)
         st.caption(f"Password minimal {MIN_PASSWORD} karakter. Role dan device terdaftar ikut pindah ke username baru.")
         c = st.columns(2)
         save = c[0].form_submit_button("💾 Simpan", type="primary", width="stretch")
@@ -1119,12 +1141,15 @@ def edit_account_dialog(user: str) -> None:
         st.error("Password baru dan ulangannya tidak sama.")
         return
     try:
+        if role != old_role:
+            set_role(user, role)               # before a rename, so the role moves with it
         new = update_account(user, new, pw or None)
     except ValueError as exc:
         st.error(str(exc))
         return
     st.session_state.pop("acct_edit", None)
-    changed = ([f"username {user} → {new}"] if new != user else []) + (["password"] if pw else [])
+    changed = (([f"username {user} → {new}"] if new != user else []) + (["password"] if pw else [])
+               + ([f"role {old_role} → {role}"] if role != old_role else []))
     if not changed:
         st.rerun()
     log_activity("Edit akun", f"{user}: {', '.join(changed)}")
@@ -1134,31 +1159,103 @@ def edit_account_dialog(user: str) -> None:
     st.rerun()
 
 
+@st.dialog("➕ Create account", on_dismiss=lambda: st.session_state.pop("acct_create", None))
+def create_account_dialog() -> None:
+    with st.form("create_account", border=False):
+        name = st.text_input("Username")
+        pw = st.text_input("Password", type="password", autocomplete="new-password")
+        pw2 = st.text_input("Ulangi password", type="password", autocomplete="new-password")
+        role = st.selectbox("Role", ROLES, index=ROLES.index(ROLE_USER),
+                            format_func=lambda r: f"{ROLE_ICON[r]} {r} — {ROLE_NOTE[r]}")
+        st.caption(f"Password minimal {MIN_PASSWORD} karakter. Akun User terkunci ke device pertama yang dipakai login.")
+        c = st.columns(2)
+        save = c[0].form_submit_button("➕ Buat akun", type="primary", width="stretch")
+        cancel = c[1].form_submit_button("Batal", width="stretch")
+    if cancel:
+        st.session_state.pop("acct_create", None)
+        st.rerun()
+    if not save:
+        return
+    if pw != pw2:
+        st.error("Password dan ulangannya tidak sama.")
+        return
+    try:
+        name = create_account(name, pw, role)
+    except ValueError as exc:
+        st.error(str(exc))
+        return
+    st.session_state.pop("acct_create", None)
+    log_activity("Create akun", f"{name} ({role})")
+    st.session_state["account_done"] = f"Akun **{name}** dibuat dengan role **{role}**."
+    st.rerun()
+
+
+def _release_token(user: str) -> None:
+    reset_device(user)
+    st.session_state.pop("release_confirm", None)
+    st.session_state["account_done"] = f"Token **{user}** sudah di-release. Login berikutnya akan mendaftarkan device baru."
+    log_activity("Release token", user)
+
+
+def _last(user: str, action: str) -> str:
+    rows = read_log([user], actions=[action])
+    return f"{rows['ts'].iloc[0]:%d/%m/%y %H:%M:%S}" if not rows.empty else "—"
+
+
 def render_manage_account() -> None:
-    """Administrator view: every account with its role, and an Edit popup for username and password."""
+    """Administrator view: every account with its role, device token (User role) and an Edit popup
+    for username, password and role; plus Create account."""
     if not is_admin(auth_user):
         st.error("Menu ini hanya untuk administrator.")
         return
-    st.caption("Daftar akun yang bisa login ke ChronoGaze. Klik **Edit** untuk mengganti username atau password.")
     if done := st.session_state.pop("account_done", None):
         st.success(done)
-    widths = [2.4, 2.4, 1.2]
+    top = st.columns([1.3, 4], vertical_alignment="center")
+    top[0].button("➕ Create account", key="acct_create_btn", type="primary", width="stretch",
+                  on_click=st.session_state.__setitem__, args=("acct_create", True))
+    top[1].caption("🛡️ **Administrator**: semua menu + Administrator · ⭐ **VIP**: semua menu, device bebas · "
+                   "👤 **User**: menu terbatas dan hanya device pertama. **Release token** melepas device User "
+                   "yang terdaftar, sehingga login berikutnya mendaftarkan device baru.")
+    devices = load_devices()
+    widths = [1.8, 1.8, 2.2, 1.6, 1.4, 1.0]
     h = st.columns(widths)
-    h[0].markdown("**Username**")
-    h[1].markdown("**Role**")
+    for col, label in zip(h, ["**Username**", "**Role**", "**Device**", "**Login terakhir**", "", ""]):
+        col.markdown(label)
     for user in load_users():
-        r = roles_of(user)
-        role = "🛡️ Administrator" if r["admin"] else "👤 User"
+        role = role_of(user)
         with st.container(border=True):
             c = st.columns(widths, vertical_alignment="center")
             c[0].markdown(f"**{user}**" + ("  \n<small>akun Anda</small>" if user == auth_user else ""),
                           unsafe_allow_html=True)
-            c[1].markdown(role + ("  \n<small>🔒 hanya device pertama</small>" if r["device_locked"] else ""),
-                          unsafe_allow_html=True)
-            c[2].button("✏️ Edit", key=f"acct_edit_{user}", width="stretch",
+            c[1].markdown(f"{ROLE_ICON[role]} {role}")
+            known = devices.get(user) if role == ROLE_USER else None
+            if role != ROLE_USER:
+                c[2].markdown("<small>device bebas</small>", unsafe_allow_html=True)
+            elif known:
+                c[2].markdown(f"🔒 Terkunci  \n<small>sejak {pd.Timestamp(known['since']):%d/%m/%y %H:%M:%S}</small>",
+                              unsafe_allow_html=True)
+            else:
+                c[2].markdown("⚪ Belum ada device  \n<small>login pertama mendaftarkannya</small>",
+                              unsafe_allow_html=True)
+            c[3].markdown(f"<small>{_last(user, 'Login')}</small>", unsafe_allow_html=True)
+            if role == ROLE_USER:
+                if st.session_state.get("release_confirm") == user:
+                    c[4].button("✅ Ya, release", key=f"release_yes_{user}", type="primary", width="stretch",
+                                on_click=_release_token, args=(user,))
+                else:
+                    c[4].button("🔓 Release token", key=f"release_{user}", width="stretch", disabled=not known,
+                                on_click=st.session_state.__setitem__, args=("release_confirm", user))
+            c[5].button("✏️ Edit", key=f"acct_edit_{user}", width="stretch",
                         on_click=st.session_state.__setitem__, args=("acct_edit", user))
+            if st.session_state.get("release_confirm") == user:
+                w = st.columns([4, 1], vertical_alignment="center")
+                w[0].warning(f"Release token **{user}**? Device yang terdaftar sekarang akan dilepas.")
+                w[1].button("Batal", key=f"release_no_{user}", width="stretch",
+                            on_click=st.session_state.pop, args=("release_confirm", None))
     if st.session_state.get("acct_edit") in load_users():
         edit_account_dialog(st.session_state["acct_edit"])
+    elif st.session_state.get("acct_create"):
+        create_account_dialog()
 
 
 def render_user_log() -> None:
@@ -1204,6 +1301,11 @@ def _last_line_date(path: Path) -> str:
 def _start_db_update() -> None:
     """Button callback: run the database update in a background thread."""
     import threading
+    from shared.db_update import lock_held
+
+    if db_progress().get("running") or lock_held():
+        st.session_state["db_update_msg"] = "Update database sedang berjalan (di proses server lain). Tunggu sampai selesai."
+        return
 
     def run():
         try:
@@ -1265,6 +1367,8 @@ def db_update_panel() -> None:
     else:
         st.button("🔄 Update sekarang", type="primary", on_click=_start_db_update,
                   help="Perbarui semua file yang tercatat di Tag DB sekarang juga, tanpa menunggu jadwal.")
+    if msg := st.session_state.pop("db_update_msg", None):
+        st.warning(msg)
     if err := status.get("last_error"):
         st.warning(f"Error terakhir penjadwal: {err}")
     trend_panel(status)
@@ -1480,17 +1584,265 @@ def render_db_download() -> None:
                "(sheet IDX Tag, atau Other Tag beserta yahoo_symbol).")
 
 
+@st.cache_data(show_spinner=False)
+def universe_data(mtime: float) -> tuple[dict, dict]:
+    """({"event", "sign", "retro"} sum tables, run info) of the last Universe Backtest."""
+    tables = universe.read_tables(Path("__none__.xlsx") if not mtime else None)
+    # sheets of runs saved with the first wording ("emiten"); done here too, so a server still holding
+    # an older shared.universe in memory shows them as well
+    for key, df in tables.items():
+        df = df.rename(columns={"emiten": "tickers"})
+        df["emiten"] = df["tickers"]   # what an older shared.universe.retro_view() reads
+        if "Tag" in df.columns:
+            df["Tag"] = df["Tag"].replace({"★ Semua emiten": universe.ALL_TAG})
+        tables[key] = df
+    return tables, (universe.read_info() if mtime else {})
+
+
+UV_SWING_KINDS = ["Aspek", "Fase bulan", "Stasiun"]   # shared.backtest KIND_ASPECT, KIND_MOON, KIND_STATION
+
+
+def _uv_tag_order(tags) -> list[str]:
+    rest = sorted(t for t in set(tags) if t != universe.ALL_TAG)
+    return ([universe.ALL_TAG] if universe.ALL_TAG in set(tags) else []) + rest
+
+
+def _uv_event_frame(ev: pd.DataFrame, first: str) -> pd.DataFrame:
+    """event_view() rows -> the Backtest event table columns; `first` is "Event" or "Tag"."""
+    return pd.DataFrame({
+        first: ev["event"] if first == "Event" else ev["Tag"], "Jenis": ev["kind"], "Ticker": ev["tickers"],
+        "Ticker lolos": ev["lolos"], "Sampel": ev["samples"], "Swing": ev["swings"], "% Swing": ev["pct_swing"],
+        "% High": ev["pct_high"], "% Low": ev["pct_low"], "Rata² SH → SL": ev["avg_move_high"],
+        "Rata² SL → SH": ev["avg_move_low"], "Lift": ev["lift"], "Lolos": ev["passed"]})
+
+
+def _uv_sign_frame(sg: pd.DataFrame, ing: pd.DataFrame, first: str, threshold: float) -> pd.DataFrame:
+    """sign_view() rows (+ the ingress rows of event_view()) -> the Backtest in-Sign columns."""
+    key = sg["planet"] + " enters " + sg["sign"]
+    ing = ing.assign(_k=ing["Tag"] + "|" + ing["event"]).set_index("_k")
+    look = lambda col: (sg["Tag"] + "|" + key).map(ing[col]) if len(ing) else pd.Series(np.nan, index=sg.index)
+    n_in, pct_in = look("samples").fillna(0).astype(int), look("pct_swing")
+    return pd.DataFrame({
+        first: [f"{SIGN_SYMBOL[x]} {x}" for x in sg["sign"]] if first == "Rasi" else sg["Tag"],
+        "Ticker": sg["tickers"], "Periode": sg["periods"], "Bar/periode": sg["avg_bars"],
+        "Rata² perubahan": sg["avg_change"], "% Naik": sg["pct_up"], "% Turun": sg["pct_down"],
+        "Swing H / L": [f"{h} / {l}" for h, l in zip(sg["sh"], sg["sl"])],
+        "% Trend berubah": sg["pct_trend_changed"], "Ticker trend ≥60%": sg["lolos"],
+        "Sampel ingress": n_in, "% Swing saat masuk": pct_in,
+        "% High / Low saat masuk": [("—" if pd.isna(h) else f"{idn(h, '{:.0f}')} / {idn(100 - h, '{:.0f}')}")
+                                    for h in look("pct_high")],
+        "Lift masuk": look("lift"),
+        "Lolos": [("✓" if n >= astro_tested.MIN_SAMPLES and not pd.isna(x) and x >= threshold else "")
+                  for n, x in zip(n_in, pct_in)]})
+
+
+UV_SIGN_FMT = {"Bar/periode": "{:.1f}", "Rata² perubahan": "{:+.2f}%", "% Naik": "{:.0f}%", "% Turun": "{:.0f}%",
+               "% Trend berubah": "{:.0f}%", "% Swing saat masuk": "{:.1f}%", "Lift masuk": "{:.2f}×"}
+UV_RETRO_FMT = {"Bar rata²": "{:.1f}", "Rata² perubahan": "{:+.2f}%", "% Naik": "{:.0f}%", "% Turun": "{:.0f}%",
+                "% Trend berubah": "{:.0f}%"}
+
+
+def _uv_retro_metrics(rt: pd.DataFrame) -> None:
+    planets = [x for x in ("Mercury", "Venus") if x in set(rt["planet"])]
+    for col, planet in zip(st.columns(max(len(planets), 1)), planets):
+        g = rt[rt["planet"] == planet]
+        n = g["tickers"].sum()
+        col.metric(f"{planet} ℞ · {len(g)} periode × ticker = {idn(int(n), '{:,}')} · rata-rata perubahan",
+                   idn(g["chg_sum"].sum() / n, "{:+.2f}%") if n else "—")
+        if n:
+            col.caption(f"Naik {100 * g['up'].sum() / n:.0f}% · turun {100 * g['down'].sum() / n:.0f}% · "
+                        f"trend berubah {100 * g['trend_changed'].sum() / n:.0f}%")
+
+
+def universe_tag_report(t: dict) -> None:
+    """Tab Tag: every ticker of the chosen Tag pooled into one Backtest-style report."""
+    tags = _uv_tag_order(t["event"]["Tag"])
+    c = st.columns([2.5, 1.2, 3], vertical_alignment="bottom")
+    tag = c[0].selectbox("Tag", tags, key="uv_tag")
+    thr = c[1].number_input("Minimal % swing", min_value=0, max_value=100, value=60, step=5, key="uv_thr",
+                            help="Event lolos bila % swing gabungan semua ticker Tag ini minimal sebesar ini "
+                                 f"(dan ≥ {astro_tested.MIN_SAMPLES} sampel).")
+    ev = universe.event_view(t["event"][t["event"]["Tag"] == tag], thr)
+    main = ev[ev["kind"].isin(UV_SWING_KINDS)].sort_values(["passed", "pct_swing"], ascending=False)
+    n_tick = int(main["tickers"].max()) if len(main) else 0
+    c[2].caption(f"**{idn(n_tick, '{:,}')} ticker** ber-Tag **{tag}** digabung jadi satu sampel: setiap kejadian "
+                 "di setiap ticker dihitung.")
+    k = st.columns(3)
+    k[0].metric("Ticker di Tag", idn(n_tick, "{:,}"))
+    k[1].metric("Jenis Event Astrology Diuji", idn(len(main), "{:,}"))
+    k[2].metric("Lolos filter", idn(int(main["passed"].sum()), "{:,}"))
+    bodies = SIGN_BODIES   # every planet in Sign, for every role
+    tabs = st.tabs(["🌙 Fase bulan & stasiun" if LIMITED else "🔭 Aspek & fase", "℞ Retrograde"]
+                   + [f"{SIGN_TAB_ICON[b]} {b} in Sign" for b in bodies])
+    with tabs[0]:
+        show_all = st.toggle("Tampilkan semua event (termasuk yang tidak lolos)", key="uv_all")
+        view = main if show_all else main[main["passed"]]
+        if view.empty:
+            st.info("Tidak ada event yang lolos filter. Coba turunkan Minimal % swing.")
+        else:
+            event_table(_uv_event_frame(view, "Event"))
+            st.caption("Sampel = kejadian event × ticker. Ticker = ticker Tag ini yang mengalami event; Ticker lolos = "
+                       f"yang lolos sendiri (% swing > {astro_tested.MIN_PCT:g}%, ≥ {astro_tested.MIN_SAMPLES} sampel). "
+                       "Lift = % swing dibanding peluang swing pada hari biasa.")
+    with tabs[1]:
+        rt = universe.retro_view(t["retro"][t["retro"]["Tag"] == tag]).sort_values("start", ascending=False)
+        st.markdown("**Periode retrograde Mercury & Venus** · rata-rata semua ticker Tag ini; "
+                    "perubahan = Open bar pertama → Close bar terakhir")
+        if rt.empty:
+            st.info("Tidak ada periode retrograde.")
+        else:
+            _uv_retro_metrics(rt)
+            st.dataframe(idn_styler(pd.DataFrame({
+                "Planet": rt["planet"], "Mulai (WIB)": [_dmy(x, True) for x in rt["start"]],
+                "Selesai (WIB)": [_dmy(x, True) for x in rt["end"]], "Ticker": rt["tickers"],
+                "Bar rata²": rt["avg_bars"], "Rata² perubahan": rt["avg_change"], "% Naik": rt["pct_up"],
+                "% Turun": rt["pct_down"], "% Trend berubah": rt["pct_trend_changed"]}), UV_RETRO_FMT),
+                hide_index=True, use_container_width=True)
+            st.caption("% Naik / % Turun / % Trend berubah = porsi ticker Tag ini pada periode itu. " + TREND_NOTE)
+    sg_all = universe.sign_view(t["sign"][t["sign"]["Tag"] == tag])
+    for tab, body in zip(tabs[2:], bodies):
+        with tab:
+            sg = sg_all[sg_all["planet"] == body]
+            sg = sg.assign(_o=sg["sign"].map(SIGNS.index)).sort_values("_o")
+            st.markdown(f"**{body} in Sign** · semua periode {body} di tiap rasi, di semua ticker Tag ini")
+            if sg.empty:
+                st.info(f"Tidak ada periode {body} in Sign yang utuh di rentang data.")
+                continue
+            st.dataframe(idn_styler(_uv_sign_frame(sg, ev, "Rasi", thr), UV_SIGN_FMT),
+                         hide_index=True, use_container_width=True)
+            st.caption(f"Periode = tinggal di rasi × ticker. Ticker trend ≥60% = ticker yang trend-nya berubah di "
+                       f"≥ {astro_tested.MIN_TREND_PCT:g}% periodenya (≥ {astro_tested.MIN_SAMPLES} periode). "
+                       "Kolom *saat masuk* menilai momen masuk rasi: ada swing dalam ±1 hari? Lolos = memenuhi "
+                       "Minimal % swing dan sampel minimal.")
+
+
+def universe_event_report(t: dict) -> None:
+    """Tab Event: one astro event and its effect on every Tag."""
+    ev_all = t["event"]
+    swing = ev_all[ev_all["kind"].isin(UV_SWING_KINDS)][["event", "kind"]].drop_duplicates()
+    kind_order = {k: i for i, k in enumerate(["Fase bulan", "Stasiun", "Aspek"])}
+    swing = swing.assign(_o=swing["kind"].map(kind_order)).sort_values(["_o", "event"])
+    bodies = SIGN_BODIES   # every planet in Sign, for every role
+    # "Fase bulan · Full Moon", "In Sign · Moon in Aries", "Retrograde · Mercury retrograde"
+    options = ([f"{k} · {e}" for e, k in zip(swing["event"], swing["kind"])]
+               + [f"In Sign · {b} in {x}" for b in bodies for x in SIGNS]
+               + [f"Retrograde · {x} retrograde" for x in ("Mercury", "Venus")])
+    pick = st.selectbox("Event", options, key="uv_event")
+    if pick is None:
+        return
+    group, name = pick.split(" · ", 1)
+    kind = "sign" if group == "In Sign" else "retro" if group == "Retrograde" else "swing"
+    if kind == "sign":
+        name = name.replace(" in ", "|", 1)
+    elif kind == "retro":
+        name = name.split()[0]
+    order = lambda df: df.assign(_o=(df["Tag"] != universe.ALL_TAG)).sort_values(["_o"], kind="stable")
+    if kind == "swing":
+        v = universe.event_view(ev_all[(ev_all["event"] == name) & (ev_all["kind"] == group)], 60)
+        v = order(v.sort_values("pct_swing", ascending=False))
+        st.markdown(f"**{name}** · % swing dalam ±1 hari dari event, per Tag (semua ticker Tag digabung)")
+        event_table(_uv_event_frame(v, "Tag").drop(columns=["Jenis", "Lolos"]), max_height=620)
+        st.caption(f"{universe.ALL_TAG} = semua ticker, sebagai pembanding. Ticker lolos = ticker yang lolos sendiri "
+                   f"(% swing > {astro_tested.MIN_PCT:g}%, ≥ {astro_tested.MIN_SAMPLES} sampel).")
+    elif kind == "sign":
+        body, sign = name.split("|")
+        sg = universe.sign_view(t["sign"][(t["sign"]["planet"] == body) & (t["sign"]["sign"] == sign)])
+        sg = order(sg.sort_values("pct_trend_changed", ascending=False))
+        st.markdown(f"**{body} in {SIGN_SYMBOL[sign]} {sign}** · perubahan harga dan trend selama {body} di rasi ini, per Tag")
+        st.dataframe(idn_styler(_uv_sign_frame(sg, universe.event_view(ev_all[ev_all["event"] == f"{body} enters {sign}"], 60), "Tag", 60).drop(columns=["Lolos"]), UV_SIGN_FMT),
+                     hide_index=True, use_container_width=True, height=620)
+        st.caption("Periode = tinggal di rasi × ticker. Kolom *saat masuk* = swing dalam ±1 hari dari momen masuk rasi.")
+    else:
+        rt = t["retro"][t["retro"]["planet"] == name]
+        g = rt.groupby("Tag", sort=False).agg(periode=("start", "nunique"), tickers=("tickers", "max"),
+                                             n=("tickers", "sum"), chg=("chg_sum", "sum"), up=("up", "sum"),
+                                             down=("down", "sum"), tc=("trend_changed", "sum")).reset_index()
+        g = g.assign(avg=g["chg"] / g["n"], pu=100 * g["up"] / g["n"], pdn=100 * g["down"] / g["n"],
+                     ptc=100 * g["tc"] / g["n"])
+        g = order(g.sort_values("avg", ascending=False))
+        st.markdown(f"**{name} retrograde** · semua periode retrograde, per Tag; perubahan = Open bar pertama → "
+                    "Close bar terakhir periode")
+        st.dataframe(idn_styler(pd.DataFrame({
+            "Tag": g["Tag"], "Periode": g["periode"], "Ticker": g["tickers"], "Periode × ticker": g["n"],
+            "Rata² perubahan": g["avg"], "% Naik": g["pu"], "% Turun": g["pdn"], "% Trend berubah": g["ptc"]}),
+            UV_RETRO_FMT), hide_index=True, use_container_width=True, height=620)
+
+
+def show_universe() -> None:
+    """The last Universe Backtest: a Tag's pooled report, and one event across the Tags.
+    A User sees no planet aspects; every planet in Sign is shown to all roles."""
+    path = astro_tested.PATH
+    try:
+        t, info = universe_data(path.stat().st_mtime if path.exists() else 0.0)
+    except Exception as exc:   # open in Excel mid-save, ...
+        st.error(f"`{path.name}` tidak bisa dibaca: {exc}")
+        return
+    if t["event"].empty:
+        st.info("Universe Backtest belum pernah dijalankan oleh Administrator.")
+        return
+    if LIMITED:
+        t = {**t, "event": t["event"][t["event"]["kind"] != KIND_ASPECT]}
+    st.caption(f"Hasil terakhir: {info.get('Selesai (WIB)', '—')} WIB · {info.get('Ticker di-backtest', '—')} ticker · "
+               f"{info.get('Tag', '—')} Tag. {info.get('Cara uji', '')}")
+    t1, t2 = st.tabs(["🏷️ Tag", "✨ Event"])
+    with t1:
+        universe_tag_report(t)
+    with t2:
+        universe_event_report(t)
+
+
+def _start_universe() -> None:
+    if universe.start_universe(f"manual · {auth_user}"):
+        log_activity("Universe Backtest", "mulai")
+
+
+@st.fragment(run_every=3)
+def universe_progress() -> None:
+    prog = universe.progress()
+    if prog.get("running"):
+        total = max(prog.get("total", 0), 1)
+        st.progress(prog.get("done", 0) / total,
+                    text=f"Backtest {prog.get('done', 0)}/{total} · {prog.get('current', '')} "
+                         f"(mulai {prog.get('started', '')} WIB)")
+        st.session_state["uv_was_running"] = True
+    elif st.session_state.pop("uv_was_running", False):
+        st.rerun()   # finished: redraw the whole tab with the new result
+
+
+def render_db_universe() -> None:
+    """Administrator > Database > Universe Backtest: run it, then the result."""
+    prog = universe.progress()
+    b = st.columns([1.4, 4], vertical_alignment="center")
+    b[0].button("🌐 Run Universe Backtest", key="uv_run", type="primary", width="stretch",
+                disabled=bool(prog.get("running")), on_click=_start_universe)
+    b[1].caption("Backtest astro semua file harga di Tag DB (±1 detik per ticker, berjalan di latar belakang; "
+                 "halaman boleh ditinggal). Event lolos per ticker masuk sheet **Astro Tested Event**, hasil gabungan "
+                 f"per Tag ke sheet **Universe Event / Sign / Retro** di `{astro_tested.PATH.name}`.")
+    universe_progress()
+    if prog.get("error") and not prog.get("running"):
+        st.error(f"Universe Backtest gagal: {prog['error']}")
+    elif (last := prog.get("last")) and not prog.get("running"):
+        st.success(f"Selesai {last['finished']} WIB: **{last['tested']}** ticker di-backtest ({last['seconds']:.0f} dtk), "
+                   f"**{idn(last['rows'], '{:,}')}** event lolos per ticker" + (f", **{last['tags']}** Tag." if "tags" in last else ".")
+                   + (f" Dilewati {last['skipped']}." if last["skipped"] else "")
+                   + (f" Gagal: {', '.join(last['failed_list'])}." if last["failed"] else ""))
+    st.divider()
+    show_universe()
+
+
 def render_database() -> None:
     """Administrator view: price database in data/ (auto update, file list, downloader)."""
     if not is_admin(auth_user):
         st.error("Menu ini hanya untuk administrator.")
         return
-    tabs = st.tabs(["🔄 Auto update", "📋 Daftar file", "⬇️ Download OHLCV"])
+    tabs = st.tabs(["🔄 Auto update", "📋 Daftar file", "🌐 Universe Backtest", "⬇️ Download OHLCV"])
     with tabs[0]:
         db_update_panel()
     with tabs[1]:
         render_db_files()
     with tabs[2]:
+        render_db_universe()
+    with tabs[3]:
         render_db_download()
 
 
@@ -1501,14 +1853,14 @@ NAV_TIME_GEOMETRY, NAV_ASTRONOMY = TOOLS[0][0], TOOLS[1][0]
 TG_VIEWS = [("🧮 Calculator", "tg"), ("📊 Backtest", "tg_backtest")]
 NAV_GROUPS = [
     ("tg", NAV_TIME_GEOMETRY, TG_VIEWS),
-    ("astro", NAV_ASTRONOMY, [(label, view) for label, view, _, _ in ASTRO_VIEWS]),
+    ("astro", NAV_ASTRONOMY, [(label, view) for label, view, _, _ in ASTRO_VIEWS if view_allowed(view)]),
     ("gann", "📐 Gann", []),      # not built yet: a single "Coming Soon" page
     ("bazi", "☯️ BaZi", []),
 ]
 COMING_SOON = {"gann", "bazi"}
 if is_admin(auth_user):
     NAV_GROUPS.append(("admin", "🛡️ Administrator", [   # administrator only
-        ("📜 User Log", "userlog"), ("👥 Manage Account", "accounts"), ("🔓 Release Token", "release"),
+        ("📜 User Log", "userlog"), ("👥 Manage Account", "accounts"),
         ("🗄️ Database", "database")]))
 
 
@@ -1638,11 +1990,13 @@ BUSY_HTML = (LOADER_HTML.replace("<style>", "<style>" + BUSY_CSS, 1)
              .replace("{text}", "Program sedang berjalan, mohon tunggu…"))
 
 
-def prepare_new_data(tagged: pd.DataFrame, name: str) -> None:
-    """New chart data: drop the old Astronomy backtest result, then run the Time Geometry
-    backtest on the new data and apply its setting to the Calculator."""
-    for key in ("backtest", "tg_backtest", "tg_weights", "tg_weights_notice"):
+def prepare_new_data(tagged: pd.DataFrame, name: str, market: str) -> None:
+    """New chart data: drop the old backtest results, run the default Astronomy backtest (Backtest
+    or Backtest Beta, by the data's timeframe), then the Time Geometry backtest, whose setting
+    goes to the Calculator."""
+    for key in ("backtest", "backtest_beta", "tg_backtest", "tg_weights", "tg_weights_notice"):
         st.session_state.pop(key, None)
+    auto_astro_backtest(tagged, name, market)
     period = int(st.session_state.get("tgbt_period", 1))
     try:
         result = run_tg_backtest(swings_tagged(tagged, period), history=TG_LAST_N)
@@ -1720,7 +2074,7 @@ def load_data_menu() -> None:
         log_activity("Load data gagal", f"{name}: {exc}")
         loader.empty()
         return
-    prepare_new_data(tagged, name)
+    prepare_new_data(tagged, name, market)
     st.session_state.update(df=tagged, name=name, market=market)
     st.session_state.pop("error", None)
     log_activity("Load data", f"{name} · {MARKETS[market]}")
@@ -1797,13 +2151,16 @@ def open_stock_from_calendar() -> None:
         return
     if not re.fullmatch(r"[A-Z0-9]{2,8}", code):
         return
+    if not view_allowed("calendar"):   # the Calendar is not open to this account
+        log_activity("Akses ditolak", f"Calendar → {code}")
+        return
     loader = show_loader(f"Mengunduh {code} dari Yahoo Finance…")
     try:
         path = download_full_history(code, DATA_DIR)
         tagged = tag_bars(load_ohlc_csv(path))
         CACHE_DIR.mkdir(exist_ok=True)
         tagged.to_csv(CACHE_DIR / f"{path.stem}_tags.csv", index=False)
-        prepare_new_data(tagged, path.stem)
+        prepare_new_data(tagged, path.stem, "ihsg")
     except Exception as exc:
         st.session_state["error"] = f"Gagal download **{code}** dari Yahoo Finance: {exc}"
         return
@@ -1811,7 +2168,7 @@ def open_stock_from_calendar() -> None:
         loader.empty()
     log_activity("Load dari Calendar", f"{path.stem} · IHSG")
     st.session_state.update(df=tagged, name=path.stem, market="ihsg", nav_sel="backtest",
-                            nav_open_astro=True, bt_autorun=True)
+                            nav_open_astro=True)
     st.session_state.pop("error", None)
 
 
@@ -1882,12 +2239,14 @@ else:
 st.divider()
 page = TIME_GEOMETRY_PAGE if nav == NAV_TIME_GEOMETRY else ASTRONOMY_PAGE
 st.subheader(f"{nav} · {nav_view_label}" if nav_view_label else nav)
-if nav_view == "userlog":
+if not view_allowed(nav_view):   # reached without the menu (edited state, old link, role just changed)
+    log_activity("Akses ditolak", nav_view)
+    st.session_state["nav_sel"] = "tg"
+    st.error("⛔ Anda tidak punya akses ke halaman ini.")
+elif nav_view == "userlog":
     render_user_log()
 elif nav_view == "accounts":
     render_manage_account()
-elif nav_view == "release":
-    render_release_token()
 elif nav_view == "database":
     render_database()
 elif nav_view in COMING_SOON:
@@ -1930,6 +2289,9 @@ else:
         render_backtest()
     elif view == "backtest_beta":
         render_backtest(beta=True)
+    elif view == "universe":
+        st.markdown("#### Universe Backtest · ticker dan Tag yang dipengaruhi event astro")
+        show_universe()
     else:
         html = page.read_text(encoding="utf-8")
         with loading("Memuat halaman…", delay=0.6):
