@@ -610,7 +610,7 @@ def render_backtest() -> None:
     st.markdown("Event astronomi mana yang paling sering jatuh dekat swing"
                 + (f" **{st.session_state['name']}**." if "name" in st.session_state else "."))
     if "df" not in st.session_state:
-        st.info("Load data dulu lewat **📂 Load Data** di sidebar. Backtest memakai data chart yang sedang ditampilkan.")
+        st.info("Pilih dan load data dulu di bagian **Mulai** di atas. Backtest memakai data yang sedang dibuka.")
         return
     df, name = st.session_state["df"], st.session_state["name"]
     if is_daily(df):
@@ -1032,7 +1032,7 @@ def render_tg_backtest() -> None:
     """Time Geometry > Backtest: a confirmation, then the Calculator setting scored
     on the loaded chart (points per var F, +-1 bar on/off, cross factor)."""
     if "df" not in st.session_state:
-        st.info("Load data dulu lewat **📂 Load Data** di sidebar. Backtest memakai data chart yang sedang ditampilkan.")
+        st.info("Pilih dan load data dulu di bagian **Mulai** di atas. Backtest memakai data yang sedang dibuka.")
         return
     df, name, market = st.session_state["df"], st.session_state["name"], st.session_state["market"]
     daily = is_daily(df)
@@ -1803,42 +1803,9 @@ def ticker_symbols(mtime: float) -> dict[str, str]:
         return {}
 
 
-def load_data_menu() -> None:
-    """Folder/upload picker and the two load buttons. On success the app reruns
-    so the (then collapsed) menu and the chart show the new data."""
-    source = st.radio("Sumber CSV", ["Folder data/", "Upload file"], horizontal=True)
-    chosen = None
-    if source == "Folder data/":
-        files = sorted(DATA_DIR.glob("*.csv")) if DATA_DIR.exists() else []
-        if files:
-            names = ticker_names(tag_db_mtime())
-            pick = st.selectbox("Pilih file", files, placeholder="Cari kode atau nama ticker",
-                                format_func=lambda p: f"{p.stem} - {names[p.name]}" if names.get(p.name) else p.name)
-            auto_update = st.checkbox("🔄 Update dari Yahoo Finance saat Load", value=True, key="auto_update",
-                                      help="Bar tanggal terakhir di file diganti data Yahoo, lalu bar yang lebih "
-                                           "baru ditambahkan. Baris lama tidak diubah.")
-            market = load_buttons()
-            if market:
-                loader = show_loader(f"Memuat {pick.stem}…")
-                st.session_state.pop("update_msg", None)
-                if auto_update:
-                    res = update_price_file(pick, symbol=ticker_symbols(tag_db_mtime()).get(pick.name))
-                    st.session_state["update_msg"] = update_message(pick.stem, res)
-                chosen = (pick.stem, pick.read_bytes(), market)
-        else:
-            st.info(f"Belum ada file .csv di folder:\n\n`{DATA_DIR}`")
-    else:
-        up = st.file_uploader("Pilih file CSV", type=["csv"])
-        if up is not None:
-            market = load_buttons()
-            if market:
-                loader = show_loader(f"Memuat {Path(up.name).stem}…")
-                chosen = (Path(up.name).stem, up.getvalue(), market)
-    st.caption("Kolom: Date, Open, High, Low, Close (Volume opsional).")
-
-    if chosen is None:
-        return
-    name, content, market = chosen
+def load_data(name: str, content: bytes, market: str, loader) -> None:
+    """Tag the bars of `content`, keep them as the chart data, and rerun so every tool shows
+    them. On failure the reason goes to the sidebar and nothing changes."""
     try:
         tagged = tag_bars(load_ohlc_csv(content))
         CACHE_DIR.mkdir(exist_ok=True)
@@ -1853,6 +1820,148 @@ def load_data_menu() -> None:
     st.session_state.pop("error", None)
     log_activity("Load data", f"{name} · {MARKETS[market]}")
     st.rerun()
+
+
+def load_file(pick: Path, market: str, auto_update: bool) -> None:
+    """Load a file from data/, first bringing it up to date from Yahoo Finance when asked."""
+    loader = show_loader(f"Memuat {pick.stem}…")
+    st.session_state.pop("update_msg", None)
+    if auto_update:
+        res = update_price_file(pick, symbol=ticker_symbols(tag_db_mtime()).get(pick.name))
+        st.session_state["update_msg"] = update_message(pick.stem, res)
+    load_data(pick.stem, pick.read_bytes(), market, loader)
+
+
+UPDATE_HELP = ("Bar tanggal terakhir di file diganti data Yahoo, lalu bar yang lebih baru ditambahkan. "
+               "Baris lama tidak diubah.")
+CSV_COLUMNS_NOTE = "Kolom: Date, Open, High, Low, Close (Volume opsional)."
+
+
+def load_data_menu() -> None:
+    """Sidebar loader once data is loaded: folder/upload picker and the two load buttons.
+    On success the app reruns so the (then collapsed) menu and the chart show the new data."""
+    source = st.radio("Sumber CSV", ["Folder data/", "Upload file"], horizontal=True)
+    if source == "Folder data/":
+        files = data_files()
+        if files:
+            names = ticker_names(tag_db_mtime())
+            pick = st.selectbox("Pilih file", files, placeholder="Cari kode atau nama ticker",
+                                format_func=lambda p: f"{p.stem} - {names[p.name]}" if names.get(p.name) else p.name)
+            auto_update = st.checkbox("🔄 Update dari Yahoo Finance saat Load", value=True, key="auto_update",
+                                      help=UPDATE_HELP)
+            market = load_buttons()
+            if market:
+                load_file(pick, market, auto_update)
+        else:
+            st.info(f"Belum ada file .csv di folder:\n\n`{DATA_DIR}`")
+    else:
+        up = st.file_uploader("Pilih file CSV", type=["csv"])
+        if up is not None:
+            market = load_buttons()
+            if market:
+                load_data(Path(up.name).stem, up.getvalue(), market, show_loader(f"Memuat {Path(up.name).stem}…"))
+    st.caption(CSV_COLUMNS_NOTE)
+
+
+def data_files() -> list[Path]:
+    return sorted(DATA_DIR.glob("*.csv")) if DATA_DIR.exists() else []
+
+
+def is_idx_file(path: Path, symbols: dict[str, str]) -> bool:
+    """A BEI stock: Tag DB gives it a .JK symbol, or (not in Tag DB) its name is a 4-letter code.
+    The IHSG index itself (^JKSE) counts too: it follows the BEI calendar."""
+    if path.stem.upper() in ("^JKSE", "JKSE"):
+        return True
+    sym = symbols.get(path.name)
+    return sym.endswith(".JK") if sym else len(path.stem) == 4 and path.stem.isalpha() and path.stem.isupper()
+
+
+_DAYS_ID = ("Sen", "Sel", "Rab", "Kam", "Jum", "Sab", "Min")
+_MONTHS_ID = ("Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des")
+
+
+def day_label(ts: pd.Timestamp) -> str:
+    """Rab, 09 Des 26"""
+    return f"{_DAYS_ID[ts.weekday()]}, {ts.day:02d} {_MONTHS_ID[ts.month - 1]} {ts:%y}"
+
+
+def last_bar_date(path: Path) -> pd.Timestamp | None:
+    """Date of the file's last row, read from its tail only."""
+    try:
+        with path.open("rb") as f:
+            f.seek(0, 2)
+            f.seek(max(0, f.tell() - 400))
+            last = f.read().decode("utf-8", "ignore").strip().splitlines()[-1]
+        return pd.Timestamp(last.split(",")[0].strip())
+    except Exception:
+        return None
+
+
+def recent_loads(limit: int = 6) -> list[tuple[Path, str]]:
+    """(file, market) of the signed-in user's latest loads from data/, newest first, from the User Log."""
+    by_label = {v: k for k, v in MARKETS.items()}
+    try:
+        log = read_log(users=[auth_user], actions=["Load data", "Load dari Calendar"],
+                       start=(now_wib() - pd.Timedelta(days=120)).date())
+    except Exception:
+        return []
+    out, seen = [], set()
+    for detail in log["detail"]:
+        name, _, label = str(detail).rpartition(" · ")
+        path = DATA_DIR / f"{name}.csv"
+        if name in seen or label not in by_label or not path.exists():
+            continue
+        seen.add(name)
+        out.append((path, by_label[label]))
+        if len(out) == limit:
+            break
+    return out
+
+
+START_SOURCES = ("🇮🇩 Saham IHSG", "🌐 Komoditas global", "⬆ Upload CSV")
+
+
+def render_start() -> None:
+    """Main area before any data is loaded: pick a stock or commodity and load it."""
+    st.caption("MULAI")
+    st.markdown("## Pilih saham atau komoditas untuk mulai")
+    st.markdown("Semua alat bekerja dari data harga yang Anda load di sini.")
+    with st.container(border=True, key="cg_start"):
+        st.session_state.setdefault("start_src", START_SOURCES[0])
+        src = st.segmented_control("Sumber", START_SOURCES, key="start_src",
+                                   label_visibility="collapsed") or START_SOURCES[0]
+        if src == START_SOURCES[2]:
+            up = st.file_uploader("Pilih file CSV", type=["csv"], help=CSV_COLUMNS_NOTE)
+            market = st.radio("Kalender pasar", list(MARKETS), format_func=MARKETS.get, horizontal=True,
+                              help="IHSG: libur BEI dilewati di Time Geometry. Global: tanpa libur bursa.")
+            if st.button("Load " + (Path(up.name).stem if up else "file"), type="primary", disabled=up is None):
+                load_data(Path(up.name).stem, up.getvalue(), market, show_loader(f"Memuat {Path(up.name).stem}…"))
+            st.caption(CSV_COLUMNS_NOTE)
+        else:
+            market = "ihsg" if src == START_SOURCES[0] else "global"
+            symbols, names = ticker_symbols(tag_db_mtime()), ticker_names(tag_db_mtime())
+            files = [f for f in data_files() if is_idx_file(f, symbols) == (market == "ihsg")]
+            if not files:
+                st.info(f"Belum ada file .csv untuk pasar ini di folder:\n\n`{DATA_DIR}`")
+            else:
+                pick = st.selectbox("Pilih " + ("emiten" if market == "ihsg" else "komoditas"), files,
+                                    key=f"start_pick_{market}", placeholder="Cari kode atau nama",
+                                    format_func=lambda p: f"{p.stem} · {names[p.name]}" if names.get(p.name) else p.stem)
+                last = last_bar_date(pick)
+                if last is not None:
+                    st.caption(f"Data s/d {day_label(last)}")
+                auto_update = st.checkbox("Perbarui dari Yahoo Finance sebelum load", value=True,
+                                          key="start_update", help=UPDATE_HELP)
+                if st.button(f"Load {pick.stem}", type="primary", key="start_go"):
+                    load_file(pick, market, auto_update)
+    recent = recent_loads()
+    if recent:
+        st.markdown("##### Terakhir dibuka")
+        cols = st.columns(6)   # fixed width, however few there are
+        for col, (path, market) in zip(cols, recent):
+            if col.button(f"**{path.stem}**  \n{MARKETS[market]}", key=f"recent_{path.stem}",
+                          use_container_width=True, help=f"Load {path.stem} lagi (diperbarui dari Yahoo Finance)"):
+                load_file(path, market, True)
 
 
 NAV_CSS = """<style>
@@ -1970,8 +2079,9 @@ with st.sidebar:
         st.text_input("bridge", key="cg_bridge_in", on_change=open_stock_from_calendar,
                       label_visibility="collapsed")
     loaded = "df" in st.session_state
-    with st.expander("📂 Load Data", expanded=not loaded):
-        load_data_menu()
+    if loaded:   # before that, the start screen in the main area loads the data
+        with st.expander("📂 Ganti data"):
+            load_data_menu()
 
     if "error" in st.session_state:
         st.error(st.session_state["error"])
@@ -1996,9 +2106,7 @@ if st.session_state.get("logged_view") != nav_view:   # one row per menu change,
 
 # ---------------------------------------------------------------- main
 if "df" not in st.session_state:
-    st.title("ChronoGaze")
-    st.write("Buka **📂 Load Data** di sidebar kiri, pilih file CSV, lalu klik "
-             "**Load Saham IHSG** untuk emiten BEI atau **Load Komoditas Global** untuk emas, forex, crypto.")
+    render_start()
 else:
     # Tool first: the chart folds into one bar above the chosen tool. Its open/closed state is
     # kept for the session, and while folded the chart isn't built at all. The chart and the
