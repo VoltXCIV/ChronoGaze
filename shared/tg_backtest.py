@@ -210,18 +210,28 @@ def rank_hits(steps: list, weights: np.ndarray, cross: float, tw: float,
     return top1, topn
 
 
-def run_tg_backtest(tagged: pd.DataFrame, history: int = HISTORY) -> dict:
+def tol_option_label(tw: float) -> str:
+    return "OFF" if not tw else f"{tw:g}x bobot F Var"
+
+
+def run_tg_backtest(tagged: pd.DataFrame, history: int = HISTORY, on_progress=None) -> dict:
     """Walk-forward backtest of the Calculator's settings on `tagged` (needs Date and Tag).
 
     Returns {"meta", "rows" (one per F, then the cross factor: weight, hits, projections, rate;
     for the chosen +-1 setting), "tolerance" (on, tw = the chosen setting, "options": Top 1 / Top 5
     hits of every setting, and the hits per date exact vs one bar beside),
     "setting" (the form the Calculator takes: ratios, tolOn, tolW, cross)}.
+
+    `on_progress(done, total, text)`, when given, is called before each stage and once at the end.
     """
+    total = 1 + len(TOL_OPTIONS)
+    report = on_progress or (lambda done, total, text: None)
+    report(0, total, "Menyusun swing dan proyeksi")
     pts, steps = _walk_steps(tagged, history)
     counts = _counts(steps)
     options, fits = [], {}
-    for tw in TOL_OPTIONS:
+    for i, tw in enumerate(TOL_OPTIONS, start=1):
+        report(i, total, f"Menguji ±1 bar: {tol_option_label(tw)}")
         fit = setting_weights(steps, tw, counts)
         top1, topn = rank_hits(steps, fit["weights"], fit["cross"], tw) if fit else (0, 0)
         fits[tw] = fit
@@ -249,4 +259,5 @@ def run_tg_backtest(tagged: pd.DataFrame, history: int = HISTORY) -> dict:
     dates = tagged["Date"]
     meta = {"bars": len(tagged), "swings": len(pts), "steps": len(steps), "history": history,
             "first": dates.iloc[0], "last": dates.iloc[-1], "same_rate": fit["same_rate"]}
+    report(total, total, "Selesai")
     return {"meta": meta, "rows": rows, "tolerance": tolerance, "setting": setting}

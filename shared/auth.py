@@ -88,6 +88,14 @@ def locked_for(username: str, now: float | None = None) -> float:
     return 0.0
 
 
+def attempts_left(username: str, now: float | None = None) -> int:
+    """Failed attempts this username may still make before the lockout."""
+    now = time.time() if now is None else now
+    with _fails_lock:
+        recent = [t for t in _fails.get(username, []) if now - t < LOCK_SECONDS]
+    return max(0, MAX_FAILS - len(recent))
+
+
 def check_login(username: str, password: str, users: dict[str, str] | None = None) -> bool:
     """True when the pair matches an account. Counts failures for the lockout."""
     users = load_users() if users is None else users
@@ -270,8 +278,16 @@ def update_account(old: str, new: str, password: str | None = None, users_path: 
 
 LOGIN_CSS = """<style>
 [data-testid="stSidebar"], [data-testid="stSidebarCollapsedControl"], [data-testid="stHeader"], [data-testid="stToolbar"] { display: none; }
-.block-container { max-width: 380px; padding-top: 18vh; }
+.block-container { max-width: 900px; padding-top: 14vh; }
 .st-key-cg_dev_in { display: none !important; }
+.cg-brand { font:700 15px 'Space Grotesk', Inter, sans-serif; letter-spacing:.02em; color:#e8b931; margin-bottom:28px; }
+.cg-brand i { display:inline-block; width:10px; height:10px; border-radius:50%; background:#e8b931; margin-right:8px; }
+.cg-pitch h1 { font:700 40px/1.1 'Space Grotesk', Inter, sans-serif; margin:0 0 16px; padding:0; }
+.cg-pitch p { color:#a3acba; font-size:16px; line-height:1.6; margin:0; max-width:400px; }
+.cg-ver { color:#a3acba; font-size:13px; margin-top:40px; }
+.st-key-login_card { animation:cg-view .25s ease-out both; }
+@media (prefers-reduced-motion: reduce) { .st-key-login_card { animation:none; } }
+@media (max-width: 640px) { .block-container { padding-top: 6vh; } .cg-pitch h1 { font-size:30px; } .cg-ver { margin-top:16px; } }
 </style>"""
 
 
@@ -290,29 +306,36 @@ def require_login() -> str:
 
     st.markdown(LOGIN_CSS, unsafe_allow_html=True)
     components.html(DEVICE_JS, height=0)
-    st.markdown("<h2 style='text-align:center;margin-bottom:0'>ChronoGaze</h2>"
-                f"<p style='text-align:center;opacity:.6;font-size:.85rem;margin:0 0 1rem'>{version_label()}</p>",
-                unsafe_allow_html=True)
-    with st.form("login", border=True):
+    pitch, card = st.columns([1.15, 1], gap="large")
+    pitch.markdown(
+        "<div class='cg-pitch'><div class='cg-brand'><i></i>ChronoGaze</div>"
+        "<h1>Kapan swing berikutnya datang?</h1>"
+        "<p>Proyeksi waktu swing saham BEI dan komoditas global dari Time Geometry dan siklus astronomi, "
+        f"lengkap dengan backtest.</p><div class='cg-ver'>ChronoGaze {version_label()}</div></div>",
+        unsafe_allow_html=True)
+    with card.container(key="login_card"), st.form("login", border=True):
+        st.markdown("#### Masuk")
+        st.caption("Akun dibuat oleh administrator.")
         username = st.text_input("Username", autocomplete="username")
         password = st.text_input("Password", type="password", autocomplete="current-password")
         form_token = st.text_input("device", key="cg_dev_in", label_visibility="collapsed")
-        submitted = st.form_submit_button("Login", type="primary", width="stretch")
+        submitted = st.form_submit_button("Masuk", type="primary", width="stretch")
+    note = card.empty()   # errors show inside the sign-in column, under the button
 
     if submitted:
         name = username.strip()
         wait = locked_for(name)
         if wait > 0:
             log_event(name, "Login diblokir", "terlalu banyak percobaan gagal", client_ip())
-            st.error(f"Terlalu banyak percobaan gagal. Coba lagi dalam {int(wait) + 1} detik.")
+            note.error(f"Terlalu banyak percobaan gagal. Coba lagi dalam {int(wait) + 1} detik.")
         elif name and password and check_login(name, password):
             device = check_device(name, valid_token(form_token) or device_token())
             if device == "other":
                 log_event(name, "Login ditolak", "device lain", client_ip())
-                st.error(DEVICE_MSG)
+                note.error(DEVICE_MSG)
             elif device == "missing":
                 log_event(name, "Login ditolak", "browser tanpa token device (cookie)", client_ip())
-                st.error("Device belum terbaca. Tunggu sebentar lalu klik Login lagi. Bila masih muncul, "
+                note.error("Device belum terbaca. Tunggu sebentar lalu klik Masuk lagi. Bila masih muncul, "
                          "pastikan JavaScript dan cookie aktif di browser ini.")
             else:
                 if device == "bound":
@@ -323,7 +346,9 @@ def require_login() -> str:
         else:
             if name:
                 log_event(name, "Login gagal", "username atau password salah", client_ip())
-            st.error("Username atau password salah.")
+            left = attempts_left(name) if name else MAX_FAILS
+            note.error("Username atau password salah."
+                     + (f" Sisa {left} percobaan sebelum dikunci {LOCK_SECONDS // 60} menit." if name and left else ""))
     st.stop()
 
 

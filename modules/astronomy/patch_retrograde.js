@@ -28,8 +28,8 @@
   page.innerHTML = `
     <header>
       <h1>Planet <em>Retrograde</em></h1>
-      <p class="lede">Retrograde periods of the selected planets that overlap the chosen date range.
-        The list updates as soon as you change the dates or the planets.</p>
+      <p class="lede">Periode retrograde planet terpilih yang beririsan dengan rentang tanggal.
+        Daftar langsung diperbarui saat tanggal atau planet diubah.</p>
     </header>
     <section class="panel">
       <form class="seek-form" id="rtForm" onsubmit="return false">

@@ -61,13 +61,13 @@
       const tags = sign => (SECTORS[sign] || '').split(';').map(x => x.trim()).filter(Boolean);
       const line = (from, to, sign, lead) => {
         const t = tags(sign);
-        return `<li><div class="hd"><span>${lead} <b>${sign}</b> — favoured sectors:</span>` +
+        return `<li><div class="hd"><span>${lead} <b>${sign}</b> — sektor yang diuntungkan:</span>` +
           `<span class="p">${fmt(from)} – ${fmt(to)}</span></div>` +
           (t.length ? `<div class="chips">${t.map(x => `<span>${x}</span>`).join('')}</div>`
-                    : '<div class="none">No sectors listed for this sign.</div>') + '</li>';
+                    : '<div class="none">Belum ada sektor untuk rasi ini.</div>') + '</li>';
       };
-      box.innerHTML = line(start, end, SIGNS[s], 'The Moon is in') +
-                      line(end, after, SIGNS[(s + 1) % 12], 'Next, the Moon enters');
+      box.innerHTML = line(start, end, SIGNS[s], 'Bulan sedang di') +
+                      line(end, after, SIGNS[(s + 1) % 12], 'Berikutnya, Bulan masuk');
     } catch (e) {
       box.innerHTML = `<li>Gagal menghitung posisi bulan: ${e.message}</li>`;
     }

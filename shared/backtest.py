@@ -433,28 +433,39 @@ def summarize_signs(periods: pd.DataFrame, ingress: pd.DataFrame) -> pd.DataFram
 
 # ---------------------------------------------------------------- run + storage
 def run_backtest(tagged: pd.DataFrame, start, end, window: int = 1, threshold: float = 60.0,
-                 min_samples: int = 10, eph: dict | None = None, tf: pd.Timedelta | None = None) -> dict:
+                 min_samples: int = 10, eph: dict | None = None, tf: pd.Timedelta | None = None,
+                 on_progress=None) -> dict:
     """`tf` is the candle length (default 1 day); the window is +/- `window` candles of that length.
-    Bar times must be WIB, like the event times."""
+    Bar times must be WIB, like the event times.
+
+    `on_progress(done, total, text)`, when given, is called before each stage and once at the end."""
+    total = 5
+    report = on_progress or (lambda done, total, text: None)
     start, end = pd.Timestamp(start).normalize(), pd.Timestamp(end).normalize()
     data = tagged[(tagged["Date"] >= start) & (tagged["Date"] < end + pd.Timedelta(days=1))].reset_index(drop=True)
     if len(data) < 5:
         raise ValueError("rentang tanggal terlalu pendek (butuh minimal 5 bar)")
+    report(0, total, "Mencari event aspek, fase bulan dan stasioner")
     eph = eph if eph is not None else load_ephemeris()
     events = find_events(eph, start, end)
     cal = _calendar(data, tf)
+    report(1, total, f"Mencocokkan {len(events):,} event dengan swing".replace(",", "."))
     hits, baseline, base_days = evaluate(data, events, window, cal)
     summary = summarize(hits, baseline, threshold, min_samples)
+    report(2, total, "Menghitung periode retrograde")
     states = trend_states(data)
     retro = evaluate_retro(data, retro_periods(eph, start, end), states, cal)
     # planet in sign: every stay, plus the swing rate around each ingress
+    report(3, total, "Menghitung planet di rasi")
     stays = sign_periods(eph, start, end)
     signs = evaluate_sign_periods(data, stays, states, cal)
     ing_events = pd.DataFrame({"event": stays["planet"] + " enters " + stays["sign"], "kind": KIND_INGRESS,
                                "time": stays["start"], "date": stays["start"].dt.normalize()})
+    report(4, total, "Menghitung ingress planet")
     ing_hits, _, _ = evaluate(data, ing_events, window, cal)
     ingress = summarize(ing_hits, baseline, threshold, min_samples)
     sign_summary = summarize_signs(signs, ingress)
+    report(total, total, "Selesai")
     meta = {"start": start.strftime("%Y-%m-%d"), "end": end.strftime("%Y-%m-%d"), "window": int(window),
             "threshold": float(threshold), "min_samples": int(min_samples), "bars": len(data),
             "timeframe_min": cal.tf.total_seconds() / 60, "timeframe": timeframe_label(cal.tf),

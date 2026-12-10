@@ -194,3 +194,12 @@ def test_cross_interval_is_last():
 def test_too_few_swings():
     with pytest.raises(ValueError):
         run_tg_backtest(tagged_from({1: "SH", 3: "SL"}, 5))
+
+
+def test_progress_reports_each_stage_in_order():
+    calls = []
+    run_tg_backtest(regular_cycles(), on_progress=lambda done, total, text: calls.append((done, total, text)))
+    done = [c[0] for c in calls]
+    assert done == sorted(done) and done[0] == 0 and done[-1] == calls[-1][1]
+    assert len(calls) == calls[-1][1] + 1          # start, one per +-1 setting, end
+    assert any("OFF" in c[2] for c in calls)

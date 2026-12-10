@@ -174,3 +174,11 @@ def test_mt5_server_time_to_wib_follows_us_dst():
     # July: NY 17:00 EDT = 21:00 UTC = 04:00 WIB; December: NY 17:00 EST = 22:00 UTC = 05:00 WIB
     assert list(times_to_wib(t, TZ_MT5)) == list(pd.to_datetime(["2025-07-10 04:00", "2025-12-10 05:00"]))
     assert times_to_wib(t, 0).iloc[0] == pd.Timestamp("2025-07-10 07:00")
+
+
+def test_run_reports_progress_to_the_end():
+    calls = []
+    run_backtest(_tagged(), "2024-01-01", "2024-01-16", window=1, threshold=60, min_samples=1,
+                 on_progress=lambda done, total, text: calls.append((done, total)))
+    assert [d for d, _ in calls] == sorted(d for d, _ in calls)
+    assert calls[0][0] == 0 and calls[-1][0] == calls[-1][1]
