@@ -2741,7 +2741,9 @@ if st.session_state.pop("cg_close_menu", False):
     with st.container(key="cg_close_menu_js"):
         components.html(CLOSE_MENU_JS, height=0)
 changing = "df" in st.session_state and st.session_state.get("cg_change_data")
-if "df" not in st.session_state or changing:
+# Pages that use no price data skip the start screen while nothing is loaded.
+DATA_FREE_VIEWS = {"atlas"}
+if ("df" not in st.session_state and nav_view not in DATA_FREE_VIEWS) or changing:
     render_start()
     if changing:
         st.button("Batal", key="change_cancel", on_click=lambda: st.session_state.pop("cg_change_data", None))
