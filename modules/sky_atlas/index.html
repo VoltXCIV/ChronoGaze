@@ -1,0 +1,468 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rasi &amp; planet</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;700&family=JetBrains+Mono:wght@400;600&display=swap">
+<!--
+  Astronomi › Rasi & planet. Drawn from window.CHRONOGAZE_ATLAS (shared/sky_atlas.atlas_payload):
+  a zodiac wheel with the 12 signs and today's planet positions, a detail panel for the chosen
+  sign or planet, and a list of all signs or all planets. Click anything to see its detail; the
+  chips in the detail jump between a sign and its planets. Phones (< 640px) get the detail
+  under the wheel, opened by a tap and closed with ×.
+-->
+<style>
+:root { color-scheme:dark; --bg:#0f1115; --panel:#171a21; --panel2:#1e222b; --deep:#14171d; --line:#2a2f3a; --line2:#3a4150;
+  --row:#222733; --ink:#e9ecf1; --ink2:#d5dbe4; --muted:#a3acba; --dim:#6b7380; --gold:#e8b931; --gold-ink:#f5d36b;
+  --gold-soft:#2a2410; --on-gold:#1a1406; --rx:#c3a6f5; --rx-soft:#261d3a; --st:#8fbaf8; --st-soft:#1a2740;
+  --mono:'JetBrains Mono',ui-monospace,monospace; --head:'Space Grotesk',Inter,sans-serif; }
+* { box-sizing:border-box; }
+html, body { margin:0; background:var(--bg); color:var(--ink); font:15px/1.5 Inter,system-ui,sans-serif; }
+button { font:inherit; color:inherit; }
+button:focus-visible, a:focus-visible { outline:2px solid var(--gold); outline-offset:2px; }
+#app { display:flex; flex-direction:column; gap:18px; padding:2px 2px 8px; }
+.bar { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; }
+.seg { display:flex; gap:4px; padding:4px; background:var(--panel); border:1px solid var(--line); border-radius:12px; }
+.seg button { height:36px; padding:0 18px; border:0; border-radius:8px; background:transparent; color:var(--muted); font-weight:600;
+  font-size:14px; cursor:pointer; transition:background-color .15s ease, color .15s ease; }
+.seg button:hover { color:var(--ink); }
+.seg button[aria-pressed="true"] { background:var(--gold-soft); color:var(--gold-ink); }
+.when { display:flex; align-items:center; gap:8px; font-size:13px; color:var(--muted); }
+.when::before { content:""; width:8px; height:8px; border-radius:50%; background:var(--gold); }
+.when b { font:600 13px var(--mono); color:var(--ink); }
+.grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(420px, 1fr)); gap:18px; align-items:start; }
+.card { background:var(--panel); border:1px solid var(--line); border-radius:16px; padding:18px; }
+.wheel-card { position:relative; overflow:hidden; display:flex; flex-direction:column; align-items:center; gap:14px; }
+.wheel-card > svg.sky { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; }
+.wheel { position:relative; flex:none; }
+.wheel > svg { position:absolute; inset:0; }
+.wheel button { position:absolute; padding:0; cursor:pointer; display:flex; align-items:center; justify-content:center; line-height:1;
+  transition:background-color .15s ease, border-color .15s ease, color .15s ease, transform .15s ease; }
+.wheel button:hover { transform:scale(1.08); }
+.sgn { border-radius:50%; background:var(--deep); border:1.5px solid transparent; color:var(--ink2); }
+.sgn.host { border-color:var(--gold); color:var(--gold-ink); }
+.sgn.on { background:var(--gold-soft); border-color:var(--gold); color:var(--gold-ink); }
+.pl { border:0; background:transparent; }
+.pl .dot { border-radius:50%; display:flex; align-items:center; justify-content:center; background:var(--panel2); color:var(--ink);
+  border:1.5px solid var(--dim); }
+.pl.in .dot { background:var(--gold-soft); color:var(--gold-ink); border-color:var(--gold); }
+.pl.on .dot { background:var(--gold); color:var(--on-gold); border-color:var(--gold); }
+.pl .r { position:absolute; right:0; bottom:2px; min-width:14px; height:14px; border-radius:7px; background:var(--rx-soft); color:var(--rx);
+  font:700 9px/14px Inter,sans-serif; text-align:center; }
+.center { position:absolute; display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; pointer-events:none; }
+.center .g { font-size:30px; line-height:1; color:var(--gold-ink); }
+.center b { font:700 15px var(--head); margin-top:4px; }
+.center small { font:12px var(--mono); color:var(--muted); }
+.legend { position:relative; display:flex; gap:18px; flex-wrap:wrap; justify-content:center; font-size:12px; color:var(--muted); }
+.legend span { display:flex; align-items:center; gap:6px; }
+.legend i { width:12px; height:12px; border-radius:50%; border:1.5px solid var(--line2); }
+.legend i.p { background:var(--panel2); border-color:var(--dim); }
+.rbadge { min-width:14px; height:14px; border-radius:7px; background:var(--rx-soft); color:var(--rx); font:700 9px/14px Inter,sans-serif; text-align:center; }
+.star { animation:tw var(--d, 3s) ease-in-out var(--b, 0s) infinite; }
+@keyframes tw { 0%, 100% { opacity:var(--lo, .2); } 50% { opacity:1; } }
+.shoot { opacity:0; animation:shoot 8s linear 1s infinite; }
+@keyframes shoot { 0%, 70% { opacity:0; transform:translate(0, 0); } 72% { opacity:1; } 80%, 100% { opacity:0; transform:translate(var(--sx), var(--sy)); } }
+
+#detail { display:flex; flex-direction:column; gap:18px; min-height:540px; animation:pop .2s ease-out both; }
+@keyframes pop { from { opacity:0; transform:scale(.98); } }
+.dhead { display:flex; align-items:center; gap:16px; }
+.big { width:72px; height:72px; flex:none; border-radius:50%; background:var(--gold-soft); border:1.5px solid var(--gold); color:var(--gold-ink);
+  display:flex; align-items:center; justify-content:center; font-size:36px; }
+.dhead h2 { margin:0; font:700 28px/1.1 var(--head); }
+.dhead .sub { color:var(--muted); }
+.dhead .grow { display:flex; flex-direction:column; gap:4px; flex:1; min-width:0; }
+.x { display:none; width:44px; height:44px; flex:none; border:0; border-radius:50%; background:var(--panel2); cursor:pointer; align-items:center; justify-content:center; }
+.chips { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+.pill { display:inline-flex; align-items:center; gap:6px; height:30px; padding:0 12px; border-radius:99px; background:var(--row); color:var(--ink2);
+  font-size:13px; font-weight:600; white-space:nowrap; }
+.pill.rx { background:var(--rx-soft); color:var(--rx); height:26px; font-size:12px; }
+.pill.st { background:var(--st-soft); color:var(--st); height:26px; font-size:12px; }
+.pill.plain { height:26px; font-size:12px; color:#c9d0db; }
+.chip { display:inline-flex; align-items:center; gap:8px; height:36px; padding:0 14px; border-radius:10px; border:1px solid var(--line2);
+  background:var(--panel2); font-size:13px; font-weight:600; cursor:pointer; transition:border-color .15s ease; }
+.chip.round { height:30px; border-radius:99px; background:transparent; padding:0 12px; }
+.chip:hover { border-color:var(--gold); }
+.chip .g { font-size:16px; }
+.chip .m { font-family:var(--mono); font-weight:400; color:var(--muted); }
+.boxes { display:grid; gap:12px; grid-template-columns:repeat(2, minmax(0, 1fr)); }
+.boxes.three { grid-template-columns:repeat(3, minmax(0, 1fr)); }
+.box { background:var(--bg); border:1px solid var(--line); border-radius:12px; padding:12px 14px; display:flex; flex-direction:column; gap:2px; min-width:0; }
+.box small { font-size:12px; color:var(--muted); }
+.box .v { font:600 16px var(--mono); }
+.box .t { font-size:14px; color:var(--ink2); }
+.box .now { color:var(--gold-ink); }
+.sect { display:flex; flex-direction:column; gap:8px; }
+.sect h3 { margin:0; font-size:14px; font-weight:600; color:var(--muted); }
+.tag { height:28px; display:inline-flex; align-items:center; padding:0 10px; border-radius:8px; background:var(--panel2); border:1px solid var(--line); font-size:13px; }
+.note { margin:0; font-size:12px; color:var(--muted); }
+.none { margin:0; font-size:14px; color:var(--dim); }
+.links { display:flex; gap:18px; flex-wrap:wrap; }
+.links a { color:var(--gold); text-decoration:none; font-weight:600; font-size:14px; cursor:pointer; }
+.links a:hover { color:var(--gold-ink); }
+
+.list { display:flex; flex-direction:column; gap:12px; }
+.lhead { display:flex; justify-content:space-between; align-items:baseline; gap:12px; flex-wrap:wrap; }
+.lhead h2 { margin:0; font:700 20px var(--head); }
+.lhead span { font-size:13px; color:var(--muted); }
+.cards { display:grid; grid-template-columns:repeat(auto-fill, minmax(160px, 1fr)); gap:10px; }
+.scard { display:flex; flex-direction:column; align-items:flex-start; gap:4px; padding:12px 14px; border-radius:12px; cursor:pointer; text-align:left;
+  background:var(--bg); border:1px solid var(--line); transition:border-color .15s ease; }
+.scard:hover { border-color:var(--gold); }
+.scard.on { background:var(--gold-soft); border-color:var(--gold); }
+.scard .top { display:flex; align-items:center; justify-content:space-between; width:100%; }
+.scard .top span:first-child { font-size:22px; line-height:1; }
+.scard .el { font-size:11px; color:var(--muted); }
+.scard b { font-size:15px; }
+.scard .d { font:12px var(--mono); color:var(--muted); }
+.tbl { overflow-x:auto; }
+table { width:100%; border-collapse:separate; border-spacing:0; font-size:14px; }
+th, td { padding:4px 10px; border-bottom:1px solid var(--row); text-align:left; }
+thead th { padding:8px 10px; font-size:13px; font-weight:600; color:var(--muted); border-bottom-color:var(--line); }
+tbody tr:last-child > * { border-bottom:0; }
+tbody tr { cursor:pointer; transition:background-color .15s ease; }
+tbody tr:hover { background:var(--panel2); }
+tbody tr.on { background:var(--gold-soft); }
+tbody tr.on th button { color:var(--gold-ink); }
+th button { display:flex; align-items:center; gap:10px; min-height:40px; border:0; background:transparent; font-weight:600; font-size:14px; cursor:pointer; padding:0; }
+th button span { font-size:17px; width:20px; text-align:center; }
+td.n, td.p { font-family:var(--mono); white-space:nowrap; }
+td.n { text-align:right; }
+thead th.n { text-align:right; }
+.rows { display:none; flex-direction:column; border:1px solid var(--line); border-radius:12px; overflow:hidden; }
+.rows button { display:flex; align-items:center; gap:12px; min-height:56px; padding:0 14px; border:0; border-top:1px solid var(--row);
+  background:var(--panel); cursor:pointer; text-align:left; }
+.rows button:first-child { border-top:0; }
+.rows button.on { background:var(--gold-soft); }
+.rows .g { font-size:17px; width:22px; text-align:center; flex:none; }
+.rows .nm { display:flex; flex-direction:column; flex:1; min-width:0; }
+.rows .nm b { font-size:15px; }
+.rows .nm span { font:12px var(--mono); color:var(--muted); }
+.foot { margin:0; font-size:12px; color:var(--muted); }
+
+/* phone: the detail opens under the wheel on a tap, 3 sign cards a row, planets as rows */
+@media (max-width:640px) {
+  #app { gap:14px; }
+  .seg { width:100%; display:grid; grid-template-columns:1fr 1fr; }
+  .seg button { height:40px; font-size:15px; }
+  .grid { grid-template-columns:1fr; gap:14px; }
+  .card { padding:16px; }
+  #detail { min-height:0; gap:14px; }
+  #detail.closed { display:none; }
+  .x { display:flex; }
+  .big { width:52px; height:52px; font-size:26px; }
+  .dhead { gap:12px; }
+  .dhead h2 { font-size:22px; }
+  .boxes.three { grid-template-columns:repeat(2, minmax(0, 1fr)); }
+  .boxes.three .box:last-child { grid-column:1 / -1; }
+  .links a { display:flex; align-items:center; justify-content:center; min-height:48px; flex:1; border-radius:12px; border:1px solid var(--line2); font-size:15px; }
+  .cards { grid-template-columns:repeat(3, minmax(0, 1fr)); gap:8px; }
+  .scard { padding:8px 10px; gap:2px; min-height:56px; }
+  .scard .el { display:none; }
+  .scard b { font-size:14px; }
+  .scard .d { font-size:11px; }
+  .tbl { display:none; }
+  .rows { display:flex; }
+  .legend { gap:10px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .star { animation:none; opacity:.6; } .shoot { display:none; } #detail { animation:none; }
+  .wheel button, .seg button, .chip, .scard, tbody tr { transition:none; } .wheel button:hover { transform:none; }
+}
+</style>
+</head>
+<body>
+<div id="app">
+  <div class="bar">
+    <div class="seg" role="group" aria-label="Tampilkan">
+      <button type="button" data-tab="rasi">Rasi</button>
+      <button type="button" data-tab="planet">Planet</button>
+    </div>
+    <div class="when">Posisi pada <b id="when"></b></div>
+  </div>
+  <div class="grid">
+    <section class="card wheel-card" aria-label="Roda zodiak">
+      <svg class="sky" id="sky" aria-hidden="true"></svg>
+      <div class="wheel" id="wheel"></div>
+      <div class="legend">
+        <span><i></i>Cincin luar: 12 rasi, 30° tiap rasi</span>
+        <span><i class="p"></i>Dalam: posisi planet hari ini</span>
+        <span><span class="rbadge">R</span>Retrograde</span>
+      </div>
+    </section>
+    <section class="card" id="detail" aria-live="polite" aria-label="Detail"></section>
+  </div>
+  <section class="card list" id="list"></section>
+  <p class="foot">Sifat rasi dan planet adalah tafsir astrologi tradisional, sebagai konteks untuk alat lain di ChronoGaze, bukan saran investasi.</p>
+</div>
+<script>
+(function () {
+  const D = window.CHRONOGAZE_ATLAS;
+  const app = document.getElementById('app');
+  if (!D) { app.textContent = 'Data rasi & planet tidak tersedia.'; return; }
+  const T = '︎';                       // show the zodiac and planet signs as text, never emoji
+  const NS = 'http://www.w3.org/2000/svg';
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const SIGN = Object.fromEntries(D.signs.map(s => [s.id, s]));
+  const PLANET = Object.fromEntries(D.planets.map(p => [p.id, p]));
+  const EL = { Api: 'M6 1.5 L11 10.5 L1 10.5 Z', Tanah: 'M1 1.5 L11 1.5 L6 10.5 Z M2.5 5 L9.5 5',
+               Udara: 'M6 1.5 L11 10.5 L1 10.5 Z M2.5 7 L9.5 7', Air: 'M1 1.5 L11 1.5 L6 10.5 Z' };
+  const phone = () => window.matchMedia('(max-width:640px)').matches;
+  const state = { tab: 'rasi', sel: D.selected, open: false };
+  $('when').textContent = D.when;
+
+  // ------------------------------------------------------------------ stars
+  // fixed seed: the stars stay put when the page redraws
+  const rng = seed => () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  function starEls(rnd, n, place) {
+    let s = '', g = '';
+    for (let i = 0; i < n; i++) {
+      const [x, y] = place(), big = rnd(), r = big > .88 ? 2.2 : big > .55 ? 1.5 : 1;
+      const f = rnd() > .8 ? '#f5d36b' : '#e9ecf1', lo = (.1 + rnd() * .2).toFixed(2);
+      const st = `--d:${(1.6 + rnd() * 2.8).toFixed(1)}s;--b:-${(rnd() * 4).toFixed(1)}s;--lo:${lo}`;
+      s += `<circle class="star" cx="${x}" cy="${y}" r="${r}" fill="${f}" style="${st}"></circle>`;
+      if (r > 2 && typeof x === 'number')
+        g += `<path class="star" d="M${x - 5} ${y}H${x + 5}M${x} ${y - 5}V${y + 5}" stroke="${f}" stroke-width="1" stroke-linecap="round" style="${st}"></path>`;
+    }
+    return s + g;
+  }
+  (function cardSky() {
+    const rnd = rng(11);
+    $('sky').innerHTML = starEls(rnd, 46, () => [(rnd() * 100).toFixed(1) + '%', (rnd() * 100).toFixed(1) + '%']);
+  })();
+
+  // ------------------------------------------------------------------ wheel
+  // Two layouts: the full wheel (460 px design) and the phone wheel (340 px design), each scaled
+  // to the room it has. Aries sits on the left and the signs run counter-clockwise, as on a chart.
+  const GEO = {
+    full:  { base: 460, outer: 226, ring: 174, dash: 120, hub: 66, sign: 200, signBtn: 44, rings: [140, 98], dot: 32, btn: 44, glyph: 20, pglyph: 17, label: true, stars: 52 },
+    small: { base: 340, outer: 168, ring: 128, dash: 87, hub: 22, sign: 148, signBtn: 40, rings: [104, 70, 44], dot: 28, btn: 40, glyph: 17, pglyph: 15, label: false, stars: 36 }
+  };
+  let layout = null;
+
+  function placePlanets(g, k) {
+    // each planet on the outermost ring where it doesn't touch one already placed
+    const placed = [], need = (g.dot + 4) * k;
+    const order = D.planets.slice().sort((a, b) => a.lon - b.lon);
+    const xy = (lon, r) => [-r * Math.cos(lon * Math.PI / 180), r * Math.sin(lon * Math.PI / 180)];
+    const out = {};
+    for (const p of order) {
+      let best = null, bestGap = -1;
+      for (const r of g.rings) {
+        const [x, y] = xy(p.lon, r * k);
+        const gap = Math.min(Infinity, ...placed.map(q => Math.hypot(q.x - x, q.y - y)));
+        if (gap >= need) { best = { r, x, y }; break; }
+        if (gap > bestGap) { bestGap = gap; best = { r, x, y }; }
+      }
+      placed.push(best); out[p.id] = best;
+    }
+    return out;
+  }
+
+  function buildWheel() {
+    const card = document.querySelector('.wheel-card');
+    const room = card.clientWidth - 36;
+    const g = phone() || room < 420 ? GEO.small : GEO.full;
+    const size = Math.min(g.base, room), k = size / g.base, c = size / 2;
+    const key = g.base + ':' + size;
+    if (layout && layout.key === key) return;
+    const w = $('wheel');
+    w.style.width = w.style.height = size + 'px';
+    const xy = (lon, r) => [c - r * k * Math.cos(lon * Math.PI / 180), c + r * k * Math.sin(lon * Math.PI / 180)];
+    let svg = `<svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" aria-hidden="true">`
+      + `<defs><clipPath id="field"><circle cx="${c}" cy="${c}" r="${(g.ring - 2) * k}"></circle></clipPath>`
+      + `<linearGradient id="tail" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#fff6d8" stop-opacity=".9"></stop><stop offset="1" stop-color="#f5d36b" stop-opacity="0"></stop></linearGradient></defs>`
+      + `<circle cx="${c}" cy="${c}" r="${g.outer * k}" fill="#14171d" stroke="#2a2f3a" stroke-width="1.5"></circle>`
+      + `<circle cx="${c}" cy="${c}" r="${g.ring * k}" fill="#0f1115" stroke="#2a2f3a" stroke-width="1.5"></circle>`;
+    const rnd = rng(7), rin = (g.ring - 6) * k;
+    svg += `<g clip-path="url(#field)">` + starEls(rnd, g.stars, () => {
+      const a = rnd() * 6.2832, d = Math.sqrt(rnd()) * rin;
+      return [Math.round((c + d * Math.cos(a)) * 10) / 10, Math.round((c + d * Math.sin(a)) * 10) / 10];
+    });
+    const [sx, sy] = xy(100, g.ring * .7);
+    svg += `<line class="shoot" x1="${sx}" y1="${sy}" x2="${sx + 40 * k}" y2="${sy - 20 * k}" stroke="url(#tail)" stroke-width="2" stroke-linecap="round" style="--sx:${-170 * k}px;--sy:${95 * k}px"></line></g>`;
+    svg += `<circle cx="${c}" cy="${c}" r="${g.dash * k}" fill="none" stroke="#222733" stroke-dasharray="2 6"></circle>`
+      + `<circle cx="${c}" cy="${c}" r="${g.hub * k}" fill="#171a21" stroke="#2a2f3a"></circle>`;
+    for (let i = 0; i < 12; i++) {
+      const [x1, y1] = xy(i * 30, g.ring), [x2, y2] = xy(i * 30, g.outer);
+      svg += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="#2a2f3a" stroke-width="1.5"></line>`;
+    }
+    for (const p of D.planets) {
+      const [x1, y1] = xy(p.lon, g.ring - 10), [x2, y2] = xy(p.lon, g.ring);
+      svg += `<line data-tick="${p.id}" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="#6b7380" stroke-width="2" stroke-linecap="round"></line>`;
+    }
+    svg += '</svg>';
+    let html = svg;
+    const sb = g.signBtn * k, pb = g.btn * k, dot = g.dot * k;
+    D.signs.forEach((s, i) => {
+      const [x, y] = xy(i * 30 + 15, g.sign);
+      html += `<button type="button" class="sgn" data-sign="${s.id}" aria-label="${esc(s.name)}" style="left:${x - sb / 2}px;top:${y - sb / 2}px;width:${sb}px;height:${sb}px;font-size:${g.glyph * k}px">${s.glyph}${T}</button>`;
+    });
+    const pos = placePlanets(g, k);
+    for (const p of D.planets) {
+      const x = c + pos[p.id].x, y = c + pos[p.id].y;
+      html += `<button type="button" class="pl" data-planet="${p.id}" aria-label="${esc(p.name)}, ${esc(p.deg)} ${esc(SIGN[p.sign].name)}${p.retro ? ', retrograde' : ''}" style="left:${x - pb / 2}px;top:${y - pb / 2}px;width:${pb}px;height:${pb}px">`
+        + `<span class="dot" style="width:${dot}px;height:${dot}px;font-size:${g.pglyph * k}px">${p.glyph}${T}</span>${p.retro ? '<span class="r">R</span>' : ''}</button>`;
+    }
+    if (g.label) html += `<div class="center" id="center" style="left:${c - 60 * k}px;top:${c - 60 * k}px;width:${120 * k}px;height:${120 * k}px"></div>`;
+    w.innerHTML = html;
+    layout = { key };
+    paintWheel();
+  }
+
+  function paintWheel() {
+    const selSign = SIGN[state.sel], selPlanet = PLANET[state.sel];
+    const host = selPlanet ? selPlanet.sign : null;
+    document.querySelectorAll('.sgn').forEach(b => {
+      const id = b.dataset.sign;
+      b.classList.toggle('on', id === state.sel);
+      b.classList.toggle('host', id === host);
+      b.setAttribute('aria-pressed', id === state.sel ? 'true' : 'false');
+    });
+    document.querySelectorAll('.pl').forEach(b => {
+      const p = PLANET[b.dataset.planet];
+      b.classList.toggle('on', p.id === state.sel);
+      b.classList.toggle('in', !!selSign && p.sign === state.sel);
+      b.setAttribute('aria-pressed', p.id === state.sel ? 'true' : 'false');
+    });
+    document.querySelectorAll('[data-tick]').forEach(l => l.setAttribute('stroke', l.dataset.tick === state.sel ? '#e8b931' : '#6b7380'));
+    const ctr = $('center');
+    if (ctr) {
+      const it = selSign || selPlanet;
+      const sub = selSign ? `${selSign.start}°–${selSign.start + 30}°` : `${selPlanet.deg} ${SIGN[selPlanet.sign].name.slice(0, 3)}`;
+      ctr.innerHTML = `<span class="g">${it.glyph}${T}</span><b>${esc(it.name)}</b><small>${esc(sub)}</small>`;
+    }
+  }
+
+  // ------------------------------------------------------------------ detail
+  const close = '<button type="button" class="x" data-close aria-label="Tutup"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 3l10 10M13 3L3 13"></path></svg></button>';
+  const chipPlanet = p => `<button type="button" class="chip" data-planet="${p.id}"><span class="g">${p.glyph}${T}</span>${esc(p.name)}<span class="m">${esc(p.deg)}</span></button>`;
+  const stateCls = s => s === 'Retrograde' ? 'rx' : s === 'Stasioner' ? 'st' : 'plain';
+
+  function signDetail(s) {
+    const here = D.planets.filter(p => p.sign === s.id);
+    const ruler = esc(s.rulerName) + (s.classicalName ? ` · ${esc(s.classicalName)} klasik` : '');
+    return `<div class="dhead"><span class="big" aria-hidden="true">${s.glyph}${T}</span>`
+      + `<div class="grow"><h2>${esc(s.name)}</h2><span class="sub">${esc(s.symbol)} · <span style="font-family:var(--mono)">${s.start}°–${s.start + 30}°</span> ekliptika</span></div>${close}</div>`
+      + `<div class="chips"><span class="pill"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="${EL[s.element]}" fill="none" stroke="#d5dbe4" stroke-width="1.5" stroke-linejoin="round"></path></svg>${esc(s.element)}</span>`
+      + `<span class="pill">${esc(s.mode)}</span><button type="button" class="chip round" data-planet="${s.ruler}">Penguasa: ${ruler}</button></div>`
+      + `<div class="boxes"><div class="box"><small>Matahari di ${esc(s.name)}</small><span class="v" style="font-size:15px">${esc(s.sun || '—')}</span>`
+      + `<small class="${s.sunNow ? 'now' : ''}">${esc(s.sunNote || 'Siklus ' + D.cycle)}</small></div>`
+      + `<div class="box"><small>Sifat dalam tafsir tradisional</small><span class="t">${esc(s.keys)}</span></div></div>`
+      + `<div class="sect"><h3>Sekarang di ${esc(s.name)}</h3>`
+      + (here.length ? `<div class="chips">${here.map(chipPlanet).join('')}</div>` : '<p class="none">Tidak ada planet di rasi ini hari ini.</p>') + '</div>'
+      + `<div class="sect"><h3>Sektor yang dikaitkan</h3><div class="chips" style="gap:6px">${s.sectors.map(x => `<span class="tag">${esc(x)}</span>`).join('') || '<span class="none">—</span>'}</div>`
+      + `<p class="note">Pemetaan yang sama dengan Kalender astro (rasi Bulan → sektor).</p></div>`
+      + `<div class="links" data-links><a data-go="calendar">Lihat hari Bulan di ${esc(s.name)} di Kalender →</a></div>`;
+  }
+
+  function planetDetail(p) {
+    const s = SIGN[p.sign];
+    return `<div class="dhead"><span class="big" aria-hidden="true">${p.glyph}${T}</span>`
+      + `<div class="grow"><h2>${esc(p.name)}</h2><div class="chips"><button type="button" class="chip round" data-sign="${s.id}"><span class="m" style="color:var(--ink)">${esc(p.deg)}</span>${esc(s.name)}</button>`
+      + `<span class="pill ${stateCls(p.state)}">${esc(p.state)}</span></div></div>${close}</div>`
+      + `<div class="boxes three"><div class="box"><small>Kecepatan hari ini</small><span class="v">${esc(p.speed)}</span><small>${esc(p.pct)} dari biasanya</small></div>`
+      + `<div class="box"><small>Satu putaran zodiak</small><span class="v">${esc(p.cycle)}</span><small>${esc(p.perSign)} di satu rasi</small></div>`
+      + `<div class="box"><small>Retrograde</small><span class="t" style="font-weight:600;color:var(--ink)">${esc(p.retroFreq)}</span><small>${esc(p.retroLen)}</small></div></div>`
+      + `<div class="box"><small>Sifat dalam tafsir tradisional</small><span class="t">${esc(p.keys)}</span></div>`
+      + `<div class="sect"><h3>Penguasa rasi</h3><div class="chips">${p.rules.map(r => {
+          const x = SIGN[r.sign];
+          return `<button type="button" class="chip" data-sign="${x.id}"><span class="g">${x.glyph}${T}</span>${esc(x.name)}${r.note ? `<span class="m" style="font-family:inherit">${esc(r.note)}</span>` : ''}</button>`;
+        }).join('')}</div></div>`
+      + `<div class="links" data-links><a data-go="seeker">Cari aspek ${esc(p.name)} →</a>`
+      + (p.id !== 'sun' && p.id !== 'moon' ? '<a data-go="retrograde">Jadwal retrograde →</a>' : '') + '</div>';
+  }
+
+  // Links to other ChronoGaze pages: click that page's menu button in the app around this frame.
+  // A link whose page this account can't open (no menu button) is left out.
+  function menuButton(view) {
+    try { return window.parent.document.querySelector(`.st-key-navc_${view} button`); } catch (e) { return null; }
+  }
+
+  function renderDetail() {
+    const el = $('detail');
+    const s = SIGN[state.sel], p = PLANET[state.sel];
+    el.innerHTML = s ? signDetail(s) : planetDetail(p);
+    el.setAttribute('aria-label', s ? `Detail rasi ${s.name}` : `Detail planet ${p.name}`);
+    el.querySelectorAll('[data-go]').forEach(a => { if (!menuButton(a.dataset.go)) a.remove(); else a.href = '#'; });
+    const links = el.querySelector('[data-links]');
+    if (links && !links.children.length) links.remove();
+    el.classList.toggle('closed', !state.open);
+    el.style.animation = 'none'; void el.offsetWidth; el.style.animation = '';
+  }
+
+  // ------------------------------------------------------------------ list
+  function renderList() {
+    const L = $('list');
+    if (state.tab === 'rasi') {
+      L.setAttribute('aria-label', 'Semua rasi');
+      L.innerHTML = `<div class="lhead"><h2>12 rasi</h2><span>Tanggal = Matahari di rasi itu, siklus ${esc(D.cycle)} (WIB)</span></div>`
+        + '<div class="cards">' + D.signs.map(s => `<button type="button" class="scard${s.id === state.sel ? ' on' : ''}" data-sign="${s.id}" aria-pressed="${s.id === state.sel}">`
+          + `<span class="top"><span>${s.glyph}${T}</span><span class="el">${esc(s.element)}</span></span><b>${esc(s.name)}</b>`
+          + `<span class="d">${esc(phone() ? s.sunShort : s.sun)}</span></button>`).join('') + '</div>';
+    } else {
+      L.setAttribute('aria-label', 'Posisi planet hari ini');
+      const pill = p => `<span class="pill ${stateCls(p.state)}">${esc(p.state)}</span>`;
+      L.innerHTML = `<div class="lhead"><h2>Posisi hari ini</h2><span>Geosentris, bujur ekliptika · klik untuk detail</span></div>`
+        + '<div class="tbl"><table><thead><tr><th scope="col" style="width:22%">Planet</th><th scope="col" style="width:26%">Posisi</th>'
+        + '<th scope="col" class="n" style="width:16%">Kecepatan</th><th scope="col" class="n" style="width:16%">Dari biasanya</th><th scope="col" style="width:20%">Status</th></tr></thead><tbody>'
+        + D.planets.map(p => `<tr class="${p.id === state.sel ? 'on' : ''}" data-planet="${p.id}"><th scope="row"><button type="button" data-planet="${p.id}"><span>${p.glyph}${T}</span>${esc(p.name)}</button></th>`
+          + `<td class="p">${esc(p.deg)} ${esc(SIGN[p.sign].name)}</td><td class="n">${esc(p.speed)}</td><td class="n">${esc(p.pct)}</td><td>${pill(p)}</td></tr>`).join('')
+        + '</tbody></table></div><div class="rows">'
+        + D.planets.map(p => `<button type="button" class="${p.id === state.sel ? 'on' : ''}" data-planet="${p.id}"><span class="g">${p.glyph}${T}</span>`
+          + `<span class="nm"><b>${esc(p.name)}</b><span>${esc(p.deg)} ${esc(SIGN[p.sign].name)}</span></span>${pill(p)}</button>`).join('') + '</div>';
+    }
+  }
+
+  function renderTabs() {
+    document.querySelectorAll('.seg button').forEach(b => b.setAttribute('aria-pressed', b.dataset.tab === state.tab ? 'true' : 'false'));
+  }
+
+  function render() { renderTabs(); paintWheel(); renderDetail(); renderList(); }
+
+  function select(id, opened) {
+    state.sel = id;
+    state.tab = SIGN[id] ? 'rasi' : 'planet';
+    state.open = true;
+    render();
+    if (phone() && !opened) $('detail').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
+  }
+
+  // ------------------------------------------------------------------ events
+  app.addEventListener('click', e => {
+    const t = e.target.closest('[data-sign],[data-planet],[data-tab],[data-close],[data-go]');
+    if (!t) return;
+    if (t.dataset.go) { e.preventDefault(); const b = menuButton(t.dataset.go); if (b) b.click(); return; }
+    if (t.dataset.close !== undefined) { state.open = false; renderDetail(); $('wheel').scrollIntoView({ block: 'nearest' }); return; }
+    if (t.dataset.tab) {
+      state.tab = t.dataset.tab;
+      // keep the selection in step with the tab: a sign on Rasi, a planet on Planet
+      if (state.tab === 'rasi' && !SIGN[state.sel]) state.sel = PLANET[state.sel].sign;
+      if (state.tab === 'planet' && !PLANET[state.sel]) state.sel = SIGN[state.sel].ruler;
+      render(); return;
+    }
+    select(t.dataset.sign || t.dataset.planet, !!t.closest('#detail'));
+  });
+
+  // ------------------------------------------------------------------ size
+  // the frame grows with the page, so there is no scroll bar inside the app
+  const fit = () => {
+    try {
+      const f = window.frameElement;
+      if (f) f.style.height = Math.ceil(app.getBoundingClientRect().bottom + window.scrollY + 8) + 'px';
+    } catch (e) { /* not same-origin: keep the fixed height */ }
+  };
+  let wasPhone = phone();
+  new ResizeObserver(() => {
+    buildWheel();
+    if (phone() !== wasPhone) { wasPhone = phone(); renderList(); }
+    fit();
+  }).observe(app);
+  buildWheel();
+  render();
+  fit();
+})();
+</script>
+</body>
+</html>

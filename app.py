@@ -34,6 +34,7 @@ from shared.numfmt import idn, idn_styler
 from shared.moon_phases import EMOJI, load_moon_db, load_sign_sectors, nearest_bar_dates
 from shared.tag_db import load_idx_tags, load_moon_sign_tags, load_planet_sign_tags
 from shared.tg_backtest import RATIOS as TG_RATIOS, TOP_N as TG_TOP_N, run_tg_backtest
+from shared.sky_atlas import atlas_payload, now_wib as atlas_now
 from shared.sun_signs import SYMBOLS as SUN_SYMBOLS, TAG_DB_PATH, load_sun_ingress_db, load_sun_sign_tags, sun_sign_segments
 from shared.price_store import download_full_history
 from shared.price_update import update_price_file
@@ -121,6 +122,25 @@ button { transition:background-color .15s ease, border-color .15s ease; }
 </style>"""
 
 
+SKY_ATLAS_PAGE = ROOT / "modules" / "sky_atlas" / "index.html"
+
+
+@st.cache_data(show_spinner=False)
+def sky_atlas_data(minute: str) -> dict:
+    """atlas_payload() for one minute (WIB), so reruns within the minute reuse it."""
+    return atlas_payload(minute)
+
+
+def render_sky_atlas() -> None:
+    """Astronomi › Rasi & planet: the zodiac wheel with today's planets, sign and planet details."""
+    if not SKY_ATLAS_PAGE.exists():
+        st.error(f"File tidak ditemukan: `{SKY_ATLAS_PAGE}`")
+        return
+    payload = sky_atlas_data(f"{atlas_now():%Y-%m-%d %H:%M}")
+    html = inject_before_first_script(SKY_ATLAS_PAGE.read_text(encoding="utf-8"), payload, "CHRONOGAZE_ATLAS")
+    components.html(html, height=1400)   # the page then sizes its frame to its content
+
+
 def with_theme(html: str, theme: str) -> str:
     """`theme` (fonts and a <style>) placed after the page's own styles."""
     i = html.rfind("</body>")
@@ -149,6 +169,7 @@ ASTRO_VIEWS = [
 """),
     ("Backtest", "backtest", 0, ""),   # native Streamlit, see render_backtest() (Hari or Candle)
     ("Universe", "universe", 0, ""),   # native: the administrator's last Universe Backtest
+    ("Rasi & planet", "atlas", 0, ""),   # its own page, see render_sky_atlas()
     ("Fase bulan", "calculator", 1100, _ASTRO_COMMON_CSS + """
 #page-calculator > header, .hero,
 section.panel:has(#planets), section.panel:has(#timeInfo) { display:none !important; }
@@ -2033,7 +2054,7 @@ NAV_GROUPS = [
     ("data", "Data", [("Grafik", "chart")]),
     ("tg", NAV_TIME_GEOMETRY, TG_VIEWS),
     ("astro", NAV_ASTRONOMY, [(_ASTRO_LABEL[v], v) for v in ("calendar", "seeker", "retrograde", "calculator",
-                                                             "backtest", "universe") if view_allowed(v)]),
+                                                             "atlas", "backtest", "universe") if view_allowed(v)]),
 ]
 COMING_SOON = {"gann", "bazi"}
 SOON_TOOLS = ["Gann", "BaZi"]   # not built yet: listed greyed out, not clickable
@@ -2048,6 +2069,7 @@ PAGE_LEDES = {
     "calendar": "Emiten dan sektor yang didukung posisi Bulan, Matahari dan planet pada satu hari.",
     "seeker": "Kapan dua planet membentuk aspek, dan apakah {name} sedang di swing saat itu.",
     "calculator": "Fase bulan berikutnya, event astronomi mendatang dan aspek antar planet.",
+    "atlas": "Kenali 12 rasi dan 10 benda langit: sifatnya, posisinya hari ini, dan sektor yang dikaitkan dengannya.",
     "universe": "Ticker dan Tag yang paling dipengaruhi event astro, dari Universe Backtest terakhir.",
     "backtest": "Event astronomi mana yang paling sering jatuh dekat swing {name}.",
     "tg_backtest": "Uji setting Kalkulator pada seluruh riwayat {name}, lalu pakai yang paling sering tepat.",
@@ -2785,6 +2807,8 @@ with st.container(key=f"cg_view_{nav_view}"):
         _, view, height, css = next(v for v in ASTRO_VIEWS if v[1] == nav_view)
         if view == "backtest":
             render_backtest()
+        elif view == "atlas":
+            render_sky_atlas()
         elif view == "universe":
             show_universe()
         else:
