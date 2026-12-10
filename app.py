@@ -364,6 +364,7 @@ def inject_before_first_script(html: str, payload: dict, name: str = "CHRONOGAZE
 LWC_URL = "https://unpkg.com/lightweight-charts@4.2.0/dist/lightweight-charts.standalone.production.js"
 CHART_HEIGHT = 580          # the chart and indicator panel; the price strip and key add CHART_CHROME
 CHART_CHROME = 100
+MINI_CHART_HEIGHT = 170     # the small chart on the Kalkulator
 CHART_PAGE = ROOT / "modules" / "chart" / "chart.html"
 
 st.set_page_config(page_title="ChronoGaze Chart", layout="wide")
@@ -559,7 +560,9 @@ def strong_event_dates(summary: pd.DataFrame, min_samples: int) -> pd.DataFrame:
     return nxt.merge(strong[["event", "pct_swing", "samples", "pct_high", "pct_low"]], on="event")
 
 
-def render_chart(df: pd.DataFrame, title: str) -> None:
+def render_chart(df: pd.DataFrame, title: str, compact: bool = False) -> None:
+    """The chart. compact: the small Kalkulator preview (no toolbars or indicator panel, last
+    ~90 bars, swings and Top 5 Time Geometry lines; see chart.html)."""
     candles, volumes = to_chart_records(df)
     # Swing indicators: bar indexes per period (1 = regular Swing), drawn by the page.
     sets = swing_sets(df)
@@ -579,13 +582,14 @@ def render_chart(df: pd.DataFrame, title: str) -> None:
         {"candles": candles, "volumes": volumes, "title": title,
          "swings": swings, "mother": mother.nonzero()[0].tolist(), "denoiseMax": DENOISE_MAX,
          "moonSeries": moon_series, "moonMarkers": moon_markers,
-         "sunSegs": sun_segs, "sunInfo": sun_info, "btNext": backtest_next_marks(title), "btNextMin": bt_next_min()}
+         "sunSegs": sun_segs, "sunInfo": sun_info, "btNext": backtest_next_marks(title), "btNextMin": bt_next_min(),
+         "compact": compact}
     ).replace("</", "<\\/")
     html = (CHART_PAGE.read_text(encoding="utf-8")
             .replace("__PAYLOAD__", payload)
-            .replace("__HEIGHT__", str(CHART_HEIGHT))
+            .replace("__HEIGHT__", str(MINI_CHART_HEIGHT if compact else CHART_HEIGHT))
             .replace("__LWC_URL__", LWC_URL))
-    components.html(html, height=CHART_HEIGHT + CHART_CHROME)
+    components.html(html, height=MINI_CHART_HEIGHT + 4 if compact else CHART_HEIGHT + CHART_CHROME)
 
 
 
@@ -2542,6 +2546,27 @@ def tg_backtest_strip(weights: dict | None) -> None:
         btn.button(label, key="tg_strip_go", type="tertiary", on_click=go, width="stretch")
 
 
+MINI_CHART_CSS = """<style>
+.st-key-cg_tg_mini { position:relative; gap:0; }
+.st-key-cg_tg_mini .st-key-tg_mini_full { position:absolute; right:76px; bottom:34px; z-index:5; width:auto !important; }
+.st-key-cg_tg_mini .stButton button { white-space:nowrap;  min-height:32px; padding:4px 12px; background:#1e222bee; border:1px solid #3a4150;
+                                      border-radius:8px; color:#e9ecf1; }
+.st-key-cg_tg_mini .stButton button:hover { border-color:#e8b931; color:#f5d36b; }
+.st-key-cg_tg_mini .stButton button p { font-size:13px; font-weight:600; }
+@media (max-width: 640px) { .st-key-cg_tg_mini .st-key-tg_mini_full { right:60px; bottom:30px; } }
+</style>"""
+
+
+def tg_mini_chart(df: pd.DataFrame) -> None:
+    """Small chart above the Kalkulator: the last ~90 bars with their swings and the Top 5
+    projection lines (the Kalkulator saves those; the chart redraws when they change), and a
+    button to the full chart."""
+    with st.container(key="cg_tg_mini"):
+        st.markdown(MINI_CHART_CSS, unsafe_allow_html=True)
+        render_chart(df, st.session_state["name"], compact=True)
+        st.button("Buka grafik penuh", key="tg_mini_full", on_click=_nav_select, args=("chart",))
+
+
 def render_chart_page(df: pd.DataFrame) -> None:
     """The chart on its own page: code, company, market and timeframe as the header, the chart
     (price strip, range buttons and indicator switches are inside it), and the data table."""
@@ -2738,6 +2763,7 @@ with st.container(key=f"cg_view_{nav_view}"):
         st.session_state.pop("tg_weights_notice", None)
         if "df" in st.session_state:
             tg_backtest_strip(weights)
+            tg_mini_chart(st.session_state["df"])
         if "df" in st.session_state:
             df = st.session_state["df"]
             market = st.session_state["market"]

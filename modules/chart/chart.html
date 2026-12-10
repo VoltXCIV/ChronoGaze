@@ -149,12 +149,20 @@
   #indClose { display:none; width:40px; height:40px; border:0; background:none; color:#a3acba; font-size:24px; cursor:pointer; }
   #ind.sheet #indClose { display:block; }
   #indMore { display:none; }
+  html.compact #top, html.compact #ind, html.compact #key, html.compact #scalebar, html.compact #scrim { display:none !important; }
+  html.compact #wrap { gap:0; }
+  html.compact #tgl .lb { top:6px; }
   @keyframes cgsheet { from { transform:translateY(100%); } to { transform:none; } }
   @media (prefers-reduced-motion: reduce) { #ind.sheet { animation:none; } }
 </style>
 <script src="__LWC_URL__"></script>
 <script>
 const data = __PAYLOAD__;
+// Compact (data.compact): the small preview on the Kalkulator. No price strip, range buttons,
+// indicator panel or key; the last ~90 bars with swings and the Top 5 Time Geometry lines.
+// It never saves anything, so the Grafik page keeps its own settings.
+const COMPACT = !!data.compact;
+if (COMPACT) document.documentElement.classList.add('compact');
 const box = document.getElementById('box');
 const scalebar = document.getElementById('scalebar');
 const el = document.getElementById('chart');
@@ -164,7 +172,7 @@ const chart = LightweightCharts.createChart(el, {
   layout: { background: { type: 'solid', color: 'rgba(0,0,0,0)' }, textColor: '#e9ecf1' },
   grid: { vertLines: { color: 'rgba(42,46,57,.6)' }, horzLines: { color: 'rgba(42,46,57,.6)' } },
   crosshair: { mode: LightweightCharts.CrosshairMode.Normal },
-  rightPriceScale: { borderColor: '#2a2f3a', scaleMargins: { top: 0.12, bottom: 0.27 } },
+  rightPriceScale: { borderColor: '#2a2f3a', scaleMargins: COMPACT ? { top: 0.1, bottom: 0.06 } : { top: 0.12, bottom: 0.27 } },
   timeScale: { borderColor: '#2a2f3a', rightOffset: 5 },
 });
 // Intraday data (times are wall-clock seconds, read as UTC): show the time of day on the
@@ -496,7 +504,7 @@ const INDICATORS = [
 ];
 const store = {
   get: k => { try { return localStorage.getItem(k); } catch (e) { return null; } },
-  set: (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} },
+  set: (k, v) => { if (COMPACT) return; try { localStorage.setItem(k, v); } catch (e) {} },
 };
 denoiseN = clampN(store.get('cg.denoise.n') || 1);
 const list = document.getElementById('indList');
@@ -552,6 +560,8 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape' && indBox.cla
 INDICATORS.forEach(ind => {
   const saved = store.get('cg.ind.' + ind.id);
   let on = saved === null ? ind.def : saved === '1';
+  if (COMPACT && !['swing', 'dswing', 'mother', 'tg'].includes(ind.id)) on = false;
+  if (COMPACT && ind.id === 'tg') on = true;
   if (ind.id === 'dswing' && on && setters.swing.isOn()) on = false;   // never both on
   setters[ind.id].set(on);
 });
@@ -639,6 +649,7 @@ const rangeBtns = [...document.querySelectorAll('#range button')];
 let activeRange = null;
 const syncRange = () => rangeBtns.forEach(b => b.classList.toggle('on', b.dataset.r === activeRange));
 function setRange(r) {
+  if (COMPACT) { ts.setVisibleLogicalRange({ from: Math.max(0, n - (innerWidth < 560 ? 45 : 90)), to: rightEdge }); return; }
   let from = 0;
   if (r !== 'all' && n) {
     const d = new Date(tsec(data.candles[n - 1].time) * 1000);

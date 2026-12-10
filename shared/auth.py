@@ -340,17 +340,71 @@ def update_account(old: str, new: str, password: str | None = None, users_path: 
 
 LOGIN_CSS = """<style>
 [data-testid="stSidebar"], [data-testid="stSidebarCollapsedControl"], [data-testid="stHeader"], [data-testid="stToolbar"] { display: none; }
-.block-container { max-width: 900px; padding-top: 14vh; }
+[data-testid="stMainBlockContainer"], .block-container { max-width:none; padding:0 !important; }
 .st-key-cg_dev_in { display: none !important; }
-.cg-brand { font:700 15px 'Space Grotesk', Inter, sans-serif; letter-spacing:.02em; color:#e8b931; margin-bottom:28px; }
-.cg-brand i { display:inline-block; width:10px; height:10px; border-radius:50%; background:#e8b931; margin-right:8px; }
-.cg-pitch h1 { font:700 40px/1.1 'Space Grotesk', Inter, sans-serif; margin:0 0 16px; padding:0; }
-.cg-pitch p { color:#a3acba; font-size:16px; line-height:1.6; margin:0; max-width:400px; }
-.cg-ver { color:#a3acba; font-size:13px; margin-top:40px; }
-.st-key-login_card { animation:cg-view .25s ease-out both; }
-@media (prefers-reduced-motion: reduce) { .st-key-login_card { animation:none; } }
-@media (max-width: 640px) { .block-container { padding-top: 6vh; } .cg-pitch h1 { font-size:30px; } .cg-ver { margin-top:16px; } }
+/* two halves filling the window: the pitch panel and the sign-in form */
+.st-key-cg_login { min-height:100vh; display:grid !important; grid-template-columns:minmax(0,1.1fr) minmax(0,1fr); gap:0; }
+.st-key-cg_login > div { width:auto !important; }
+[data-testid="stMainBlockContainer"] > div { gap:0; }   /* the style and device-script elements above take no room */
+.st-key-cg_login > div:has(.st-key-login_card) { align-self:center; justify-self:center; }
+.st-key-cg_login [data-testid="stMarkdownContainer"]:has(.cg-pitch) { margin-bottom:0; }
+.cg-pitch { position:relative; min-height:100vh; box-sizing:border-box; background:#12151b; border-right:1px solid #2a2f3a;
+            padding:64px; display:flex; flex-direction:column; justify-content:space-between; gap:32px; overflow:hidden; }
+.cg-brand { display:flex; align-items:center; gap:12px; font:700 22px 'Space Grotesk', Inter, sans-serif; color:#e9ecf1; }
+.cg-brand i { width:34px; height:34px; border-radius:50%; background:radial-gradient(circle at 35% 30%,#f7da7a,#e8b931 55%,#a87c10); }
+.cg-pitch svg { width:100%; height:auto; max-height:46vh; }
+.cg-pitch h1 { font:700 40px/1.05 'Space Grotesk', Inter, sans-serif; letter-spacing:-.02em; margin:0 0 10px; padding:0; color:#e9ecf1; }
+.cg-pitch p { color:#a3acba; font-size:17px; line-height:1.5; margin:0; max-width:520px; }
+.cg-line { stroke-dasharray:900; animation:cgdraw 1.6s cubic-bezier(.4,0,.2,1) .2s both; }
+.cg-ldot { transform-box:fill-box; transform-origin:center; animation:cgdot .4s ease-out both; }
+.cg-orbit { transform-origin:300px 180px; animation:cgorbit 60s linear infinite; }
+@keyframes cgdraw { from { stroke-dashoffset:900; } to { stroke-dashoffset:0; } }
+@keyframes cgdot { from { opacity:0; transform:scale(0); } to { opacity:1; transform:none; } }
+@keyframes cgorbit { to { transform:rotate(360deg); } }
+@keyframes cgshake { 0%,100% { transform:none; } 20%,60% { transform:translateX(-6px); } 40%,80% { transform:translateX(6px); } }
+.st-key-login_card { width:380px !important; max-width:calc(100vw - 48px); padding:64px 0;
+                     animation:cg-view .3s ease-out both; }
+.st-key-login_card [data-testid="stForm"] { border:0; padding:0; }
+.st-key-login_card h2 { font:700 28px 'Space Grotesk', Inter, sans-serif; margin:0; padding:0; color:#e9ecf1; }
+.cg-login-sub { color:#a3acba; font-size:14px; margin:4px 0 8px; }
+.st-key-login_card label p { font-size:14px; font-weight:500; color:#e9ecf1; }
+.st-key-login_card [data-baseweb="input"] { height:48px; border:1px solid #3a4150; border-radius:10px; background:#171a21; }
+.st-key-login_card [data-baseweb="input"]:focus-within { border-color:#e8b931; box-shadow:0 0 0 3px #e8b93144; }
+.st-key-login_card input { font-size:16px; }
+.st-key-login_card button[kind="primaryFormSubmit"] { height:48px; border-radius:10px; }
+.st-key-login_card button[kind="primaryFormSubmit"] p { font-size:16px; font-weight:700; }
+.cg-login-err { color:#ff8a87; font-size:13px; font-weight:500; margin-top:-8px; animation:cg-view .25s ease-out both; }
+.cg-login-note { display:flex; gap:10px; padding:12px 14px; border-radius:10px; background:#171a21; border:1px solid #2a2f3a;
+                 font-size:13px; color:#a3acba; margin-top:8px; }
+.cg-login-note b { color:#e8b931; }
+.cg-ver { color:#6b7380; font-size:12px; text-align:center; margin-top:12px; }
+@media (prefers-reduced-motion: reduce) {
+  .st-key-login_card, .cg-line, .cg-ldot, .cg-orbit, .cg-login-err, .st-key-login_card [data-baseweb="input"] { animation:none !important; }
+}
+/* phones and narrow windows: the form first, the pitch panel below it without the picture */
+@media (max-width: 860px) {
+  .st-key-cg_login { grid-template-columns:1fr; }
+  .st-key-cg_login > div:has(.st-key-login_card) { order:-1; }
+  .st-key-login_card { padding:40px 0 24px; }
+  .cg-pitch { min-height:0; border-right:0; border-top:1px solid #2a2f3a; padding:32px 24px; }
+  .cg-pitch svg { display:none; }
+  .cg-pitch h1 { font-size:28px; }
+}
 </style>"""
+
+# The picture on the left: orbits with planets and a price line that draws itself, its swings
+# marked, and a dashed line where the next swing is projected.
+LOGIN_ART = """<svg viewBox="0 0 600 360" aria-hidden="true">
+<circle cx="300" cy="180" r="150" fill="none" stroke="#2a2f3a" stroke-width="1.5"/>
+<circle cx="300" cy="180" r="100" fill="none" stroke="#222733" stroke-width="1.5"/>
+<g class="cg-orbit"><circle cx="300" cy="30" r="9" fill="#f7da7a"/><circle cx="150" cy="180" r="5" fill="#a3acba"/><circle cx="400" cy="255" r="6" fill="#5fd0c4"/></g>
+<path class="cg-line" d="M20 260 L70 230 L110 245 L160 190 L205 205 L250 140 L300 160 L345 100 L390 130 L440 80 L490 110 L540 60 L580 75" fill="none" stroke="#e8b931" stroke-width="3" stroke-linejoin="round"/>
+<circle class="cg-ldot" style="animation-delay:.6s" cx="205" cy="205" r="6" fill="#5b9cf5"/>
+<circle class="cg-ldot" style="animation-delay:.85s" cx="345" cy="100" r="6" fill="#e8b931"/>
+<circle class="cg-ldot" style="animation-delay:1s" cx="390" cy="130" r="6" fill="#5b9cf5"/>
+<circle class="cg-ldot" style="animation-delay:1.2s" cx="540" cy="60" r="6" fill="#e8b931"/>
+<line x1="560" y1="20" x2="560" y2="340" stroke="#e8b931" stroke-width="2" stroke-dasharray="6 6"/>
+</svg>"""
 
 
 def require_login() -> str:
@@ -368,36 +422,45 @@ def require_login() -> str:
 
     st.markdown(LOGIN_CSS, unsafe_allow_html=True)
     components.html(DEVICE_JS, height=0)
-    pitch, card = st.columns([1.15, 1], gap="large")
-    pitch.markdown(
-        "<div class='cg-pitch'><div class='cg-brand'><i></i>ChronoGaze</div>"
-        "<h1>Kapan swing berikutnya datang?</h1>"
-        "<p>Proyeksi waktu swing saham BEI dan komoditas global dari Time Geometry dan siklus astronomi, "
-        f"lengkap dengan backtest.</p><div class='cg-ver'>ChronoGaze {version_label()}</div></div>",
-        unsafe_allow_html=True)
-    with card.container(key="login_card"), st.form("login", border=True):
-        st.markdown("#### Masuk")
-        st.caption("Akun dibuat oleh administrator.")
-        username = st.text_input("Username", autocomplete="username")
-        password = st.text_input("Password", type="password", autocomplete="current-password")
-        form_token = st.text_input("device", key="cg_dev_in", label_visibility="collapsed")
-        submitted = st.form_submit_button("Masuk", type="primary", width="stretch")
-    note = card.empty()   # errors show inside the sign-in column, under the button
+    with st.container(key="cg_login"):
+        st.markdown(
+            f"<div class='cg-pitch'><div class='cg-brand'><i></i>ChronoGaze</div>{LOGIN_ART}"
+            "<div><h1>Kapan swing berikutnya datang?</h1>"
+            "<p>Proyeksi waktu swing saham BEI dan komoditas global dari Time Geometry dan siklus astronomi, "
+            "lengkap dengan backtest.</p></div></div>",
+            unsafe_allow_html=True)
+        with st.container(key="login_card"):
+            with st.form("login", border=False):
+                st.markdown("<h2>Masuk</h2><div class='cg-login-sub'>Akun dibuat oleh administrator.</div>",
+                            unsafe_allow_html=True)
+                username = st.text_input("Username", autocomplete="username")
+                password = st.text_input("Password", type="password", autocomplete="current-password")
+                note = st.empty()   # a failed sign-in explains itself here, under the password
+                form_token = st.text_input("device", key="cg_dev_in", label_visibility="collapsed")
+                submitted = st.form_submit_button("Masuk", type="primary", width="stretch")
+            st.markdown("<div class='cg-login-note'><b>i</b><span>Lupa password? Hubungi administrator.</span></div>"
+                        f"<div class='cg-ver'>ChronoGaze {version_label()}</div>", unsafe_allow_html=True)
+
+    def fail(msg: str) -> None:
+        note.markdown(
+            "<style>.st-key-login_card [data-testid='stTextInput']:has(input[type=password]) [data-baseweb='input'] "
+            "{ border:1.5px solid #ef5350; animation:cgshake .4s ease-in-out; }</style>"
+            f"<div class='cg-login-err' role='alert'>{msg}</div>", unsafe_allow_html=True)
 
     if submitted:
         name = username.strip()
         wait = locked_for(name)
         if wait > 0:
             log_event(name, "Login diblokir", "terlalu banyak percobaan gagal", client_ip())
-            note.error(f"Terlalu banyak percobaan gagal. Coba lagi dalam {int(wait) + 1} detik.")
+            fail(f"Terlalu banyak percobaan gagal. Coba lagi dalam {int(wait) + 1} detik.")
         elif name and password and check_login(name, password):
             device = check_device(name, valid_token(form_token) or device_token())
             if device == "other":
                 log_event(name, "Login ditolak", "device lain", client_ip())
-                note.error(DEVICE_MSG)
+                fail(DEVICE_MSG)
             elif device == "missing":
                 log_event(name, "Login ditolak", "browser tanpa token device (cookie)", client_ip())
-                note.error("Device belum terbaca. Tunggu sebentar lalu klik Masuk lagi. Bila masih muncul, "
+                fail("Device belum terbaca. Tunggu sebentar lalu klik Masuk lagi. Bila masih muncul, "
                          "pastikan JavaScript dan cookie aktif di browser ini.")
             else:
                 if device == "bound":
@@ -409,7 +472,7 @@ def require_login() -> str:
             if name:
                 log_event(name, "Login gagal", "username atau password salah", client_ip())
             left = attempts_left(name) if name else MAX_FAILS
-            note.error("Username atau password salah."
+            fail("Username atau password salah."
                      + (f" Sisa {left} percobaan sebelum dikunci {LOCK_SECONDS // 60} menit." if name and left else ""))
     st.stop()
 
