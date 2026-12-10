@@ -137,7 +137,6 @@ ASTRO_VIEWS = [
 #page-calculator, #page-seeker { display:none !important; }
 """),
     ("📊 Backtest", "backtest", 0, ""),   # native Streamlit, see render_backtest()
-    ("🧪 Backtest Beta", "backtest_beta", 0, ""),   # same, at the candle length of the data (intraday too)
     ("🧮 Calculator", "calculator", 1100, _ASTRO_COMMON_CSS + """
 #page-calculator > header, .hero,
 section.panel:has(#planets), section.panel:has(#timeInfo) { display:none !important; }
@@ -580,7 +579,7 @@ def _dmy(x, time: bool = False) -> str:
     return pd.Timestamp(x).strftime("%d/%m/%y %H:%M" if time else "%d/%m/%y")
 
 
-# Data time zones the Backtest Beta can shift to WIB (event times are WIB).
+# Data time zones a per-candle backtest can shift to WIB (event times are WIB).
 TZ_CHOICES = [TZ_MT5] + list(range(-12, 15))
 
 
@@ -596,23 +595,38 @@ def _default_tz(name: str):
     return TZ_MT5 if re.search(r"_(M|H|D|W|MN)\d+_\d{12}_\d{12}", name, re.I) else WIB_OFFSET
 
 
-def render_backtest(beta: bool = False) -> None:
+BT_UNITS = ("Hari", "Candle")
+
+
+def render_backtest() -> None:
     """Backtest tab: swing hit rate around planet aspects, moon phases and stations.
 
-    beta=True is the Backtest Beta tab: the same backtest at the candle length of the loaded data
-    (5 minutes, 1 hour, 1 day ...), so the window counts candles and intraday data works too.
-    It keeps its own form, result and session key, and does not mark the chart."""
-    key, state = ("btb", "backtest_beta") if beta else ("bt", "backtest")
-    st.markdown("#### Backtest astro × swing" + (" · Beta (timeframe dinamis)" if beta else ""))
+    The "Satuan waktu" switch picks how time is counted. Hari: daily bars, a window in calendar
+    days, and the next strong events are marked on the chart. Candle (the former Backtest Beta
+    tab): the candle length of the loaded data (5 minutes, 1 hour, 1 day ...), so the window
+    counts candles and intraday data works too; it keeps its own form, result and session key,
+    is saved as "<name> [Beta]" as before, and does not mark the chart. Intraday data is Candle only."""
+    st.markdown("#### Backtest astro × swing")
     st.markdown("Event astronomi mana yang paling sering jatuh dekat swing"
                 + (f" **{st.session_state['name']}**." if "name" in st.session_state else "."))
     if "df" not in st.session_state:
         st.info("Load data dulu lewat **📂 Load Data** di sidebar. Backtest memakai data chart yang sedang ditampilkan.")
         return
     df, name = st.session_state["df"], st.session_state["name"]
-    if not beta and not is_daily(df):
-        st.warning("Backtest hanya bisa untuk data harian. Untuk data intraday pakai **🧪 Backtest Beta**.")
-        return
+    if is_daily(df):
+        if st.session_state.get("bt_autorun"):   # a Calendar click runs the daily backtest
+            st.session_state["bt_unit"] = BT_UNITS[0]
+        st.session_state.setdefault("bt_unit", BT_UNITS[0])
+        unit = st.segmented_control(
+            "Satuan waktu", BT_UNITS, key="bt_unit",
+            help="**Hari**: jendela dihitung dalam hari kalender, event berikutnya ditandai di grafik. "
+                 "**Candle**: jendela, trend dan periode dihitung per candle data (sama dengan Backtest Beta "
+                 "sebelumnya); hasilnya tidak ditandai di grafik.") or BT_UNITS[0]
+    else:
+        unit = BT_UNITS[1]
+        st.caption("Data intraday: backtest dihitung per **candle**.")
+    beta = unit == BT_UNITS[1]
+    key, state = ("btb", "backtest_beta") if beta else ("bt", "backtest")
     tf = bar_timeframe(df["Date"]) if beta else pd.Timedelta(days=1)
     intraday = tf < pd.Timedelta(days=1)
     tf_name = timeframe_label(tf)
@@ -704,12 +718,12 @@ def render_backtest(beta: bool = False) -> None:
 
 def show_next_events(nxt: pd.DataFrame | None, meta: dict, on_chart: bool = True) -> None:
     """Table of the next dates of the events with swing % >= bt_next_min() (also marked on the chart,
-    except for Backtest Beta runs)."""
+    except for runs counted per candle)."""
     lim = bt_next_min()
     st.markdown(f"**Tanggal kejadian berikutnya** · event dengan swing ≥ {idn(lim, '{:g}')}% "
                 f"dan ≥ {meta['min_samples']} sampel" + (", ditandai ◆ di grafik (buka 📈 Grafik di atas)" if on_chart else ""))
     st.caption("Batas % swing diubah lewat kotak input di bawah indikator **Event Backtest** pada chart."
-               + ("" if on_chart else " Hasil Backtest Beta tidak ditandai di chart."))
+               + ("" if on_chart else " Hasil satuan Candle tidak ditandai di grafik."))
     if nxt is None:
         st.caption("Jalankan backtest lagi untuk menghitung tanggal kejadian berikutnya.")
         return
@@ -1881,6 +1895,9 @@ def nav_tree() -> tuple[str, str, str]:
     indented below it. Returns (tool label, view key, view label)."""
     st.markdown(NAV_CSS, unsafe_allow_html=True)
     sel = st.session_state.setdefault("nav_sel", "tg")
+    if sel == "backtest_beta":   # menu item merged into Backtest (its "Candle" unit)
+        sel = st.session_state["nav_sel"] = "backtest"
+        st.session_state["bt_unit"] = "Candle"
     leaves = {g[0] for g in NAV_GROUPS if not g[2]}
     if not any(v == sel for g in NAV_GROUPS for _, v in g[2]) and sel not in leaves:
         sel = st.session_state["nav_sel"] = "tg"
@@ -2058,8 +2075,6 @@ with st.container(key=f"cg_view_{nav_view}"):
         _, view, height, css = next(v for v in ASTRO_VIEWS if v[1] == nav_view)
         if view == "backtest":
             render_backtest()
-        elif view == "backtest_beta":
-            render_backtest(beta=True)
         else:
             html = page.read_text(encoding="utf-8")
             with loading("Memuat halaman…", delay=0.6):
