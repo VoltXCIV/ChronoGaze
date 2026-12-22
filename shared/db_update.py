@@ -9,7 +9,8 @@ for a symbol that has no TradingView match.
 
 Schedule: every day at 12:10 and 16:10 WIB, while ChronoGaze is running; after the 16:10
 slot the trend of every file is written into Tag DB (shared.trend_update)
-(start_scheduler(), started once by app.py). A slot missed because the app was down is
+(start_scheduler(), started once by app.py). The same thread collects intraday candles at 16:40
+(shared.intraday_collect). A slot missed because the app was down is
 still run when the app comes back within SLOT_GRACE of it.
 
 Run once by hand from the project folder:
@@ -268,14 +269,15 @@ def _download(e: dict, data_dir: Path, download_new: Callable | None) -> UpdateR
 
 
 # ---------------------------------------------------------------- schedule
-def due_slot(now: datetime, last_slot: str | None, schedule=SCHEDULE) -> str | None:
+def due_slot(now: datetime, last_slot: str | None, schedule=SCHEDULE,
+             grace: timedelta = SLOT_GRACE) -> str | None:
     """The latest slot ("YYYY-MM-DD HH:MM") that is due at `now` (WIB) and not run yet, or None."""
     due = None
     for day in (now.date() - timedelta(days=1), now.date()):
         for t in schedule:
             h, m = map(int, t.split(":"))
             slot = datetime(day.year, day.month, day.day, h, m)
-            if slot <= now < slot + SLOT_GRACE:
+            if slot <= now < slot + grace:
                 due = f"{slot:%Y-%m-%d %H:%M}"
     if due and (last_slot is None or due > last_slot):
         return due
@@ -330,7 +332,7 @@ def run_trends(trigger: str, run: Callable | None = None) -> bool:
 
 
 def _scheduler_loop(interval: float) -> None:
-    from shared import trend_update
+    from shared import intraday_collect, trend_update
     while True:
         try:
             slot = due_slot(now_wib(), read_status().get("last_slot"))
@@ -347,6 +349,7 @@ def _scheduler_loop(interval: float) -> None:
                     _record_error(exc)
             if not _running.locked():
                 run_pending_trends()
+                intraday_collect.run_due()       # daily 16:40 WIB
         except Exception as exc:                     # keep the scheduler alive; the error is in the status
             _record_error(exc)
         time.sleep(interval)

@@ -36,7 +36,8 @@ Needs columns Date, Open, High, Low, Close (Volume optional; any letter case; yf
 
 Tombol timeframe di chart: **1M 5M 15M 1H 4H** (diambil dari TradingView saat diklik, jam WIB,
 `shared/intraday.py`) dan **D W 1MO** (dari file harian). Chart, Backtest, dan Calculator memakai timeframe yang
-sama. Bar intraday disimpan di `db/intraday/` dan bertambah setiap kali ticker itu dibuka lagi.
+sama. Bar intraday disimpan di `db/intraday/` dan bertambah setiap kali ticker itu dibuka lagi, dan otomatis setiap hari 16:40 WIB
+untuk ticker yang dipilih di menu admin Database → 🕒 Intraday (`shared/intraday_collect.py`).
 
 ## Supporting tools (tabs under the chart)
 - `modules/time_geometry/index.html` — Time Geometry Calculator

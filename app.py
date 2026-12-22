@@ -22,6 +22,7 @@ from shared.auth import (MIN_PASSWORD, ROLE_ADMIN, ROLE_USER, ROLE_VIP, ROLES, c
                          is_admin, load_devices, load_users, logout, require_login, reset_device, role_of,
                          set_role, update_account)
 from shared import astro_tested, universe
+from shared import combo_backtest, combo_search
 from shared.chart_focus import bar_spans, event_spans
 from shared.backtest import (DB_PATH as BACKTEST_DB, KIND_ASPECT, NEXT_MIN_PCT, SIGN_BODIES, SIGNS, TZ_MT5, WIB_OFFSET,
                              bar_timeframe, next_occurrences, run_backtest, save_run, timeframe_label,
@@ -40,6 +41,7 @@ from shared.tag_db import load_idx_tags, load_moon_sign_tags, load_planet_sign_t
 from shared.tg_backtest import RATIOS as TG_RATIOS, TOP_N as TG_TOP_N, run_tg_backtest
 from shared.sun_signs import SYMBOLS as SUN_SYMBOLS, TAG_DB_PATH, load_sun_ingress_db, load_sun_sign_tags, sun_sign_segments
 from shared.idx_filter import empty_bars, is_idx_stock, traded_bars
+from shared import intraday_collect
 from shared.intraday import INTRADAY, load_intraday
 from shared.price_update import update_price_file
 from shared.tv_data import to_tv
@@ -89,6 +91,7 @@ ASTRO_VIEWS = [
 #page-calculator, #page-seeker { display:none !important; }
 """),
     ("📊 Backtest", "backtest", 0, ""),   # native Streamlit, see render_backtest()
+    ("🧩 Backtest Kombinasi", "combo", 0, ""),   # native, see render_combo()
     ("🌐 Universe Backtest", "universe", 0, ""),     # native: the administrator's last Universe Backtest
     ("🧮 Calculator", "calculator", 1100, _ASTRO_COMMON_CSS + """
 #page-calculator > header, .hero,
@@ -1231,6 +1234,342 @@ def show_sign_section(result: dict, body: str, run_id: int, pip: tuple[float, st
     return f"{body} in {pick}", g, picked_row(ev, len(g))
 
 
+# ---------------------------------------------------------------- combination backtest
+COMBO_MAX = 4                # conditions in one combination
+COMBO_START = ["Moon in Sagittarius", "Sun in Taurus"]
+COMBO_PICK, COMBO_FIND = "✋ Pilih sendiri", "🔎 Cari otomatis"
+COMBO_KINDS = [combo_backtest.KIND_SIGN, combo_backtest.KIND_RETRO, combo_backtest.KIND_PHASE, combo_backtest.KIND_ASPECT]
+COMBO_TARGETS = {"swing": "Swing (high atau low)", "high": "Swing high", "low": "Swing low",
+                 "change": "Perubahan harga tidak biasa"}
+COMBO_ROWS = 100             # candidates listed
+COMBO_DEFAULTS = {"combo_mode": COMBO_PICK, "combo_kinds": COMBO_KINDS, "combo_target": "swing", "combo_three": False,
+                  "combo_names": COMBO_START, "combo_orb": 3.0, "combo_phase": 1.0, "combo_period": BT_DEFAULTS["period"],
+                  "combo_window": 0, "combo_min": BT_DEFAULTS["min_samples"]}
+COMBO_NEXT = 3               # upcoming occurrences listed
+
+
+@st.cache_data(show_spinner=False)
+def combo_conditions() -> dict[str, str]:
+    return combo_backtest.possible_conditions(ephemeris())
+
+
+@st.cache_data(show_spinner=False, max_entries=64)
+def combo_periods(names: tuple[str, ...], orb: float, phase_days: float) -> tuple[pd.DataFrame, dict[str, pd.DataFrame]]:
+    return combo_backtest.find_combo(ephemeris(), list(names), orb, phase_days)
+
+
+@st.fragment
+def render_combo() -> None:
+    """Backtest Kombinasi: 2 to 4 astrological conditions active at the same time (shared/combo_backtest.py).
+    A fragment, so choosing conditions does not redraw the chart; the overlaps are highlighted on it."""
+    st.markdown("#### Backtest kombinasi event astrologi")
+    if "df" not in st.session_state:
+        st.info("Load data dulu lewat **📂 Load Data** di sidebar. Backtest memakai data chart yang sedang ditampilkan.")
+        return
+    df, name, market = st.session_state["df"], st.session_state["name"], st.session_state["market"]
+    tf = bar_timeframe(df["Date"])
+    intraday = tf < pd.Timedelta(days=1)
+    unit = "candle" if not_daily(df) else "hari"
+    st.caption("Satu sampel = satu rentang waktu saat semua kejadian yang digabung aktif bersamaan.")
+    timeframe_warning(df)
+
+    kinds = combo_conditions()
+    options = [n for n, k in kinds.items() if not (LIMITED and k == combo_backtest.KIND_ASPECT)]
+    # Streamlit forgets a widget's value on another page: start from the last ones used
+    kept = st.session_state.setdefault("combo_kept", dict(COMBO_DEFAULTS))
+    for k, v in kept.items():
+        if k not in st.session_state:
+            st.session_state[k] = [n for n in v if n in options] if k == "combo_names" else v
+    allowed = [k for k in COMBO_KINDS if not (LIMITED and k == combo_backtest.KIND_ASPECT)]
+    st.session_state["combo_kinds"] = [k for k in st.session_state["combo_kinds"] if k in allowed]
+    finding = st.radio("Cara", [COMBO_PICK, COMBO_FIND], horizontal=True, key="combo_mode",
+                       label_visibility="collapsed") == COMBO_FIND
+    if finding:
+        g = st.columns([2, 1])
+        used = g[0].multiselect("Jenis kejadian yang dicoba", allowed, key="combo_kinds")
+        target = g[1].selectbox("Yang dicari", list(COMBO_TARGETS), format_func=COMBO_TARGETS.get, key="combo_target")
+        names = []
+    else:
+        names = st.multiselect(
+            "Kejadian yang digabung", options, max_selections=COMBO_MAX, key="combo_names",
+            format_func=lambda n: f"{n} · {kinds[n]}", placeholder="Ketik nama planet, rasi, fase, atau aspek",
+            help="Contoh: ketik 'moon sag', 'retrograde', atau 'mercury sextile'. Nama aspek diurutkan dari planet "
+                 "yang lebih dalam, jadi Venus sextile Mercury tertulis Mercury Sextile Venus.")
+        used = [kinds[n] for n in names]
+    first, last = df["Date"].iloc[0].date(), df["Date"].iloc[-1].date()
+    ukey = f"{name}_{active_tf()}_{first}_{last}"
+    g = st.columns(4)
+    orb = g[0].number_input("Orb aspek (± derajat)", 0.5, 10.0, step=0.5, key="combo_orb",
+                            disabled=combo_backtest.KIND_ASPECT not in used,
+                            help="Aspek dianggap aktif selama jaraknya masih dalam ± derajat ini dari sudut tepatnya.")
+    phase_days = g[1].number_input("Fase bulan (± hari)", 0.5, 5.0, step=0.5, key="combo_phase",
+                                   disabled=combo_backtest.KIND_PHASE not in used,
+                                   help="Fase bulan dianggap aktif ± hari ini dari momen tepatnya.")
+    period = int(g[2].number_input("Denoised Swing (candle)", 1, DENOISE_MAX, step=1, key="combo_period",
+                                   help="1 = Swing biasa. Angka lebih besar menyaring swing kecil."))
+    window = int(g[3].number_input(f"Jendela tambahan (± {unit})", 0, 100, step=1, key="combo_window",
+                                   help="Rentang kombinasi dilebarkan sekian di kedua sisi sebelum swing dicari. "
+                                        "0 = swing harus terjadi saat kombinasi aktif."))
+    g = st.columns(4)
+    start = g[0].date_input("Mulai", first, first, last, format="DD/MM/YYYY", key=f"combo_start_{ukey}")
+    end = g[1].date_input("Sampai", last, first, last, format="DD/MM/YYYY", key=f"combo_end_{ukey}")
+    min_samples = int(g[2].number_input("Minimal sampel", 1, 1000, step=1, key="combo_min"))
+    tz = WIB_OFFSET
+    if intraday and active_tf() not in INTRADAY:   # an uploaded file; TradingView's are WIB already
+        tz = g[3].selectbox("Zona waktu data", TZ_CHOICES, index=TZ_CHOICES.index(_default_tz(name)),
+                            format_func=_tz_label, key=f"combo_tz_{ukey}")
+
+    # as the Astronomy backtest: swings from the whole data set, candle times in WIB
+    def bars() -> pd.DataFrame:
+        data = swings_tagged(backtest_bars(df, name, market), period)
+        return data if tz == WIB_OFFSET else data.assign(Date=times_to_wib(data["Date"], tz))
+
+    kept.update({k: st.session_state[k] for k in COMBO_DEFAULTS if k in st.session_state})
+    if finding:
+        if intraday:
+            st.info("Pencarian otomatis hanya untuk timeframe **Daily** ke atas. Di data intraday setiap rentang hampir "
+                    "pasti memuat swing, jadi tidak ada yang bisa dibedakan dari kebetulan.")
+            send_chart_focus(None)
+            return
+        render_combo_search(df, name, bars, dict(kinds=list(used), target=target, orb=float(orb), phase_days=float(phase_days),
+                                                 window=window, min_samples=min_samples), start, end, period, tf, ukey, unit)
+        return
+    if len(names) < 2:
+        st.info("Pilih minimal 2 kejadian.")
+        send_chart_focus(None)
+        return
+    if end <= start:
+        st.error("Tanggal akhir harus setelah tanggal mulai.")
+        send_chart_focus(None)
+        return
+    label = " + ".join(names)
+    periods, components = combo_periods(tuple(names), float(orb), float(phase_days))
+    lo, hi = pd.Timestamp(start), pd.Timestamp(end) + pd.Timedelta(days=1)
+    inside = periods[(periods["start"] >= lo) & (periods["end"] < hi)]
+    if inside.empty:
+        why = ("tidak pernah aktif bersamaan" if periods.empty else "tidak pernah aktif bersamaan di rentang data ini")
+        st.warning(f"**{label}** {why}." + ("" if periods.empty else " Coba perbesar orb atau rentang data."))
+        combo_next(periods)
+        send_chart_focus(None)
+        return
+    days = ((inside["end"] - inside["start"]) / pd.Timedelta(days=1)).mean()
+    found = f"**{label}** terjadi **{len(inside)} kali** di rentang data ini, rata-rata {idn(days, '{:.1f}')} hari per kejadian."
+    if len(inside) < min_samples:
+        st.warning(f"{found} Itu di bawah minimal {min_samples} sampel, jadi hasilnya belum bisa disimpulkan.")
+    else:
+        st.markdown(found)
+
+    settings = (ukey, tuple(names), float(orb), float(phase_days), period, window, start, end, min_samples, tz)
+    if st.button("▶ Jalankan backtest kombinasi", type="primary", key="combo_go"):
+        log_activity("Combo Backtest", f"{name} · {label}")
+        try:
+            with loading("Menguji kombinasi…"):
+                result = combo_backtest.evaluate_combo(bars(), periods, components, start, end, window, tf, min_samples)
+        except Exception as exc:
+            st.error(f"Backtest gagal: {exc}")
+            send_chart_focus(None)
+            return
+        st.session_state["combo"] = {"settings": settings, "result": result}
+        st.session_state.setdefault("combo_tried", set()).add(settings)
+    done = st.session_state.get("combo")
+    if done and done["settings"] == settings:
+        rows, sel = show_combo_report(done["result"], label, name, unit, settings)
+        meta = {**done["result"]["meta"], "tz": tz}
+    else:
+        rows, sel, meta = None, None, {"tz": tz}
+    combo_next(periods)
+    if rows is None:   # not run yet: show where the combination happened
+        rows = inside.assign(bar_start=inside["start"] - tf + pd.Timedelta(1, "ns"), bar_end=inside["end"])
+    send_chart_focus(chart_focus((label, rows, sel), meta, df) if len(rows) else None)
+
+
+def render_combo_search(df: pd.DataFrame, name: str, bars, opts: dict, start, end, period: int, tf: pd.Timedelta,
+                        ukey: str, unit: str) -> None:
+    """Cari otomatis: every pair of conditions tried on the older data, what it finds tested on the newer
+    (shared/combo_search.py). A clicked candidate opens its report and its highlight."""
+    three = st.checkbox("Perluas pasangan terbaik ke 3 kejadian", key="combo_three")
+    st.session_state["combo_kept"]["combo_three"] = three
+    if not opts["kinds"] or end <= start:
+        st.info("Pilih minimal satu jenis kejadian." if not opts["kinds"] else "Tanggal akhir harus setelah tanggal mulai.")
+        send_chart_focus(None)
+        return
+    st.caption("Semua pasangan diuji di 70% data terlama. Yang bagus lalu dites di 30% data terbaru, yang tidak ikut "
+               "dipakai untuk memilih.")
+    settings = (ukey, period, start, end, three, tuple(opts["kinds"]), *(v for k, v in opts.items() if k != "kinds"))
+    if st.button("▶ Cari kombinasi", type="primary", key="combo_find"):
+        log_activity("Combo Search", f"{name} · {COMBO_TARGETS[opts['target']]}")
+        bar = st.progress(0.0, "Menyiapkan data…")
+        try:
+            found = combo_search.search(bars(), ephemeris(), start, end, tf=tf, three=three,
+                                        progress=lambda x, text: bar.progress(min(1.0, x), text), **opts)
+        except Exception as exc:
+            bar.empty()
+            st.error(f"Pencarian gagal: {exc}")
+            send_chart_focus(None)
+            return
+        bar.empty()
+        st.session_state["combo_search"] = {"settings": settings, "found": found}
+    done = st.session_state.get("combo_search")
+    if not done or done["settings"] != settings:
+        send_chart_focus(None)
+        return
+    m, table = done["found"]["meta"], done["found"]["table"]
+    st.divider()
+    if not m["tried"]:
+        st.warning("Tidak ada kombinasi dengan sampel cukup. Turunkan minimal sampel atau perbesar rentang data.")
+        send_chart_focus(None)
+        return
+    luck = (f"{idn(m['tried'], '{:,}')} pasangan diuji, **{m['candidates']} terlihat bagus**. Dari kebetulan saja biasanya "
+            f"muncul {m['chance_mean']:.0f} (rentang wajar {m['chance_low']:.0f}–{m['chance_high']:.0f}).")
+    if m["p_all"] <= combo_backtest.P_MAX:
+        st.success(f"**Lebih banyak dari kebetulan.** {luck}")
+    else:
+        st.info(f"**Tidak lebih banyak dari kebetulan.** {luck}")
+    k = st.columns(4)
+    k[0].metric("Pasangan diuji", idn(m["tried"], "{:,}"), help=f"Dari {m['conditions']} kejadian yang cukup sering berulang.")
+    k[1].metric("Kandidat", m["tested"], help="Peluang kebetulan ≤1% di data lama dan lebih baik dari tiap kejadian sendirian.")
+    k[2].metric("Bertahan di data baru", m["holds"], help="Tetap di atas acak dengan peluang kebetulan ≤5% di data baru.")
+    k[3].metric("Bertahan karena kebetulan", idn(m["holds_chance"], "{:.1f}"),
+                help="Perkiraan jumlah kandidat yang bertahan walaupun semuanya acak (5% dari kandidat).")
+    note = f"Data lama {_dmy(m['start'])} – {_dmy(m['split'] - pd.Timedelta(days=1))}, data baru {_dmy(m['split'])} – {_dmy(m['end'])}. "
+    if three:
+        note += (f"Tiga kejadian: {idn(m['tried3'], '{:,}')} diuji, {m['tested3']} lebih baik dari pasangannya, "
+                 f"{m['holds3']} bertahan. Karena berasal dari pasangan terpilih, nilailah dari data baru saja. ")
+    st.caption(note + "Kejadian yang aktif kurang dari 5 kali di rentang data (mis. Pluto in Capricorn) tidak ikut, "
+               "karena hanya menandai satu masa tertentu.")
+    if table.empty:
+        send_chart_focus(None)
+        return
+    shown = table.head(COMBO_ROWS)
+    change = m["target"] == "change"
+    val = lambda x: "—" if pd.isna(x) else idn(x if change else 100 * x, "{:+.2f}%" if change else "{:.0f}%")
+    what = "Rata² perubahan" if change else "% " + {"swing": "Swing", "high": "Swing high", "low": "Swing low"}[m["target"]]
+    view = pd.DataFrame({
+        "Kombinasi": [" + ".join(n) for n in shown["names"]],
+        "Bertahan": shown["holds"].map({True: "✓", False: ""}),
+        "Data lama": [f"{val(x)} · acak {val(y)}" for x, y in zip(shown["value"], shown["expected"])],
+        "Sampel": shown["samples"], "Kebetulan": [idn(100 * x, "{:.1f}%") for x in shown["p"]],
+        "Nilai tambah": [idn(x if change else 100 * x, "{:+.2f}%" if change else "{:+.0f} poin") for x in shown["added"]],
+        "Data baru": [f"{val(x)} · acak {val(y)}" for x, y in zip(shown["test_value"], shown["test_expected"])],
+        "Sampel ": shown["test_samples"],
+        "Kebetulan ": ["—" if pd.isna(x) else idn(100 * x, "{:.1f}%") for x in shown["test_p"]]})
+    ev = st.dataframe(view, hide_index=True, use_container_width=True, on_select="rerun", selection_mode="single-cell",
+                      key=f"combo_found_{abs(hash(settings))}")
+    st.caption((f"{COMBO_ROWS} teratas dari {len(table)} kandidat. " if len(table) > COMBO_ROWS else "")
+               + f"Data lama dan data baru = {what}. Klik satu kombinasi untuk melihat laporannya dan menandainya di chart.")
+    st.download_button("⬇ Download CSV", table.assign(names=[" + ".join(n) for n in table["names"]])
+                       .to_csv(index=False).encode("utf-8"), file_name=f"kombinasi_{name}.csv", mime="text/csv", key="combo_csv")
+    cells = ev.selection.cells
+    if not cells or int(cells[0][0]) >= len(shown):
+        send_chart_focus(None)
+        return
+    names = shown["names"].iloc[int(cells[0][0])]
+    label = " + ".join(names)
+    one = (*settings, names)
+    if st.session_state.get("combo_one", {}).get("settings") != one:
+        periods, components = combo_periods(tuple(names), opts["orb"], opts["phase_days"])
+        with loading("Menyusun laporan…"):
+            st.session_state["combo_one"] = {"settings": one, "result": combo_backtest.evaluate_combo(
+                bars(), periods, components, start, end, opts["window"], tf, opts["min_samples"])}
+    result = st.session_state["combo_one"]["result"]
+    rows, sel = show_combo_report(result, label, name, unit, one, searched=True)
+    combo_next(combo_periods(tuple(names), opts["orb"], opts["phase_days"])[0])
+    send_chart_focus(chart_focus((label, rows, sel), result["meta"], df) if len(rows) else None)
+
+
+def show_combo_report(result: dict, label: str, name: str, unit: str, settings: tuple,
+                      searched: bool = False) -> tuple[pd.DataFrame, int | None]:
+    """Verdict, comparison and detail table; returns the samples and the clicked one. `searched`: the
+    combination was picked out of thousands for looking good, so its numbers here prove nothing."""
+    m, stats, comps, samples = result["meta"], result["stats"], result["components"], result["samples"]
+    pct = lambda x, f="{:.0f}%": "—" if pd.isna(x) else idn(100 * x, f)
+    st.divider()
+    if samples.empty:
+        st.warning("Tidak ada kejadian yang bisa diuji: semuanya jatuh di hari tanpa bar. Coba jendela tambahan ±1.")
+        return samples, None
+    sw = stats.loc["swing"]
+    few = m["samples"] < m["min_samples"]
+    if searched:
+        st.markdown(f"**{label}** · seluruh data")
+        st.info("Kombinasi ini dipilih karena angkanya bagus, jadi angka di bawah pasti terlihat bagus juga. "
+                "Bukti sebenarnya ada di kolom data baru pada tabel di atas.")
+    elif few:
+        st.warning(f"**Belum bisa disimpulkan:** hanya {m['samples']} sampel, minimal {m['min_samples']}.")
+    elif m["saturated"]:
+        st.warning(f"**% swing tidak berarti di sini:** rentang sepanjang ini {pct(sw['expected'])} pasti memuat swing. "
+                   "Lihat perubahan harga dan trend, atau naikkan Denoised Swing.")
+    elif m["passed"]:
+        st.success("**Menarik:** swing lebih sering daripada acak dan daripada tiap kejadian sendirian.")
+    elif sw["lift"] > 1 and sw["p"] <= combo_backtest.P_MAX:
+        st.info("**Kombinasi tidak menambah apa-apa:** salah satu kejadiannya sendirian sudah sama baiknya.")
+    else:
+        st.info("**Tidak terbukti:** hasilnya masih wajar terjadi karena kebetulan.")
+    k = st.columns(5)
+    k[0].metric("Sampel", idn(m["samples"], "{:,}"),
+                help=f"{m['overlaps']} kejadian di rentang data; yang jatuh di hari tanpa bar atau di ujung data tidak diuji.")
+    k[1].metric("% Swing", pct(sw["value"]), help="Kejadian yang memuat minimal satu swing high atau low.")
+    k[2].metric("Lift", "—" if pd.isna(sw["lift"]) else idn(sw["lift"], "{:.2f}×"),
+                help="Dibanding rentang sama panjang di sembarang waktu. Di atas 1 = lebih sering dari acak.")
+    k[3].metric("Nilai tambah", "—" if pd.isna(m["added"]) else idn(100 * m["added"], "{:+.0f} poin"),
+                help="Selisih % swing dengan kejadian tunggal terbaik, diukur saat kejadian itu aktif tanpa kombinasi.")
+    k[4].metric("Peluang kebetulan", "—" if pd.isna(sw["p"]) else idn(100 * sw["p"], "{:.1f}%"),
+                help="Seluruh kejadian digeser ke waktu lain sampai 2.000 kali. Ini porsi geseran yang hasilnya sama "
+                     "bagus atau lebih bagus. Batas lolos 5%.")
+
+    row = lambda title, n, v: {"": title, "Periode": n, "% Swing": pct(v["swing"]), "% ada Swing High": pct(v["high"]),
+                               "% ada Swing Low": pct(v["low"]),
+                               "Rata² perubahan": "—" if pd.isna(v["change"]) else idn(v["change"], "{:+.2f}%"),
+                               "% Trend berubah": pct(v["turn"])}
+    table = [row("Kombinasi", str(m["samples"]), stats["value"])]
+    table += [row(f"Hanya {c['condition']}", str(c["periods"]), c) for _, c in comps.iterrows()]
+    table.append(row("Acak", "—", stats["expected"]))
+    p = stats["p"]
+    table.append({"": "Peluang kebetulan", "Periode": "—",
+                  **{col: pct(p[key], "{:.1f}%") for col, key in (("% Swing", "swing"), ("% ada Swing High", "high"),
+                     ("% ada Swing Low", "low"), ("Rata² perubahan", "change"), ("% Trend berubah", "turn"))}})
+    st.dataframe(pd.DataFrame(table), hide_index=True, use_container_width=True)
+    note = ("Semua baris memakai rentang sama panjang supaya adil. *Hanya …* = saat kejadian itu aktif tetapi "
+            "kombinasinya tidak. ")
+    if len(result["halves"]) == 2:
+        a, b = result["halves"]
+        note += (f"Paruh lama ({a['samples']} sampel): {pct(a['swing'])} swing, acak {pct(a['expected'])}. "
+                 f"Paruh baru ({b['samples']} sampel): {pct(b['swing'])}, acak {pct(b['expected'])}. ")
+    tried = len(st.session_state.get("combo_tried", ()))
+    if tried > 1 and not searched:
+        note += (f"Anda sudah mencoba {tried} setelan di sesi ini. Kira-kira 1 dari 20 akan terlihat lolos walaupun "
+                 "sebenarnya acak.")
+    st.caption(note)
+
+    st.markdown(f"**Rincian kejadian** · {label}")
+    pip = report_pip(name)
+    tl = lambda x: "—" if x is None else TREND_LABEL.get(x, x)
+    ev = st.dataframe(idn_styler(pd.DataFrame({
+        "Mulai (WIB)": [_dmy(t, True) for t in samples["start"]],
+        "Selesai (WIB)": [_dmy(t, True) for t in samples["end"]],
+        "Bar": samples["bars"], "Swing H / L": [f"{h} / {l}" for h, l in zip(samples["swings_high"], samples["swings_low"])],
+        "Open awal": samples["open_start"], "Close akhir": samples["close_end"],
+        "Perubahan": change_col(samples["open_start"], samples["close_end"], samples["change_pct"], pip),
+        "Trend awal": samples["trend_start"].map(tl), "Trend akhir": samples["trend_end"].map(tl)}).iloc[::-1],
+        {**({} if pip else {"Perubahan": "{:+.2f}%"}), "Open awal": "{:,.2f}", "Close akhir": "{:,.2f}"}),
+        hide_index=True, use_container_width=True, on_select="rerun", selection_mode="single-cell",
+        key=f"combo_rows_{abs(hash(settings))}")
+    st.caption(f"{CLICK_HINT} Swing dihitung di candle yang di-highlight"
+               + (f", termasuk jendela ±{m['window']} {unit}" if m["window"] else "")
+               + ". Perubahan = Open bar pertama → Close bar terakhir saat kombinasi aktif.")
+    return samples, picked_row(ev, len(samples))
+
+
+def combo_next(periods: pd.DataFrame) -> None:
+    """The next times the combination is active, from now on."""
+    now = pd.Timestamp.utcnow().tz_localize(None) + pd.Timedelta(hours=WIB_OFFSET)
+    nxt = periods[periods["end"] >= now].head(COMBO_NEXT)
+    if nxt.empty:
+        return
+    text = [f"{_dmy(p.start, True)} – {_dmy(p.end, True)}" + (" (sedang aktif)" if p.start <= now else "")
+            for p in nxt.itertuples(index=False)]
+    st.markdown("**Berikutnya (WIB):** " + " · ".join(text))
+
+
 # ---------------------------------------------------------------- time geometry backtest
 def swings_tagged(df: pd.DataFrame, period: int) -> pd.DataFrame:
     """`df` with its Tag column holding Denoised Swing points (period 1 = regular Swing)."""
@@ -1653,6 +1992,62 @@ def db_update_panel() -> None:
                                "Bar baru": res["added"],
                                "Keterangan": res["message"] + res["warnings"].map(lambda w: (" ⚠️ " + " ".join(w)) if w else "")}),
                  hide_index=True, use_container_width=True, height=380)
+
+
+def _start_intraday_collect() -> None:
+    """Button callback: collect the chosen intraday candles now, in a background thread."""
+    import threading
+
+    def run():
+        try:
+            intraday_collect.collect(f"manual · {auth_user}")
+        except Exception as exc:
+            print("intraday:", exc)
+    threading.Thread(target=run, daemon=True, name="intraday-manual").start()
+    log_activity("Database", "kumpulkan intraday manual")
+
+
+def render_db_intraday() -> None:
+    """Tickers and timeframes whose intraday candles are collected every day, and the last run."""
+    st.caption("TradingView hanya memberi beberapa minggu sampai beberapa tahun data intraday. Ticker di daftar ini "
+               f"diambil setiap hari pukul **{intraday_collect.SLOT} WIB** dan disambung ke data tersimpan, jadi "
+               "riwayatnya terus bertambah. Kalau ChronoGaze sedang mati, dijalankan begitu menyala lagi.")
+    names, chosen = ticker_names(tag_db_mtime()), intraday_collect.read_list()
+    options = sorted(set(names) | set(chosen["files"]))
+    with st.form("intraday_list"):
+        files = st.multiselect("Ticker", options, default=chosen["files"],
+                               format_func=lambda f: f"{Path(f).stem} - {names.get(f) or 'tidak ada di Tag DB'}")
+        tfs = st.multiselect("Timeframe", list(INTRADAY), default=chosen["timeframes"], format_func=INTRADAY.get)
+        if st.form_submit_button("💾 Simpan daftar", type="primary"):
+            intraday_collect.save_list(files, tfs)
+            log_activity("Database", f"daftar intraday: {len(files)} ticker")
+            st.success(f"Tersimpan: {len(files)} ticker × {len(tfs)} timeframe.")
+    intraday_status_panel()
+
+
+@st.fragment(run_every=3)
+def intraday_status_panel() -> None:
+    """Progress and last result of the intraday collection (refreshes itself)."""
+    status, prog = intraday_collect.read_status(), intraday_collect.progress()
+    if prog["running"]:
+        total = max(prog.get("total", 0), 1)
+        st.progress(prog.get("done", 0) / total,
+                    text=f"Mengambil {prog.get('current', '')} · {prog.get('done', 0)}/{total}")
+    else:
+        st.button("🕒 Kumpulkan sekarang", on_click=_start_intraday_collect, key="intraday_now")
+    if err := status.get("last_error"):
+        st.warning(f"Pengumpulan terakhir gagal: {err}")
+    if not (last := status.get("last_run")):
+        st.info("Belum pernah dikumpulkan.")
+        return
+    res = last["results"]
+    st.caption(f"Terakhir: {_dmy(pd.Timestamp(last['finished']), True)} ({last['trigger']}, {last['seconds']} detik) · "
+               f"{sum(r['ok'] for r in res)} berhasil, {sum(not r['ok'] for r in res)} gagal")
+    st.dataframe(pd.DataFrame([{"": "✅" if r["ok"] else "❌", "Ticker": Path(r["file"]).stem,
+                                "Timeframe": INTRADAY.get(r["tf"], r["tf"]), "Candle": r["bars"],
+                                "Dari": _dmy(pd.Timestamp(r["first"]), True) if r["first"] else "",
+                                "Sampai": _dmy(pd.Timestamp(r["last"]), True) if r["last"] else "",
+                                "Keterangan": r["message"]} for r in res]), hide_index=True, width="stretch")
 
 
 def render_db_files() -> None:
@@ -2100,14 +2495,16 @@ def render_database() -> None:
     if not is_admin(auth_user):
         st.error("Menu ini hanya untuk administrator.")
         return
-    tabs = st.tabs(["🔄 Auto update", "📋 Daftar file", "🌐 Universe Backtest", "⬇️ Download OHLCV"])
+    tabs = st.tabs(["🔄 Auto update", "🕒 Intraday", "📋 Daftar file", "🌐 Universe Backtest", "⬇️ Download OHLCV"])
     with tabs[0]:
         db_update_panel()
     with tabs[1]:
-        render_db_files()
+        render_db_intraday()
     with tabs[2]:
-        render_db_universe()
+        render_db_files()
     with tabs[3]:
+        render_db_universe()
+    with tabs[4]:
         render_db_download()
 
 
@@ -2638,6 +3035,8 @@ else:
     _, view, height, css = next(v for v in ASTRO_VIEWS if v[1] == nav_view)
     if view == "backtest":
         render_backtest()
+    elif view == "combo":
+        render_combo()
     elif view == "universe":
         st.markdown("#### Universe Backtest · ticker dan Tag yang dipengaruhi event astro")
         show_universe()
