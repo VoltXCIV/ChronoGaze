@@ -20,9 +20,10 @@ from openpyxl.styles import Font
 from shared.config import DATA_DIR, PROJECT_ROOT
 from shared.tag_db import (IDX_SHEET, OTHER_SHEET, TAG_DB_PATH, load_moon_sign_tags, load_planet_sign_tags,
                            split_tags)
+from shared.tv_data import is_tv_symbol, to_tv
 
 DB_INDEX = DATA_DIR / "DB Index.csv"
-OTHER_HEADER = ["ticker", "Nama", "kategori", "yahoo_symbol", "file_name", "tag", "planet_terkait"]
+OTHER_HEADER = ["ticker", "Nama", "kategori", "yahoo_symbol", "file_name", "tag", "planet_terkait", "tv_symbol"]
 
 # yahoo symbol -> (short ticker, category, tags; "" = no tag). Tags use the vocabulary of the IDX Tag sheet so the
 # Planet/Moon/Sun rules of the workbook match them.
@@ -35,8 +36,6 @@ OTHER = {
     "^DJI": ("Dow jones", "Indeks Global", "Investasi; Keuangan"),
     "^IXIC": ("NASDAQ", "Indeks Global", "Teknologi; IT; Inovasi"),
     "QQQ": ("QQQ", "ETF", "Teknologi; IT; Inovasi"),
-    "GC=F": ("XAU-USD", "Komoditas", "Emas; Logam; Komoditas Mewah; Komoditas"),
-    "CL=F": ("crude OIL", "Komoditas", "Minyak Mentah; Minyak; Energi; Komoditas"),
     "BTC-USD": ("BTC-USD", "Crypto", "Keuangan Berisiko Tinggi; Teknologi; Inovasi"),
     "HYPE32196-USD": ("HYPE-USD", "Crypto", "Keuangan Berisiko Tinggi; Teknologi; Inovasi"),
     "ETH-USD": ("ETH-USD", "Crypto", "Keuangan Berisiko Tinggi; Teknologi; Inovasi"),
@@ -91,7 +90,15 @@ def link_files(path: Path = TAG_DB_PATH, db_index: Path = DB_INDEX, backup: bool
         ws.cell(r, col).value = hit["Nama File"] if hit else None   # ws.cell(r, c, None) would keep an old value
         linked += bool(hit)
 
+    # rows with a TradingView symbol only (commodities) are not in DB Index: they are carried over
+    kept, tv_of = [], {}
     if OTHER_SHEET in wb.sheetnames:
+        lines = list(wb[OTHER_SHEET].iter_rows(values_only=True))
+        for line in lines[1:]:
+            row = dict(zip(lines[0], line))
+            tv_of[row.get("yahoo_symbol")] = row.get("tv_symbol")
+            if is_tv_symbol(row.get("yahoo_symbol")):
+                kept.append([row.get(h) for h in OTHER_HEADER])
         del wb[OTHER_SHEET]
     other = wb.create_sheet(OTHER_SHEET)
     other.append(OTHER_HEADER)
@@ -103,9 +110,12 @@ def link_files(path: Path = TAG_DB_PATH, db_index: Path = DB_INDEX, backup: bool
         if sym.endswith(".JK") and sym[:-3] in idx_codes:
             continue
         short, cat, tags = OTHER.get(sym, (sym.removesuffix(".JK"), "Saham IDX" if sym.endswith(".JK") else "Lainnya", ""))
-        other.append([short, r["Nama Ticker"], cat, sym, r["Nama File"], tags, related_planets(tags, rules, moon)])
+        other.append([short, r["Nama Ticker"], cat, sym, r["Nama File"], tags, related_planets(tags, rules, moon),
+                      tv_of.get(sym) or to_tv(sym)])
         added.append(sym)
-    for letter, w in zip("ABCDEFG", (14, 30, 20, 16, 18, 48, 50)):
+    for line in kept:
+        other.append(line)
+    for letter, w in zip("ABCDEFGH", (14, 30, 20, 16, 18, 48, 50, 18)):
         other.column_dimensions[letter].width = w
     other.freeze_panes = "A2"
     wb.save(path)

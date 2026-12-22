@@ -280,7 +280,7 @@ td.score{width:100%}
         <div class="gbody">
           <div class="switch-row">
             <label for="tolOn">Hitung <span class="tolWord">tanggal</span> ±1 bar</label>
-            <input type="checkbox" id="tolOn" class="switch" checked>
+            <input type="checkbox" id="tolOn" class="switch">
           </div>
           <label style="margin-top:6px" for="tolW">Poin untuk <span class="tolWord">tanggal</span> ±1 bar</label>
           <select id="tolW">
@@ -1010,6 +1010,9 @@ $('#tolW').addEventListener('change',recalc);$('#recency').addEventListener('cha
 $('#crossOn').addEventListener('change',()=>{$('#crossW').disabled=!$('#crossOn').checked;recalc();});
 $('#crossW').disabled=!$('#crossOn').checked;
 $('#crossW').addEventListener('input',recalcSoon);
+// ±1 bar default OFF: setting tersimpan yang masih ON (default lama) dimatikan sekali saja;
+// sesudah itu pilihan manual dan tombol "Terapkan ke Calculator" di Backtest tetap dipakai.
+try{if(!localStorage.getItem('cg.tg.tolDefaultOff')){$('#tolOn').checked=false;localStorage.setItem('cg.tg.tolDefaultOff','1');}}catch(e){}
 function syncTol(){$('#tolW').disabled=!$('#tolOn').checked;}
 $('#tolOn').addEventListener('change',()=>{syncTol();recalc();});syncTol();
 
@@ -1030,7 +1033,7 @@ function cgSetSelect(sel,v){
 // ChronoGaze menyisipkan window.CHRONOGAZE_WEIGHTS = {id, ratios:{"0.5":w,...},
 // tolOn, tolW, cross} saat tombol "Terapkan ke Calculator" di halaman Backtest diklik,
 // atau saat data baru di-load. tolW = pengali ±1 bar yang menang di backtest (0.5 atau 1x
-// bobot F Var; null bila ±1 OFF). Diterapkan sekali per id, jadi perubahan manual
+// bobot F Var; null bila ±1 OFF). Saat data di-load tolOn = null: ±1 bar tidak diubah. Diterapkan sekali per id, jadi perubahan manual
 // sesudahnya tidak ditimpa. Bobot 0 mematikan var F / faktor silang; nilai null dibiarkan.
 // Interval lama tidak dinilai backtest, jadi tidak diubah.
 (function(){

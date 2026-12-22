@@ -1,7 +1,8 @@
 """Universe Backtest: the Astro backtest on every price file of Tag DB, pooled per Tag.
 
 Every daily price file listed in Tag DB.xlsx is backtested the same way as Astro Tested Event
-(shared.astro_tested: whole data range, regular Swing, +/- 1 day). Then:
+(shared.astro_tested: whole data range, regular Swing, +/- 1 day); IHSG stocks without their empty
+bars (shared.idx_filter). Then:
 
   * per ticker, the events that pass go into the "Astro Tested Event" sheet (the same rows a
     "Backtest (Astro) Selected Ticker" run writes; manual rows and admin columns are kept);
@@ -35,6 +36,7 @@ from shared.backtest import KIND_ASPECT, KIND_INGRESS, KIND_MOON, KIND_STATION, 
 from shared.config import DATA_DIR
 from shared.csv_loader import load_ohlc_csv
 from shared.ephemeris import load_ephemeris
+from shared.idx_filter import is_idx_stock, traded_bars
 from shared.swing_detector import TAG_SWING_HIGH, TAG_SWING_LOW, tag_bars
 from shared.tag_db import IDX_SHEET, OTHER_SHEET, TAG_DB_PATH, clean, column, split_tags
 
@@ -159,11 +161,14 @@ def retro_view(df: pd.DataFrame) -> pd.DataFrame:
 
 
 # ---------------------------------------------------------------- run + storage
-def backtest_file(path: Path, eph: dict) -> dict | None:
-    """run_backtest() of one daily price file over its whole range; None for intraday data."""
+def backtest_file(path: Path, eph: dict, idx_stock: bool = False) -> dict | None:
+    """run_backtest() of one daily price file over its whole range; None for intraday data.
+    `idx_stock`: leave out the empty bars (shared.idx_filter)."""
     data = tag_bars(load_ohlc_csv(path))
     if not bool((data["Date"].dt.normalize() == data["Date"]).all()):
         return None
+    if idx_stock:
+        data = traded_bars(data)
     return run_backtest(data, data["Date"].iloc[0], data["Date"].iloc[-1], at.WINDOW, at.MIN_PCT,
                         at.MIN_SAMPLES, eph=eph)
 
@@ -174,7 +179,8 @@ def info_table(summary: dict) -> pd.DataFrame:
             ("Dilewati (tidak ada / bukan harian)", summary["skipped"]), ("Gagal", summary["failed"]),
             ("Event lolos per ticker", summary["rows"]), ("Tag", summary["tags"]),
             ("Cara uji", f"Seluruh rentang data tiap ticker, Swing biasa, jendela ±{at.WINDOW} hari. Semua ticker "
-                         "ber-Tag yang sama digabung jadi satu sampel."),
+                         "ber-Tag yang sama digabung jadi satu sampel. Saham IHSG: bar kosong (Open = High = "
+                         "Low = Close dan volume 0) tidak dihitung."),
             ("Ticker lolos", f"Ticker yang lolos sendiri: % swing > {at.MIN_PCT:g}% (in Sign: % trend berubah ≥ "
                              f"{at.MIN_TREND_PCT:g}%) dengan ≥ {at.MIN_SAMPLES} sampel.")]
     return pd.DataFrame(rows, columns=["Info", "Nilai"])
@@ -229,7 +235,7 @@ def run_universe(trigger: str = "manual", tag_db: Path = TAG_DB_PATH, data_dir: 
             _progress.update(done=i - 1, current=e["ticker"])
             p = data_dir / file
             try:
-                result = backtest(p, eph) if p.exists() else None
+                result = backtest(p, eph, is_idx_stock(e["symbol"])) if p.exists() else None
                 if result is not None:
                     sums = ticker_sums(result, e["ticker"])
             except Exception as exc:   # one bad file must not stop the run

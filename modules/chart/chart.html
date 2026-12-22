@@ -7,6 +7,7 @@
     <div id="tgl"></div>
     <div id="legend"></div>
     <div id="tip" hidden></div>
+    <div id="tfbar" role="toolbar" aria-label="Timeframe"></div>
     <div id="scalebar" role="toolbar" aria-label="Skala harga">
       <button type="button" data-k="pct" title="Label sumbu Y dalam persen; 0% = Open bar paling kiri yang terlihat">%</button>
       <button type="button" data-k="log" title="Skala logaritmik (jarak sama = persentase sama)">log</button>
@@ -47,6 +48,13 @@
   #tip .lab { color:#9598a1; margin-top:5px; }
   #tip .chips { display:flex; flex-wrap:wrap; gap:3px; margin-top:2px; }
   #tip .chips span { background:#2a2e39; border-radius:3px; padding:1px 6px; }
+  #tfbar { position:absolute; top:6px; right:70px; z-index:3; display:flex; gap:2px; padding:2px;
+           background:rgba(19,23,34,.85); border:1px solid #2a2e39; border-radius:4px; }
+  #tfbar button { border:0; border-radius:3px; background:none; color:#787b86; font:inherit; font-size:12px;
+                  font-weight:600; line-height:1; padding:4px 7px; cursor:pointer; }
+  #tfbar button:hover { background:#2a2e39; color:#d1d4dc; }
+  #tfbar button.on { background:#2962ff; color:#fff; }
+  #tfbar button:focus-visible { outline:2px solid #2962ff; outline-offset:-2px; }
   #scalebar { position:absolute; right:0; bottom:0; z-index:3; display:flex; align-items:center; gap:1px;
               padding:0 3px; background:#131722; border-top:1px solid #2a2e39; border-left:1px solid #2a2e39; box-sizing:border-box; }
   #scalebar button { border:0; border-radius:3px; background:none; color:#787b86; font:inherit; font-size:11px;
@@ -77,6 +85,7 @@
 const data = __PAYLOAD__;
 const box = document.getElementById('box');
 const scalebar = document.getElementById('scalebar');
+const tfbar = document.getElementById('tfbar');
 const el = document.getElementById('chart');
 const chart = LightweightCharts.createChart(el, {
   autoSize: true,
@@ -222,13 +231,18 @@ function firstBarFrom(v) {
   return lo < allTimes.length ? lo : -1;
 }
 // bar index for a 'YYYY-MM-DD' date on a daily chart: that bar, or the first bar after it
+// (weekly / monthly candles: the candle whose week or month holds the date)
+const PERIOD_TF = data.tf === 'W' || data.tf === 'M';
 function barOf(d) {
-  return typeof allTimes[0] === 'string' ? firstBarFrom(d) : -1;   // intraday chart: not used
+  if (typeof allTimes[0] !== 'string') return -1;   // intraday chart: not used
+  let i = firstBarFrom(d);
+  if (PERIOD_TF && (i < 0 || allTimes[i] !== d)) i = (i < 0 ? allTimes.length : i) - 1;
+  return i;
 }
 // bar index for a Top 5 time: 'YYYY-MM-DD' on a daily chart; 'YYYY-MM-DD HH:mm' (or a
 // date alone for 00:00) on an intraday chart, where bar times are wall-clock time as UTC seconds
 function tgBarOf(d) {
-  if (typeof allTimes[0] === 'string') return firstBarFrom(d.slice(0, 10));
+  if (typeof allTimes[0] === 'string') return barOf(d.slice(0, 10));
   const m = /^(\d{4})-(\d\d)-(\d\d)(?: (\d\d):(\d\d))?$/.exec(d);
   return m ? firstBarFrom(Date.UTC(+m[1], m[2] - 1, +m[3], +(m[4] || 0), +(m[5] || 0)) / 1000) : -1;
 }
@@ -332,14 +346,15 @@ function buildBt() {
 buildBt();
 let btOn = true;
 function drawBt() { btSeries.setMarkers(btOn ? btMarkers : []); }
-function sendBtMin(v) {
-  // same hidden input the Calendar uses; ChronoGaze reruns with the new limit
+function sendBtMin(v) { sendBridge(`BTMIN:${v}`); }
+function sendBridge(msg) {
+  // same hidden input the Calendar uses; ChronoGaze reruns with the new value
   let doc;
   try { doc = window.parent.document; } catch (e) { return; }
   const inp = doc && doc.querySelector('.st-key-cg_bridge input');
   if (!inp) return;
   const setter = Object.getOwnPropertyDescriptor(inp.ownerDocument.defaultView.HTMLInputElement.prototype, 'value').set;
-  setter.call(inp, `BTMIN:${v}|${Date.now()}`);
+  setter.call(inp, `${msg}|${Date.now()}`);
   inp.dispatchEvent(new Event('input', { bubbles: true }));
   inp.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true }));
 }
@@ -537,6 +552,25 @@ ts.subscribeVisibleLogicalRangeChange(() => {
   if (pctOn && !pctFrame) pctFrame = requestAnimationFrame(() => { pctFrame = 0; applyPct(); });
 });
 if (logOn) rightScale.applyOptions({ mode: LightweightCharts.PriceScaleMode.Logarithmic });
+
+// ---------------- timeframe D / W / M ----------------
+// Daily, weekly (Sunday-Saturday) or monthly (1st to month end) candles, merged by ChronoGaze
+// (shared/timeframe.py). Intraday data also gets a button for its own timeframe.
+const placeTf = () => { tfbar.style.right = (chart.priceScale('right').width() + 8) + 'px'; };
+new ResizeObserver(() => requestAnimationFrame(placeTf)).observe(el);
+ts.subscribeVisibleLogicalRangeChange(() => requestAnimationFrame(placeTf));
+const TF_BTNS = (data.tfNative && data.tfNative !== 'D' ? [['', data.tfNative, 'Timeframe data asli (' + data.tfNative + ')']] : [])
+  .concat([['D', 'D', 'Daily: 1 candle per hari'], ['W', 'W', 'Weekly: 1 candle per minggu (Minggu–Sabtu)'],
+           ['M', 'M', 'Monthly: 1 candle per bulan (tanggal 1 – akhir bulan)']]);
+tfbar.innerHTML = TF_BTNS.map(([k, t, tip]) =>
+  `<button type="button" data-tf="${k}" class="${(data.tf || '') === k ? 'on' : ''}" title="${esc(tip)}" ` +
+  `aria-pressed="${(data.tf || '') === k}">${esc(t)}</button>`).join('');
+tfbar.addEventListener('click', e => {
+  const b = e.target.closest('button');
+  if (!b || b.classList.contains('on')) return;
+  tfbar.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
+  sendBridge('TF:' + b.dataset.tf);
+});
 
 // Start zoomed on the most recent ~150 bars plus the next few weeks.
 const n = data.candles.length;

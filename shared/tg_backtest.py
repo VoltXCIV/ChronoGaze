@@ -113,9 +113,12 @@ def _blocks(steps: list, batch: int = BATCH):
 
 
 def _counts(steps: list) -> dict[str, np.ndarray]:
-    """Per source x ratio: projected dates after the anchor and hits, exact and one bar beside."""
+    """Per source x ratio: projected dates after the anchor and hits, exact and one bar beside.
+    Also swing_exact / swing_near: per F (then the cross interval), the swings where a projection
+    of it lands exactly on the swing / within 1 bar of it."""
     n = len(RATIOS)
     c = {k: np.zeros(2 * n) for k in ("exact_dates", "exact_hits", "near_dates", "near_hits", "window")}
+    c |= {"swing_exact": np.zeros(n + 1), "swing_near": np.zeros(n + 1)}   # per F, then the cross interval
     for blk in _blocks(steps):
         land, valid = blk["land"], np.broadcast_to(blk["valid"][..., None], blk["land"].shape)
         anchor, target = blk["anchor"][:, None, None], blk["target"][:, None, None]
@@ -127,7 +130,15 @@ def _counts(steps: list) -> dict[str, np.ndarray]:
                          ("near_hits", np.abs(land - target) == 1),
                          ("window", land + 1 > anchor)):        # a date within +-1 after the anchor
             c[key] += np.bincount(idx, weights=val[valid].astype(float), minlength=2 * n)
-    return {k: v.reshape(2, n) for k, v in c.items()}
+        # swings (steps) where at least one projection of the F lands on the swing: exact, or within 1 bar;
+        # F rows count every interval (same-type and cross), the cross row only the cross interval
+        exact, near = (land == target) & valid, (np.abs(land - target) <= 1) & valid
+        c["swing_exact"][:n] += exact.any(axis=1).sum(axis=0)
+        c["swing_near"][:n] += near.any(axis=1).sum(axis=0)
+        c["swing_exact"][n] += exact[:, -1, :].any(axis=1).sum()
+        c["swing_near"][n] += near[:, -1, :].any(axis=1).sum()
+    out = {k: v.reshape(2, n) for k, v in c.items() if not k.startswith("swing_")}
+    return out | {k: v for k, v in c.items() if k.startswith("swing_")}
 
 
 def setting_weights(steps: list, tw: float, counts: dict | None = None) -> dict | None:
@@ -233,11 +244,16 @@ def run_tg_backtest(tagged: pd.DataFrame, history: int = HISTORY) -> dict:
     fit = fits[tw]
 
     weights = fit["weights"]
+    n_steps = len(steps)
+    sw_e, sw_n = counts["swing_exact"], counts["swing_near"]
     rows = [{"variable": f"F {f:g}", "weight": round(float(w), 3), "hits": round(float(h), 1),
-             "projections": int(n), "rate": float(r)}
-            for f, w, h, n, r in zip(RATIOS, weights, fit["f_hits"], fit["f_n"], fit["f_rate"])]
+             "projections": int(n), "rate": float(r),
+             "swing_exact": float(e / n_steps), "swing_near": float(x / n_steps)}
+            for f, w, h, n, r, e, x in zip(RATIOS, weights, fit["f_hits"], fit["f_n"], fit["f_rate"],
+                                           sw_e[:-1], sw_n[:-1])]
     rows.append({"variable": "Faktor silang", "weight": round(fit["cross"], 3), "hits": round(fit["cross_hits"], 1),
-                 "projections": int(fit["cross_n"]), "rate": fit["cross_rate"]})
+                 "projections": int(fit["cross_n"]), "rate": fit["cross_rate"],
+                 "swing_exact": float(sw_e[-1] / n_steps), "swing_near": float(sw_n[-1] / n_steps)})
     exact_hits, exact_dates = counts["exact_hits"].sum(), counts["exact_dates"].sum()
     near_hits, near_dates = counts["near_hits"].sum(), counts["near_dates"].sum()
     tolerance = {"on": tw > 0, "tw": tw, "options": options, "top_n": TOP_N,

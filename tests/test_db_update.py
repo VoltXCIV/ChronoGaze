@@ -94,15 +94,17 @@ def test_link_files_and_load_db_files(tmp_path):
     index.write_text("Nama Ticker,Ticker Yahoo,Nama File,Jumlah Bar,Data Pertama,Data Terakhir\n"
                      "PT Bank Central Asia Tbk,BBCA.JK,BBCA.csv,1,2026-12-07,2026-12-07\n"
                      "IDX COMPOSITE,^JKSE,^JKSE.csv,1,2026-12-07,2026-12-07\n"
-                     "Gold Futures,GC=F,GC=F.csv,1,2026-12-07,2026-12-07\n", encoding="utf-8")
+                     "BTC,BTC-USD,BTC-USD.csv,1,2026-12-07,2026-12-07\n", encoding="utf-8")
     res = link_files(book, index, backup=False)
-    assert res["idx_linked"] == 1 and res["other"] == ["^JKSE", "GC=F"]
+    assert res["idx_linked"] == 1 and res["other"] == ["^JKSE", "BTC-USD"]
     wb = openpyxl.load_workbook(book)
-    assert wb[OTHER_SHEET]["A2"].value == "COMPOSITE" and "Emas" in wb[OTHER_SHEET]["F3"].value
-    assert "Venus" in wb[OTHER_SHEET]["G3"].value               # Emas is a Venus commodity
+    assert wb[OTHER_SHEET]["A2"].value == "COMPOSITE" and "Teknologi" in wb[OTHER_SHEET]["F3"].value
+    assert "Uranus" in wb[OTHER_SHEET]["G3"].value              # Teknologi is a Uranus sector
     files = load_db_files(book)
-    assert [(f["file"], f["symbol"]) for f in files] == [("BBCA.csv", "BBCA.JK"), ("^JKSE.csv", "^JKSE"),
-                                                         ("GC=F.csv", "GC=F")]
+    assert [(f["file"], f["symbol"]) for f in files[:3]] == [("BBCA.csv", "IDX:BBCA"), ("^JKSE.csv", "IDX:COMPOSITE"),
+                                                         ("BTC-USD.csv", "CRYPTO:BTCUSD")]
+    rest = {f["symbol"] for f in files[3:]}                      # TradingView-only rows survive a rebuild
+    assert {"COMEX:GC1!", "MYX:FCPO1!"} <= rest and all(":" in s for s in rest)
     assert link_files(book, index, backup=False) == res          # running again changes nothing
     assert wb[IDX_SHEET].max_column == openpyxl.load_workbook(book)[IDX_SHEET].max_column
 
