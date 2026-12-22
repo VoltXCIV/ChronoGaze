@@ -26,10 +26,18 @@ def test_history_grows_and_the_running_bar_is_not_stored(tmp_path):
     assert not list(tmp_path.glob("*.tmp"))
 
 
-def test_split_drops_the_stored_bars(tmp_path):
+def test_split_rescales_the_stored_bars(tmp_path):
     it.load_intraday("IDX:X", "60", lambda s, m: _bars("2026-12-01", 100, 500), tmp_path)
     r = it.load_intraday("IDX:X", "60", lambda s, m: _bars("2026-12-01 05:00", 100, 100), tmp_path)
-    assert len(r.df) == 100 and set(r.df["Close"]) == {100}
+    assert len(r.df) == r.total == 160 and set(r.df["Close"]) == {100} and r.df["Volume"].iloc[0] == 5
+
+
+def test_unrelated_stored_bars_are_left_out_but_kept_aside(tmp_path):
+    odd = _bars("2026-12-01", 100, 500)
+    odd["Close"] = np.linspace(300, 900, 100)
+    it.load_intraday("IDX:X", "60", lambda s, m: odd, tmp_path)
+    r = it.load_intraday("IDX:X", "60", lambda s, m: _bars("2026-12-01 05:00", 100, 100), tmp_path)
+    assert len(r.df) == 100 and len(list(tmp_path.glob("*.bak"))) == 1
 
 
 def test_us_futures_use_the_spot_series(tmp_path):

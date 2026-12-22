@@ -30,5 +30,8 @@ db/backup/
 # Excel lock files while a workbook (Tag DB, Astro Tested Event) is open
 ~$*
 
-# Intraday candles kept per opened ticker, re-downloaded from TradingView
+# Intraday candles kept per ticker. Bars older than TradingView's window cannot be downloaded again:
+# copy this folder when moving ChronoGaze to another computer.
 db/intraday/
+db/intraday_status.json
+db/intraday.lock
