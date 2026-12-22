@@ -18,6 +18,7 @@ import random
 import re
 import string
 import threading
+import time
 from typing import Callable
 
 import pandas as pd
@@ -89,8 +90,9 @@ def bars_to_frame(bars: dict[float, list], timezone: str) -> pd.DataFrame:
     return df[COLUMNS].drop_duplicates("Date", keep="last").reset_index(drop=True)
 
 
-def _read_series(ws, symbol: str, start: pd.Timestamp | None) -> pd.DataFrame:
-    """Daily bars of one symbol over an open connection (its own chart session, closed afterwards)."""
+def _read_bars(ws, symbol: str, start: pd.Timestamp | None, resolution: str = "1D") -> tuple[dict[float, list], str]:
+    """Raw bars {open (unix s): [t, o, h, l, c, v]} of one symbol over an open connection (its own chart
+    session, closed afterwards), and the exchange's time zone."""
     symbol = symbol.strip().upper()
     session = "cs_" + "".join(random.choices(string.ascii_lowercase, k=12))
     count = CHUNK
@@ -101,10 +103,15 @@ def _read_series(ws, symbol: str, start: pd.Timestamp | None) -> pd.DataFrame:
     ws.send(encode("chart_create_session", session, ""))
     ws.send(encode("resolve_symbol", session, "s1",
                    "=" + json.dumps({"symbol": symbol, "adjustment": "splits"})))
-    ws.send(encode("create_series", session, "sds", "s1", "s1", "1D", count))
+    ws.send(encode("create_series", session, "sds", "s1", "s1", resolution, count))
+    answered = time.monotonic()
     try:
         while True:
             completed = False
+            if time.monotonic() - answered > TIMEOUT:      # heartbeats keep coming while a request gets no answer
+                if bars:
+                    break
+                raise TimeoutError(f"TradingView tidak menjawab untuk {symbol}")
             for part in decode(ws.recv(timeout=TIMEOUT)):
                 if part.startswith("~h~"):                 # heartbeat: echo it back
                     ws.send(f"~m~{len(part)}~m~{part}")
@@ -115,6 +122,7 @@ def _read_series(ws, symbol: str, start: pd.Timestamp | None) -> pd.DataFrame:
                     raise RuntimeError(f"TradingView menolak {symbol}: {' '.join(map(str, params[2:] or params))}")
                 if params[:1] != [session]:
                     continue                               # server greeting, or a session already closed
+                answered = time.monotonic()
                 if kind == "symbol_resolved":
                     timezone = params[2].get("timezone") or timezone
                 elif kind in ("timescale_update", "du"):
@@ -126,7 +134,7 @@ def _read_series(ws, symbol: str, start: pd.Timestamp | None) -> pd.DataFrame:
                 continue
             oldest = pd.Timestamp("1970-01-01") + pd.Timedelta(seconds=min(bars)) if bars else None
             reached = start is not None and oldest is not None and oldest <= pd.Timestamp(start)
-            if reached or len(bars) == before or len(bars) >= MAX_BARS:
+            if not bars or reached or len(bars) == before or len(bars) >= MAX_BARS:
                 break
             before = len(bars)
             ws.send(encode("request_more_data", session, "sds", CHUNK))
@@ -135,7 +143,12 @@ def _read_series(ws, symbol: str, start: pd.Timestamp | None) -> pd.DataFrame:
             ws.send(encode("chart_delete_session", session))
         except Exception:
             pass                                           # the connection itself is gone
-    df = bars_to_frame(bars, timezone)
+    return bars, timezone
+
+
+def _read_series(ws, symbol: str, start: pd.Timestamp | None) -> pd.DataFrame:
+    """Daily bars of one symbol over an open connection."""
+    df = bars_to_frame(*_read_bars(ws, symbol, start))
     return df if start is None else df[df["Date"] >= pd.Timestamp(start)].reset_index(drop=True)
 
 
@@ -153,6 +166,22 @@ def fetch_tv(symbol: str, start: pd.Timestamp | None = None) -> pd.DataFrame:
         return _read_series(ws, symbol, start)
     finally:
         ws.close()
+
+
+def fetch_tv_intraday(symbol: str, resolution: str) -> pd.DataFrame:
+    """Every intraday bar TradingView gives without a login (some 5,000-12,000): Date = bar open in WIB,
+    Open, High, Low, Close, Volume. `resolution` in minutes: "1", "5", "15", "60", "240"."""
+    ws = _open()
+    try:
+        bars, _ = _read_bars(ws, symbol, None, resolution)
+    finally:
+        ws.close()
+    cols = ["Date", "Open", "High", "Low", "Close", "Volume"]
+    df = pd.DataFrame([(list(v) + [0.0])[:6] for _, v in sorted(bars.items())], columns=cols)
+    if df.empty:
+        return df
+    df["Date"] = pd.Timestamp("1970-01-01") + pd.to_timedelta(df["Date"], unit="s") + pd.Timedelta(hours=7)
+    return df.dropna(subset=cols[1:5]).fillna({"Volume": 0.0}).reset_index(drop=True)
 
 
 def fetch_tv_many(symbols: list[str], start: pd.Timestamp | None = None, workers: int = WORKERS,

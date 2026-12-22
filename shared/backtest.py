@@ -17,8 +17,8 @@ the next swing low; for a swing low, Low -> High of the next swing high.
 The baseline is the same hit rate for every calendar day in the range, i.e.
 what pure chance gives; an event is only interesting if it beats it.
 
-The same holds for any candle length (`tf` of run_backtest; the Backtest Beta
-page passes the loaded data's): "day" above then reads "candle slot" - the
+The same holds for any candle length (`tf` of run_backtest; the Backtest page
+passes that of the chart): "day" above then reads "candle slot" - the
 time axis cut into pieces one candle long - and the window is +/- N candles.
 With daily data the results are exactly the daily ones.
 
@@ -140,6 +140,7 @@ def next_occurrences(eph: dict, events: list[str], after: pd.Timestamp,
 
 # ---------------------------------------------------------------- swings
 DAY = pd.Timedelta(days=1)
+MONTH_FROM = pd.Timedelta(days=28)   # candles this long or longer are monthly
 
 
 def bar_timeframe(dates: pd.Series) -> pd.Timedelta:
@@ -152,6 +153,8 @@ def bar_timeframe(dates: pd.Series) -> pd.Timedelta:
 
 def timeframe_label(tf: pd.Timedelta) -> str:
     """'5 menit', '1 jam', '1 hari', '1 minggu' ..."""
+    if pd.Timedelta(days=28) <= tf <= pd.Timedelta(days=31):
+        return "1 bulan"
     s = int(tf.total_seconds())
     for unit, name in ((7 * 86400, "minggu"), (86400, "hari"), (3600, "jam"), (60, "menit")):
         if s >= unit and s % unit == 0:
@@ -183,6 +186,7 @@ class _Calendar:
         self.tf = pd.Timedelta(tf) if tf is not None else DAY
         self.intraday = self.tf < DAY
         self.origin = times.iloc[0] if self.intraday else times.iloc[0].normalize()
+        self.monthly = self.tf >= MONTH_FROM       # a slot is a calendar month, not a fixed length
         self.bar_slot = self.slot(times)
         self.n = int(self.bar_slot[-1]) + 1
         self.has_bar = np.zeros(self.n, bool)
@@ -199,9 +203,13 @@ class _Calendar:
 
     def slot(self, t) -> np.ndarray:
         t = pd.DatetimeIndex(np.atleast_1d(np.asarray(t, dtype="datetime64[ns]")))
+        if self.monthly:
+            return np.asarray((t.year - self.origin.year) * 12 + t.month - self.origin.month, dtype=np.int64)
         return np.floor(np.asarray((t - self.origin) / self.tf, dtype=float)).astype(np.int64)
 
     def slot_start(self, slots: np.ndarray) -> np.ndarray:
+        if self.monthly:
+            return (np.datetime64(self.origin, "M") + np.asarray(slots)).astype("datetime64[ns]")
         return (self.origin + pd.to_timedelta(np.asarray(slots) * self.tf.value, unit="ns")).to_numpy()
 
 
