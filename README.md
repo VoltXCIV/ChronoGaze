@@ -40,14 +40,14 @@ Needs columns Date, Open, High, Low, Close (Volume optional; any letter case; yf
 Each is a self-contained page; edit the HTML file and reload the app.
 
 ## Database harga (menu Administrator › 🗄️ Database)
-Hanya untuk administrator. File harga ada di `data/` (OHLCV harian, harga mentah).
+Hanya untuk administrator. File harga ada di `data/` (OHLCV harian dari TradingView, `shared/tv_data.py`).
 - **Auto update** setiap hari pukul **12:10 dan 16:10 WIB** selama ChronoGaze berjalan
   (`shared/db_update.py`). Yang di-update: semua file di kolom `file_name` sheet **IDX Tag**
-  dan **Other Tag** di `Tag DB.xlsx`. Bar terakhir diganti data Yahoo, bar baru ditambahkan,
-  baris lama tidak diubah. File yang tercatat tapi belum ada di-download penuh.
+  dan **Other Tag** di `Tag DB.xlsx`. Lima bar terakhir diganti data TradingView, bar baru ditambahkan.
+  Baris lama hanya diubah bila ada split/rights issue (`shared/tv_align.py`, salinan lama di `db/backup/realign/`). File yang tercatat tapi belum ada di-download penuh.
   Jadwal yang terlewat karena app mati tetap dijalankan bila app hidup lagi ≤3 jam setelahnya.
   Status run terakhir: `db/db_update_status.json`. Jalankan manual: `.venv\Scripts\python -m shared.db_update`.
-- **Download OHLCV**: unduh riwayat penuh ticker Yahoo (dipecah per bagian lalu digabung,
-  `shared/ohlc_downloader.py`), disimpan sebagai `data/<KODE>.csv`.
+- **Download OHLCV**: unduh riwayat penuh simbol TradingView, disimpan sebagai `data/<KODE>.csv`.
+- Simbol TradingView selain saham IDX diatur di kolom `tv_symbol` sheet *Other Tag*.
 - Kolom `file_name` dan sheet *Other Tag* diisi dari `data/DB Index.csv` oleh
   `.venv\Scripts\python -m shared.tag_db_files` (tutup Tag DB.xlsx di Excel dulu; backup di `db/backup/`).

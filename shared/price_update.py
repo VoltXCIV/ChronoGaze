@@ -1,4 +1,9 @@
-"""Bring a price CSV in data/ up to date from Yahoo Finance.
+"""Bring a price CSV in data/ up to date from TradingView (shared.tv_data). Only a symbol without a
+TradingView match (tv_data.to_tv) is still asked from Yahoo Finance.
+
+When the file and TradingView disagree on days both have, a split or rights issue happened since the
+file was saved: its old rows are then brought to the new basis first (shared.tv_align), after a copy
+of the file is put in db/backup/realign/.
 
 Rule (run on every Load):
   1. Find the last date D already in the file.
@@ -6,6 +11,8 @@ Rule (run on every Load):
      an unfinished intraday bar).
   3. Append every Yahoo bar after D, up to Yahoo's latest bar.
 Older rows are never touched. If Yahoo has no bar for D, the old bar stays.
+TradingView files refresh their last TV_REFRESH bars instead of one: it fills in a futures bar's
+volume and final settlement a day or two late.
 
 Price basis: files differ. TradingView exports ("time,open,..." header) hold
 prices that are not dividend-adjusted; files saved by shared.price_store
@@ -19,16 +26,23 @@ appended, so the rest of the file stays byte-for-byte the same.
 from __future__ import annotations
 
 import re
+import shutil
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
 import pandas as pd
 
+from shared.activity_log import STATE_DIR
 from shared.csv_loader import load_ohlc_csv
+from shared.tv_align import realign
+from shared.tv_data import fetch_tv, is_tv_symbol, to_tv
 
 OVERLAP_DAYS = 10          # Yahoo is asked from D - OVERLAP_DAYS to compare price basis
+TV_REFRESH = 5             # bars at the end of a TradingView file that are fetched again
 WARN_GAP_PCT = 2.0         # warn when the file and Yahoo disagree by more than this on a shared date
+
+REALIGN_BACKUP = STATE_DIR / "backup" / "realign"
 
 # Special file names -> Yahoo symbol. Anything else is tried as an IDX code.
 SPECIAL = {"COMPOSITE": "^JKSE", "LQ45": "^JKLQ45"}
@@ -87,6 +101,15 @@ def fetch_yahoo(symbol: str, start: pd.Timestamp) -> pd.DataFrame:
     return df.sort_values("Date").drop_duplicates("Date", keep="last").reset_index(drop=True)
 
 
+def fetch_daily(symbol: str, start: pd.Timestamp) -> pd.DataFrame:
+    """Daily bars from the source the symbol belongs to: TradingView for "COMEX:GC1!", else Yahoo."""
+    return fetch_tv(symbol, start) if is_tv_symbol(symbol) else fetch_yahoo(symbol, start)
+
+
+def source_name(symbol: str) -> str:
+    return "TradingView" if is_tv_symbol(symbol) else "Yahoo"
+
+
 def _basis_frame(yh: pd.DataFrame, basis: str) -> pd.DataFrame:
     out = yh[["Date", "Open", "High", "Low", "Close", "Volume"]].copy()
     if basis == "adjusted":
@@ -136,20 +159,53 @@ def _date_style(field: str) -> str | None:
     return None
 
 
-def update_price_file(path: Path, fetch: Callable[[str, pd.Timestamp], pd.DataFrame] = fetch_yahoo,
-                      symbol: str | None = None) -> UpdateResult:
-    """Apply the update rule to one CSV file in place. Never raises; see UpdateResult."""
+PLAIN_HEADER = ["Date", "Open", "High", "Low", "Close", "Volume"]
+
+
+def write_price_file(path: Path, df: pd.DataFrame) -> None:
+    """Save a whole price file (PLAIN_HEADER, dates as YYYY-MM-DD), replacing `path` in one step."""
+    lines = [",".join(PLAIN_HEADER)]
+    lines += [f"{r.Date:%Y-%m-%d}," + ",".join(_fmt(x) for x in (r.Open, r.High, r.Low, r.Close, r.Volume))
+              for r in df.itertuples(index=False)]
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="")
+    tmp.replace(path)
+
+
+def _realign_file(path: Path, old: pd.DataFrame, header: list[str], full: pd.DataFrame,
+                  backup_dir: Path) -> list[str]:
+    """Bring the file to TradingView's split basis; returns what was changed ([] = nothing)."""
+    if header != PLAIN_HEADER:
+        return []
+    new, notes = realign(old, full)
+    if notes:
+        backup_dir.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(path, backup_dir / f"{path.stem} {pd.Timestamp.now():%Y%m%d-%H%M%S}.csv")
+        write_price_file(path, new)
+    return notes
+
+
+def update_price_file(path: Path, fetch: Callable[[str, pd.Timestamp], pd.DataFrame] = fetch_daily,
+                      symbol: str | None = None, fetch_full: Callable[[str], pd.DataFrame] | None = None,
+                      backup_dir: Path = REALIGN_BACKUP) -> UpdateResult:
+    """Apply the update rule to one CSV file in place. Never raises; see UpdateResult.
+    `fetch_full(symbol)`: the whole history, for the split realignment; by default TradingView's,
+    or no realignment when `fetch` is not the default source."""
+    if fetch_full is None and fetch is fetch_daily:
+        fetch_full = fetch_tv
     path = Path(path)
     sym = symbol or yahoo_symbol(path.stem)
+    if symbol is None:
+        sym = to_tv(sym) if sym else None
     if sym is None:
-        return UpdateResult("skipped", message="tidak ada padanan di Yahoo Finance untuk file ini")
+        return UpdateResult("skipped", message="tidak ada padanan simbol TradingView untuk file ini")
     try:
         old = load_ohlc_csv(path)
     except Exception as exc:
         return UpdateResult("error", sym, f"file tidak bisa dibaca: {exc}")
     if not (old["Date"].dt.normalize() == old["Date"]).all():
-        # Yahoo update adds daily bars; mixing them into intraday data would ruin it
-        return UpdateResult("skipped", sym, "data intraday tidak di-update dari Yahoo Finance (hanya data harian)")
+        # the update adds daily bars; mixing them into intraday data would ruin it
+        return UpdateResult("skipped", sym, "data intraday tidak di-update (hanya data harian)")
 
     with open(path, encoding="utf-8", newline="") as f:
         text = f.read()
@@ -166,31 +222,55 @@ def update_price_file(path: Path, fetch: Callable[[str, pd.Timestamp], pd.DataFr
     if tail_date.normalize() != last:
         return UpdateResult("skipped", sym, "baris terakhir file bukan tanggal terbaru (file tidak urut)")
     res = UpdateResult("up_to_date", sym, last_before=f"{last:%Y-%m-%d}", last_after=f"{last:%Y-%m-%d}")
+    src = source_name(sym)
     try:
         yh = fetch(sym, last - pd.Timedelta(days=OVERLAP_DAYS))
     except Exception as exc:
-        res.status, res.message = "error", f"gagal mengambil data Yahoo: {exc}"
+        res.status, res.message = "error", f"gagal mengambil data {src}: {exc}"
+        return res
+    if is_tv_symbol(sym) and yh is not None and yh.empty:
+        res.message = "tidak ada perdagangan baru di TradingView (suspend atau libur)"
         return res
     if yh is None or yh.empty:
-        res.status, res.message = "error", f"Yahoo Finance tidak mengembalikan data untuk {sym}"
+        res.status, res.message = "error", f"{src} tidak mengembalikan data untuk {sym}"
         return res
 
     default = "adjusted" if header[0] == "Date" else "raw"
     res.basis, gap = choose_basis(old, yh, default)
+    if fetch_full and is_tv_symbol(sym) and (gap is None or gap > WARN_GAP_PCT):
+        # no shared day (back from a long suspension) or another price: maybe a split since the last update
+        try:
+            notes = _realign_file(path, old, header, fetch_full(sym), backup_dir)
+        except Exception as exc:
+            res.status, res.message = "error", f"harga beda dari TradingView dan penyesuaian gagal: {exc}"
+            return res
+        if notes:
+            again = update_price_file(path, fetch, sym, fetch_full=lambda s: old.iloc[0:0], backup_dir=backup_dir)
+            again.status = "updated" if again.status == "up_to_date" else again.status
+            again.message = f"riwayat disesuaikan (split / rights issue): {'; '.join(notes)}. {again.message}"
+            return again
     if gap is not None and gap > WARN_GAP_PCT:
         res.warnings.append(
-            f"harga di file beda {gap:.1f}% dari Yahoo pada tanggal yang sama; kemungkinan ada "
+            f"harga di file beda {gap:.1f}% dari {src} pada tanggal yang sama; kemungkinan ada "
             "dividen/split sejak file dibuat. Pertimbangkan download ulang penuh.")
 
     new = _basis_frame(yh, res.basis)
-    new = new[new["Date"] >= last].reset_index(drop=True)
+    # first bar to rewrite: the last one, or a few before it as long as the source has each of them
+    cut, have = last, set(new["Date"])
+    if is_tv_symbol(sym) and last in have:
+        for d in reversed(old["Date"].iloc[-TV_REFRESH:-1].tolist()):
+            if d not in have:
+                break
+            cut = d
+    new = new[new["Date"] >= cut].reset_index(drop=True)
     if new.empty:
-        res.message = "Yahoo belum punya bar sampai tanggal terakhir file"
+        res.message = f"{src} belum punya bar sampai tanggal terakhir file"
         return res
 
     # Rule step 2: replace the last bar only when Yahoo has that same date.
     replace_last = bool((new["Date"] == last).any())
-    keep = lines[:-1] if replace_last else lines
+    n_old = int((old["Date"] >= cut).sum()) if replace_last else 0
+    keep = lines[:len(lines) - n_old]
 
     lower = [h.lower() for h in header]
     def row_line(r) -> str:
@@ -220,7 +300,7 @@ def update_price_file(path: Path, fetch: Callable[[str, pd.Timestamp], pd.DataFr
         res.status = "updated"
     if res.status == "updated":
         res.message = (f"{added} bar baru sampai {res.last_after}"
-                       + (f", bar {res.last_before} diganti data Yahoo" if replace_last else ""))
+                       + (f", bar {res.last_before} diganti data {src}" if replace_last else ""))
     else:
         res.message = "sudah paling baru"
     return res

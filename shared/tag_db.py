@@ -104,9 +104,11 @@ def load_idx_tags(path: Path = TAG_DB_PATH) -> list[dict]:
 
 def load_db_files(path: Path = TAG_DB_PATH) -> list[dict]:
     """Every price file Tag DB.xlsx records, for the database update:
-    [{"file": "BBCA.csv", "symbol": "BBCA.JK", "name": "PT Bank Central Asia Tbk", "sheet": "IDX Tag"}, ...].
-    "IDX Tag" rows use <kode>.JK as Yahoo symbol; "Other Tag" rows their yahoo_symbol column.
+    [{"file": "BBCA.csv", "symbol": "IDX:BBCA", "name": "PT Bank Central Asia Tbk", "sheet": "IDX Tag"}, ...].
+    "symbol" is the TradingView symbol: IDX:<kode> for "IDX Tag" rows; for "Other Tag" rows the
+    tv_symbol column, or the match of yahoo_symbol (tv_data.to_tv) when that is empty.
     Rows with an empty file_name are left out; a file listed twice is kept once."""
+    from shared.tv_data import to_tv
     sheets = pd.read_excel(path, sheet_name=None)
     out, seen = [], set()
     for sheet in (IDX_SHEET, OTHER_SHEET):
@@ -116,16 +118,19 @@ def load_db_files(path: Path = TAG_DB_PATH) -> list[dict]:
         file_col = column(df, "file_name") or column(df, "file")
         if file_col is None:
             continue
-        sym_col = column(df, "yahoo")
+        sym_col, tv_col = column(df, "yahoo"), column(df, "tv_symbol")
         code_col = column(df, "kode") or column(df, "ticker") or column(df, "code")
         name_col = column(df, "nama") or column(df, "name")
         for _, row in df.iterrows():
             file = clean(row[file_col])
             if not file or file in seen:
                 continue
-            sym = clean(row[sym_col]) if sym_col else ""
+            sym = clean(row[tv_col]) if tv_col else ""
+            if not sym and sym_col:
+                sym = clean(row[sym_col])
             if not sym and code_col is not None:
                 sym = clean(row[code_col]).upper() + ".JK"
+            sym = to_tv(sym) or sym
             if not sym:
                 continue
             seen.add(file)

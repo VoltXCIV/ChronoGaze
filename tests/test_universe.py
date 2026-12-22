@@ -62,7 +62,7 @@ def test_run_universe_writes_all_sheets(tmp_path):
         (data / f).write_text("x")
     out = tmp_path / "Astro Tested Event.xlsx"
     at.save(at.load(out), out, sheets={"Universe Tag": pd.DataFrame({"x": [1]})})     # first-version sheet
-    s = uv.run_universe("test", tag_db, data, out, backtest=lambda p, eph: _result(14, 7), eph={})
+    s = uv.run_universe("test", tag_db, data, out, backtest=lambda p, eph, idx: _result(14, 7), eph={})
     assert s["tested"] == 2 and s["skipped"] == 1 and s["tags"] == 2
     names = set(pd.ExcelFile(out).sheet_names)
     assert {uv.EVENT_SHEET, uv.SIGN_SHEET, uv.RETRO_SHEET, uv.INFO_SHEET} <= names and "Universe Tag" not in names

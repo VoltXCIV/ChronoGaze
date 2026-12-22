@@ -77,9 +77,34 @@ def _day_pattern(t: pd.DatetimeIndex, pattern_days: int) -> dict[int, list[pd.Ti
     return {w: list(t[days == d] - d) for w, (_, d) in best.items()}
 
 
+def market_days(days) -> frozenset[int] | None:
+    """Trading weekdays (0 = Monday ... 6 = Sunday) from a set, or from a bool: True = every day,
+    False = Monday-Friday. None stays None (follow the data)."""
+    if days is None:
+        return None
+    if isinstance(days, bool):
+        return frozenset(range(7) if days else range(5))
+    return frozenset(int(d) for d in days)
+
+
+def market_pattern(pattern: dict[int, list[pd.Timedelta]], days) -> dict[int, list[pd.Timedelta]]:
+    """Apply the market's current trading days to a day pattern: days it no longer trades are
+    dropped, days it trades but the recent data has no candles for get the slots of the fullest
+    day. `days`: see market_days; None keeps the data's own days."""
+    days = market_days(days)
+    if days is None:
+        return pattern
+    out = {w: v for w, v in pattern.items() if w in days}
+    full = max(pattern.values(), key=len) if pattern else []
+    for w in days:
+        out.setdefault(w, list(full))
+    return out
+
+
 def future_candles(dates, count: int, holidays: Iterable[str] = (),
-                   pattern_days: int = PATTERN_DAYS) -> pd.DatetimeIndex:
-    """The next `count` candle times after the last one in `dates`."""
+                   pattern_days: int = PATTERN_DAYS, weekend=None) -> pd.DatetimeIndex:
+    """The next `count` candle times after the last one in `dates`. `weekend`: the market's current
+    trading days (a set of weekdays, or a bool, see market_days); None follows the data."""
     t = _times(dates)
     if count <= 0 or not len(t):
         return pd.DatetimeIndex([])
@@ -89,7 +114,7 @@ def future_candles(dates, count: int, holidays: Iterable[str] = (),
         offset = pd.DateOffset(months=1) if step >= pd.Timedelta(days=25) else pd.DateOffset(weeks=1)
         return pd.DatetimeIndex([last + offset * (k + 1) for k in range(count)])
 
-    pattern = _day_pattern(t, pattern_days)
+    pattern = market_pattern(_day_pattern(t, pattern_days), weekend)
     skip = {pd.Timestamp(h).normalize() for h in holidays}
     out: list[pd.Timestamp] = []
     day = last.normalize()
@@ -119,7 +144,7 @@ def future_count(n_bars: int, swing_bars: Iterable[int]) -> int:
     return min(MAX_FUTURE, max(MIN_FUTURE, math.ceil(span * MAX_RATIO) + 2))
 
 
-def timeline(dates, swing_bars: Iterable[int], holidays: Iterable[str] = ()) -> dict:
+def timeline(dates, swing_bars: Iterable[int], holidays: Iterable[str] = (), weekend=None) -> dict:
     """The candle timeline sent to the Calculator.
 
     `swing_bars`: bar indexes (into `dates`) of every swing the page may show.
@@ -133,7 +158,7 @@ def timeline(dates, swing_bars: Iterable[int], holidays: Iterable[str] = ()) -> 
     bars = [int(b) for b in swing_bars]
     oldest = min(bars) if bars else n - 1
     start = 0 if n <= MAX_PAST else max(0, min(oldest - PAST_MARGIN, n - MAX_PAST))
-    allt = t[start:].append(future_candles(t, future_count(n, bars), holidays))
+    allt = t[start:].append(future_candles(t, future_count(n, bars), holidays, weekend=weekend))
     m = _minutes(allt)
     d = np.diff(m, prepend=m[0])
     return {"t0": int(m[0]), "d": d.tolist(), "last": n - 1 - start,

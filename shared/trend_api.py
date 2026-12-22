@@ -3,7 +3,7 @@
 GET /trend?code=AMMN -> {"trend": ..., "since": ..., "last": ..., "src": ...}
 
 When no price CSV exists yet for the code (see price_store.price_files), the
-stock's whole daily history is downloaded from Yahoo Finance into db/prices/
+stock's whole daily history is downloaded from TradingView into db/prices/
 first. The page calls it on hover, so the bubble can show "loading" and then the
 trend without Streamlit rerunning (a rerun would rebuild the calendar iframe).
 
@@ -19,7 +19,7 @@ from urllib.parse import parse_qs, urlparse
 
 from shared.price_store import PRICES_DIR, download_prices, price_files, trend_of_file
 
-_lock = threading.Lock()          # one Yahoo download at a time
+_lock = threading.Lock()          # one download at a time
 _cache: dict[tuple[str, float], dict] = {}
 
 
@@ -36,7 +36,7 @@ def trend_for(code: str) -> dict:
                 res = download_prices([code], log=lambda _m: None)
                 if not res["ok"]:
                     return {"trend": "", "since": "", "last": "", "error": True,
-                            "msg": "Yahoo Finance tidak punya data harga"}
+                            "msg": "TradingView tidak punya data harga"}
                 path = PRICES_DIR / f"{code}.csv"
     key = (str(path), path.stat().st_mtime)
     if key not in _cache:

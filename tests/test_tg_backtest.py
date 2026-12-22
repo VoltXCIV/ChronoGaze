@@ -194,3 +194,11 @@ def test_cross_interval_is_last():
 def test_too_few_swings():
     with pytest.raises(ValueError):
         run_tg_backtest(tagged_from({1: "SH", 3: "SL"}, 5))
+
+
+def test_swing_share_per_f():
+    # one swing (bar 9): exact on F 0.786 (cross) and F 1 (same-type and cross); within 1 bar on F 0.5 .. F 1.618
+    rows = by_name(run_tg_backtest(tagged_from(HAND, 11)))
+    assert [rows[f"F {f:g}"]["swing_exact"] for f in RATIOS] == [0, 0, 1, 1, 0, 0, 0, 0, 0, 0]
+    assert [rows[f"F {f:g}"]["swing_near"] for f in RATIOS] == [1, 1, 1, 1, 1, 1, 1, 0, 0, 0]
+    assert (rows["Faktor silang"]["swing_exact"], rows["Faktor silang"]["swing_near"]) == (1, 1)
