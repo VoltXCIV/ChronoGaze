@@ -29,3 +29,6 @@ db/backup/
 
 # Excel lock files while a workbook (Tag DB, Astro Tested Event) is open
 ~$*
+
+# Intraday candles kept per opened ticker, re-downloaded from TradingView
+db/intraday/

@@ -2,6 +2,7 @@
 <div id="wrap" style="height:__HEIGHT__px">
   <div id="box">
     <div id="sunbg"></div>
+    <div id="focus"></div>
     <div id="chart"></div>
     <div id="sunfg"></div>
     <div id="tgl"></div>
@@ -27,16 +28,20 @@
   #sunbg, #sunfg { position:absolute; left:0; top:0; overflow:hidden; pointer-events:none; }
   #sunbg { z-index:0; }
   #sunfg { z-index:2; }
-  #sunbg div { position:absolute; top:0; bottom:0; }
+  #sunbg div { position:absolute; top:0; bottom:0; box-sizing:border-box; border-top:2px solid; }
+  #focus { position:absolute; left:0; top:0; z-index:0; overflow:hidden; pointer-events:none; }
+  #focus div { position:absolute; top:0; bottom:0; box-sizing:border-box; background:rgba(41,98,255,.30); border-top:3px solid #5b8cff; }
+  #focus div.sel { background:rgba(41,98,255,.42); border:2px solid #fff; border-width:3px 2px 0; }
   #tgl { position:absolute; left:0; top:0; z-index:2; overflow:hidden; pointer-events:none; }
   #tgl .ln { position:absolute; top:0; bottom:0; width:0; border-left:2px solid; }
   #tgl .ln.near { border-left-style:dashed; }
   #tgl .lb { position:absolute; top:30px; transform:translateX(-50%); white-space:nowrap; font-size:11px; font-weight:600;
              padding:2px 6px; border-radius:4px; color:#131722; box-shadow:0 1px 4px rgba(0,0,0,.4); }
-  .zs { position:absolute; width:22px; height:22px; margin-left:-11px; margin-top:-11px; border-radius:50%;
-        display:flex; align-items:center; justify-content:center; font-size:14px; line-height:1;
-        color:#131722; cursor:default; pointer-events:auto; box-shadow:0 0 0 1px rgba(0,0,0,.35); }
-  .zs:hover { box-shadow:0 0 0 2px #d1d4dc; }
+  .zs { position:absolute; bottom:3px; height:18px; transform:translateX(-50%); display:flex; align-items:center;
+        gap:4px; padding:0 4px; border-radius:3px; font-size:11px; font-weight:600; line-height:1; white-space:nowrap;
+        cursor:default; pointer-events:auto; }
+  .zs b { font-size:16px; font-weight:400; }
+  .zs:hover { background:rgba(255,255,255,.14); }
   #legend { position:absolute; top:8px; left:12px; z-index:3; font-size:13px; pointer-events:none; }
   #legend .t { font-size:15px; font-weight:600; margin-right:10px; }
   #legend .k { color:#787b86; margin-left:8px; }
@@ -78,7 +83,7 @@
                    border-radius:4px; padding:2px 4px; font:inherit; }
   .ind-opt input:focus { outline:none; border-color:#2962ff; }
   .ind-opt.off { display:none; }
-  @media (max-width:560px) { #ind { width:44px; } #ind .h, .ind-row .nm, .ind-opt { display:none; } }
+  @media (max-width:560px) { #tfbar { gap:0; padding:1px; } #tfbar button { font-size:11px; padding:5px 4px; } #ind { width:44px; } #ind .h, .ind-row .nm, .ind-opt { display:none; } }
 </style>
 <script src="__LWC_URL__"></script>
 <script>
@@ -89,7 +94,7 @@ const tfbar = document.getElementById('tfbar');
 const el = document.getElementById('chart');
 const chart = LightweightCharts.createChart(el, {
   autoSize: true,
-  // transparent so the Sun in Sign blocks behind the chart show through
+  // transparent so the Sun in Sign strip (behind the X axis) and the backtest blocks show through
   layout: { background: { type: 'solid', color: 'rgba(0,0,0,0)' }, textColor: '#d1d4dc' },
   grid: { vertLines: { color: 'rgba(42,46,57,.6)' }, horzLines: { color: 'rgba(42,46,57,.6)' } },
   crosshair: { mode: LightweightCharts.CrosshairMode.Normal },
@@ -146,9 +151,10 @@ moon.setData(data.moonSeries);
 const moonByTime = new Map(data.moonMarkers.map(m => [m.time, m.id.split('|')]));
 
 // ---------------- Sun in Sign ----------------
-// Blocks behind the chart, 80% transparent, coloured by element; the sign's
-// symbol sits in the middle of the visible part of each block, in a row
-// just above the moon row. Hovering the symbol shows the boosted tags.
+// A strip behind the dates of the X axis, coloured by element, so the candles keep a
+// plain background. The axis is made taller for it: dates on the first line, and below them the
+// sign's symbol (and name, when it fits) in the middle of the visible part of its own block.
+// Hovering the symbol shows the boosted tags.
 const ELEMENT_RGB = { Water: '120,170,255', Fire: '255,128,128', Air: '130,215,150', Earth: '255,225,120' };
 const rgbOf = sign => ELEMENT_RGB[(data.sunInfo[sign] || {}).element] || '180,180,180';
 const sunbg = document.getElementById('sunbg'), sunfg = document.getElementById('sunfg'), tip = document.getElementById('tip');
@@ -161,17 +167,21 @@ let sunOn = true, sunFrame = 0;
 function drawSun() {
   sunFrame = 0;
   sunbg.innerHTML = ''; sunfg.innerHTML = '';
+  scalebar.style.height = ts.height() + 'px';
   if (!sunOn || !data.sunSegs.length) { tip.hidden = true; return; }
   const pw = el.clientWidth - chart.priceScale('right').width();
   const ph = el.clientHeight - ts.height();
-  scalebar.style.height = ts.height() + 'px';
-  for (const layer of [sunbg, sunfg]) { layer.style.width = pw + 'px'; layer.style.height = ph + 'px'; }
+  sunbg.style.width = sunfg.style.width = pw + 'px';
+  sunbg.style.top = sunfg.style.top = ph + 'px';
+  sunbg.style.height = sunfg.style.height = ts.height() + 'px';
   const r = ts.getVisibleLogicalRange();
   if (!r) return;
-  const y = Math.round(ph * 0.905);
   // logicalToCoordinate only takes whole bar indexes, so a block's edges are
   // its first/last bar centre minus/plus half the bar spacing.
   const half = ts.options().barSpacing / 2;
+  // the % / log / auto buttons cover the right end of the strip; names all appear at the same zoom
+  const shown = Math.min(pw, box.clientWidth - scalebar.offsetWidth);
+  const names = Math.max(...data.sunSegs.map(s => s.to - s.from + 1)) * half * 2 >= 100;
   let bg = '', fg = '';
   data.sunSegs.forEach((s, i) => {
     if (s.to + 0.5 < r.from || s.from - 0.5 > r.to) return;
@@ -179,18 +189,19 @@ function drawSun() {
     if (c0 === null || c1 === null) return;
     const x0 = c0 - half, x1 = c1 + half;
     const rgb = rgbOf(s.sign);
-    bg += `<div style="left:${x0}px;width:${Math.max(0, x1 - x0)}px;background:rgba(${rgb},.2)"></div>`;
-    const a = Math.max(x0, 0), b = Math.min(x1, pw);           // visible part only
+    bg += `<div style="left:${x0}px;width:${Math.max(0, x1 - x0)}px;background:rgba(${rgb},.16);border-color:rgba(${rgb},.75)"></div>`;
+    const a = Math.max(x0, 0), b = Math.min(x1, shown);           // visible part only
     if (b - a < 24) return;
     const info = data.sunInfo[s.sign] || {};
-    fg += `<div class="zs" data-i="${i}" style="left:${(a + b) / 2}px;top:${y}px;background:rgb(${rgb})" ` +
-          `aria-label="${s.sign}">${info.symbol || '?'}&#xFE0E;</div>`;
+    fg += `<div class="zs" data-i="${i}" style="left:${(a + b) / 2}px;color:rgb(${rgb})" ` +
+          `aria-label="${s.sign}"><b>${info.symbol || '?'}&#xFE0E;</b>${names && b - a >= 86 ? esc(s.sign) : ''}</div>`;
   });
   sunbg.innerHTML = bg; sunfg.innerHTML = fg;
 }
 const redrawSun = () => { if (!sunFrame) sunFrame = requestAnimationFrame(drawSun); };
 ts.subscribeVisibleLogicalRangeChange(redrawSun);
 new ResizeObserver(redrawSun).observe(el);
+ts.subscribeSizeChange(() => { redrawSun(); redrawTg(); redrawFocus(); });   // the axis height changes with Sun in Sign
 
 sunfg.addEventListener('mouseover', e => {
   const z = e.target.closest('.zs');
@@ -268,12 +279,15 @@ function drawTg() {
   const pw = el.clientWidth - chart.priceScale('right').width();
   const ph = el.clientHeight - ts.height();
   tgl.style.width = pw + 'px'; tgl.style.height = ph + 'px';
+  // narrow chart: the legend sits under the timeframe buttons, the labels under the legend
+  const legendEl = document.getElementById('legend');
+  const top0 = legendEl.offsetTop > 20 ? legendEl.offsetTop + legendEl.offsetHeight + 12 : 40;
   let h = '';
   if (tgOn) tgLines.forEach((l, k) => {
     const x = ts.logicalToCoordinate(l.i);
     if (x === null || x < 0 || x > pw) return;
     h += `<div class="ln${l.near ? ' near' : ''}" style="left:${x - 1}px;border-color:${l.color}"></div>` +
-         `<div class="lb" style="left:${Math.min(Math.max(x, 70), pw - 70)}px;top:${40 + k * 22}px;background:${l.color}">${esc(l.text)}</div>`;
+         `<div class="lb" style="left:${Math.min(Math.max(x, 70), pw - 70)}px;top:${top0 + k * 22}px;background:${l.color}">${esc(l.text)}</div>`;
   });
   tgl.innerHTML = h;
 }
@@ -282,6 +296,62 @@ ts.subscribeVisibleLogicalRangeChange(redrawTg);
 new ResizeObserver(redrawTg).observe(el);
 window.addEventListener('storage', e => { if (e.key === 'cg.tg.top5') { loadTop5(); redrawTg(); } });
 loadTop5();
+
+// ---------------- Backtest: rows of the open detail table ----------------
+// The report under the chart says which periods its detail table lists (e.g. every
+// Sun in Aries) through sessionStorage 'cg.focus' (app.py, send_chart_focus). They get a
+// blue block; the clicked row's block is brighter and the chart scrolls to it.
+const focusEl = document.getElementById('focus');
+let focusOn = true, focusFrame = 0, focus = null, focusSegs = [], focusSel = '';
+// index of the candle that holds a 'YYYY-MM-DD HH:MM:SS' bar time (merged candles: the last one starting by then)
+function candleOf(s) {
+  const v = INTRADAY ? Date.parse(s.replace(' ', 'T') + 'Z') / 1000 : s.slice(0, 10);
+  let lo = 0, hi = data.candles.length;
+  while (lo < hi) { const m = (lo + hi) >> 1; if (data.candles[m].time <= v) lo = m + 1; else hi = m; }
+  return Math.max(0, lo - 1);
+}
+function loadFocus() {
+  let v = null;
+  try { v = JSON.parse(sessionStorage.getItem('cg.focus') || 'null'); } catch (e) {}
+  focus = v && v.title === data.title && v.spans.length ? v : null;
+  focusSegs = focus ? focus.spans.map(s => s && { from: candleOf(s[0]), to: candleOf(s[1]) }) : [];
+}
+// scroll to the clicked row's candles; the zoom stays unless they do not fit. True when it moved.
+function scrollFocus() {
+  const seg = focus && focus.sel !== null ? focusSegs[focus.sel] : null;
+  const key = seg ? focus.spans[focus.sel].join() + focus.label : '';
+  if (key === focusSel) return false;
+  focusSel = key;
+  const r = seg && ts.getVisibleLogicalRange();
+  if (!r) return false;
+  const w = Math.max(r.to - r.from, (seg.to - seg.from + 1) * 1.5), mid = (seg.from + seg.to) / 2;
+  ts.setVisibleLogicalRange({ from: mid - w / 2, to: mid + w / 2 });
+  return true;
+}
+function drawFocus() {
+  focusFrame = 0;
+  const pw = el.clientWidth - chart.priceScale('right').width(), r = ts.getVisibleLogicalRange();
+  focusEl.style.width = pw + 'px'; focusEl.style.height = (el.clientHeight - ts.height()) + 'px';
+  const half = ts.options().barSpacing / 2;
+  let h = '';
+  if (focusOn && r) focusSegs.forEach((s, i) => {
+    if (!s || s.to + 0.5 < r.from || s.from - 0.5 > r.to) return;
+    const c0 = ts.logicalToCoordinate(s.from), c1 = ts.logicalToCoordinate(s.to);
+    if (c0 === null || c1 === null) return;
+    h += `<div class="${i === focus.sel ? 'sel' : ''}" style="left:${c0 - half}px;width:${Math.max(2, c1 - c0 + 2 * half)}px"></div>`;
+  });
+  focusEl.innerHTML = h;
+}
+const redrawFocus = () => { if (!focusFrame) focusFrame = requestAnimationFrame(drawFocus); };
+ts.subscribeVisibleLogicalRangeChange(redrawFocus);
+new ResizeObserver(redrawFocus).observe(el);
+window.addEventListener('storage', e => {
+  if (e.key !== 'cg.focus') return;
+  loadFocus(); redrawFocus(); updateLegend();
+  // the report sits below the chart: bring the chart back on screen for a clicked row
+  if (scrollFocus()) try { window.frameElement.style.scrollMarginTop = '64px'; window.frameElement.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch (err) {}
+});
+loadFocus();
 
 // ---------------- Backtest: next dates of strong events ----------------
 // After an Astronomy · Backtest run, every event whose swing % is at least the
@@ -384,6 +454,7 @@ function updateLegend(p) {
   if (s) legend.innerHTML += `<span class="k">Sun</span> ${(data.sunInfo[s.sign] || {}).symbol || ''}&#xFE0E; ${s.sign}`;
   const m = moonOn && p && p.time !== undefined ? moonByTime.get(p.time) : undefined;
   if (m) legend.innerHTML += `<span class="k">${m[0] === 'FULL' ? '🌕 Full moon' : '🌑 New moon'}</span> ${m[1].slice(0, 16)} WIB`;
+  if (focusOn && focus) legend.innerHTML += `<div style="margin-top:3px;color:#7da2ff">▮ Rincian: ${esc(focus.label)}</div>`;
   // ◆ strong backtest events whose next occurrence falls on this bar
   const bm = btOn && p && p.time !== undefined ? btByTime.get(p.time) : undefined;
   if (bm) legend.innerHTML += `<div style="margin-top:3px;color:#c77dff">◆ ${bm.map(x =>
@@ -422,12 +493,17 @@ function applySwings() {
   candle.setMarkers(out);
 }
 const INDICATORS = [
-  { id: 'sun', name: 'Sun in Sign', def: true, apply: on => { sunOn = on; drawSun(); } },
+  { id: 'sun', name: 'Sun in Sign', def: true, apply: on => {
+    sunOn = on;
+    chart.applyOptions({ timeScale: { minimumHeight: on && data.sunSegs.length ? 48 : 0 } });
+    drawSun();
+  } },
   { id: 'moon', name: 'Moon Phase', def: true, apply: on => { moonOn = on; moon.setMarkers(on ? data.moonMarkers : []); } },
   { id: 'swing', name: 'Swing ^ v', def: true, excl: 'dswing', apply: on => { swingOn = on; applySwings(); } },
   { id: 'dswing', name: 'Denoised Swing', def: false, excl: 'swing', apply: on => { dswingOn = on; applySwings(); } },
   { id: 'mother', name: 'Mother Candle Swing', def: true, apply: on => { motherOn = on; applySwings(); } },
   { id: 'btnext', name: 'Event Backtest', def: true, apply: on => { btOn = on; drawBt(); } },
+  { id: 'focus', name: 'Rincian Backtest', def: true, apply: on => { focusOn = on; redrawFocus(); } },
   { id: 'tg', name: 'Top 5 Time Geometry', def: true, apply: on => { tgOn = on; redrawTg(); } },
   { id: 'vol', name: 'Volume', def: true, apply: on => { volOn = on; vol.applyOptions({ visible: on }); } },
 ];
@@ -553,21 +629,30 @@ ts.subscribeVisibleLogicalRangeChange(() => {
 });
 if (logOn) rightScale.applyOptions({ mode: LightweightCharts.PriceScaleMode.Logarithmic });
 
-// ---------------- timeframe D / W / M ----------------
+// ---------------- timeframe 1M ... 4H / D / W / 1MO ----------------
+// Intraday buttons (only for a ticker with a TradingView symbol) make ChronoGaze fetch those candles.
 // Daily, weekly (Sunday-Saturday) or monthly (1st to month end) candles, merged by ChronoGaze
 // (shared/timeframe.py). Intraday data also gets a button for its own timeframe.
-const placeTf = () => { tfbar.style.right = (chart.priceScale('right').width() + 8) + 'px'; };
+const placeTf = () => {
+  const right = chart.priceScale('right').width() + 8, room = box.clientWidth - right - tfbar.offsetWidth - 24;
+  tfbar.style.right = right + 'px';
+  // the legend wraps beside the buttons, or goes under them when the chart is narrow
+  legend.style.maxWidth = (room > 230 ? room : box.clientWidth - right - 12) + 'px';
+  legend.style.top = room > 230 ? '8px' : (tfbar.offsetHeight + 10) + 'px';
+  redrawTg();
+};
 new ResizeObserver(() => requestAnimationFrame(placeTf)).observe(el);
 ts.subscribeVisibleLogicalRangeChange(() => requestAnimationFrame(placeTf));
 const TF_BTNS = (data.tfNative && data.tfNative !== 'D' ? [['', data.tfNative, 'Timeframe data asli (' + data.tfNative + ')']] : [])
+  .concat(Object.entries(data.tfIntraday || {}).map(([k, t]) => [k, t, t + ' dari TradingView; klik lagi untuk memperbarui']))
   .concat([['D', 'D', 'Daily: 1 candle per hari'], ['W', 'W', 'Weekly: 1 candle per minggu (Minggu–Sabtu)'],
-           ['M', 'M', 'Monthly: 1 candle per bulan (tanggal 1 – akhir bulan)']]);
+           ['M', '1MO', 'Monthly: 1 candle per bulan (tanggal 1 – akhir bulan)']]);
 tfbar.innerHTML = TF_BTNS.map(([k, t, tip]) =>
   `<button type="button" data-tf="${k}" class="${(data.tf || '') === k ? 'on' : ''}" title="${esc(tip)}" ` +
   `aria-pressed="${(data.tf || '') === k}">${esc(t)}</button>`).join('');
 tfbar.addEventListener('click', e => {
   const b = e.target.closest('button');
-  if (!b || b.classList.contains('on')) return;
+  if (!b || (b.classList.contains('on') && !(data.tfIntraday || {})[b.dataset.tf])) return;   // intraday: refresh
   tfbar.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
   sendBridge('TF:' + b.dataset.tf);
 });
@@ -579,6 +664,7 @@ const ahead = Math.min(25, data.moonSeries.filter(x => !byTime.has(JSON.stringif
 const firstBt = btTimes.length ? allTimes.indexOf(btTimes[0]) - n + 12 : 0;
 if (n > 150) ts.setVisibleLogicalRange({ from: n - 150, to: n + Math.max(5, ahead, firstBt) });
 else ts.fitContent();
+scrollFocus();   // redrawn chart (e.g. D / W / M): stay at the clicked row
 applyPct();
 syncScaleButtons();
 redrawSun();
