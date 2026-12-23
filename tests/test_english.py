@@ -74,3 +74,11 @@ def test_old_log_rows_are_shown_in_english(app):
     ("IDX:BBCA", "IDX:BBCA")])
 def test_stored_update_messages(stored, shown):
     assert english.text(stored) == shown
+
+
+def test_device_lock_changes_are_shown_in_english():
+    from shared import english
+    assert english.detail("Edit akun", "vip01: role User → VIP, lock 1 device aktif") == "vip01: role User → VIP, one-device lock on"
+    assert english.detail("Edit akun", "vip01: lock 1 device nonaktif") == "vip01: one-device lock off"
+    assert english.detail("Create akun", "a (VIP, lock 1 device)") == "a (VIP, locked to one device)"
+    assert english.detail("Create akun", "a (VIP, device bebas)") == "a (VIP, any device)"

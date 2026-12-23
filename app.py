@@ -21,8 +21,8 @@ import streamlit.components.v1 as components
 
 from shared.activity_log import distinct as log_distinct, log_event, now_wib, read_log
 from shared.auth import (MIN_PASSWORD, ROLE_ADMIN, ROLE_USER, ROLE_VIP, ROLES, client_ip, create_account,
-                         is_admin, load_devices, load_users, logout, require_login, reset_device, role_of,
-                         set_role, update_account)
+                         is_admin, load_devices, load_users, logout, require_login, reset_device, role_of, roles_of,
+                         set_device_lock, set_role, update_account)
 from shared import astro_tested, english, universe
 from shared import combo_backtest, combo_search
 from shared.chart_focus import bar_spans, event_spans
@@ -1622,15 +1622,17 @@ def tg_weight_table(res: dict, name: str, daily: bool) -> None:
         ("Swing ±1 bar", "Exact or one bar beside. One swing can match several ratios, so the shares can add up to more than 100%")], wide=True), pad=True)
 
 
-ROLE_NOTE = {ROLE_ADMIN: "every menu, plus the Administrator menus", ROLE_VIP: "every menu, any device",
-             ROLE_USER: "limited menus, one device"}
+ROLE_NOTE = {ROLE_ADMIN: "every menu, plus the Administrator menus", ROLE_VIP: "every menu",
+             ROLE_USER: "limited menus"}
+LOCK_LABEL = "Lock to one device"
+LOCK_HELP = "For any role. The account can then only log in from the first device used after the lock is turned on. Without it, any device works."
 
 
 @st.dialog("Edit account", on_dismiss=lambda: st.session_state.pop("acct_edit", None))
 def edit_account_dialog(user: str) -> None:
-    """Popup: change the account's username, password and/or role. Open while
+    """Popup: change the account's username, password, role and/or device lock. Open while
     st.session_state["acct_edit"] names the account; closing clears it."""
-    old_role = role_of(user)
+    old_role, old_lock = role_of(user), roles_of(user)["device_locked"]
     with st.form("edit_account", border=False):
         new = st.text_input("Username", value=user)
         pw = st.text_input("New password", type="password", autocomplete="new-password",
@@ -1639,7 +1641,9 @@ def edit_account_dialog(user: str) -> None:
         role = st.selectbox("Role", ROLES, index=ROLES.index(old_role), format_func=lambda r: f"{r}: {ROLE_NOTE[r]}",
                             disabled=user == auth_user,
                             help="You can't change the role of your own account here." if user == auth_user else None)
-        st.caption(f"A password has at least {MIN_PASSWORD} characters. The role and the registered device move with a new username.")
+        lock = st.checkbox(LOCK_LABEL, value=old_lock, help=LOCK_HELP)
+        st.caption(f"A password has at least {MIN_PASSWORD} characters. The role, the lock and the registered device move with a new "
+                   "username. Changing the lock releases the registered device.")
         c = st.columns(2)
         save = c[0].form_submit_button("Save", type="primary", width="stretch")
         cancel = c[1].form_submit_button("Cancel", width="stretch")
@@ -1654,19 +1658,22 @@ def edit_account_dialog(user: str) -> None:
     try:
         if role != old_role:
             set_role(user, role)               # before a rename, so the role moves with it
+        if lock != old_lock:
+            set_device_lock(user, lock)
         new = update_account(user, new, pw or None)
     except ValueError as exc:
         st.error(str(exc))
         return
     st.session_state.pop("acct_edit", None)
     changed = (([f"username {user} → {new}"] if new != user else []) + (["password"] if pw else [])
-               + ([f"role {old_role} → {role}"] if role != old_role else []))
+               + ([f"role {old_role} → {role}"] if role != old_role else [])
+               + ([f"lock 1 device {'aktif' if lock else 'nonaktif'}"] if lock != old_lock else []))
     if not changed:
         st.rerun()
     log_activity("Edit akun", f"{user}: {', '.join(changed)}")
     if user == st.session_state.get("auth_user"):
         st.session_state["auth_user"] = new        # the admin renamed their own account
-    st.session_state["account_done"] = f"Account **{new}** updated: {', '.join(changed)}."
+    st.session_state["account_done"] = f"Account **{new}** updated: {english.text(', '.join(changed))}."
     st.rerun()
 
 
@@ -1677,7 +1684,8 @@ def create_account_dialog() -> None:
         pw = st.text_input("Password", type="password", autocomplete="new-password")
         pw2 = st.text_input("Repeat password", type="password", autocomplete="new-password")
         role = st.selectbox("Role", ROLES, index=ROLES.index(ROLE_USER), format_func=lambda r: f"{r}: {ROLE_NOTE[r]}")
-        st.caption(f"A password has at least {MIN_PASSWORD} characters. A User account is locked to the first device that logs in.")
+        lock = st.checkbox(LOCK_LABEL, value=True, help=LOCK_HELP)
+        st.caption(f"A password has at least {MIN_PASSWORD} characters.")
         c = st.columns(2)
         save = c[0].form_submit_button("Create account", type="primary", width="stretch")
         cancel = c[1].form_submit_button("Cancel", width="stretch")
@@ -1690,13 +1698,14 @@ def create_account_dialog() -> None:
         st.error("The two passwords are not the same.")
         return
     try:
-        name = create_account(name, pw, role)
+        name = create_account(name, pw, role, device_locked=lock)
     except ValueError as exc:
         st.error(str(exc))
         return
     st.session_state.pop("acct_create", None)
-    log_activity("Create akun", f"{name} ({role})")
-    st.session_state["account_done"] = f"Account **{name}** created with the role **{role}**."
+    device = "lock 1 device" if lock else "device bebas"
+    log_activity("Create akun", f"{name} ({role}, {device})")
+    st.session_state["account_done"] = f"Account **{name}** created with the role **{role}**, {english.text(device)}."
     st.rerun()
 
 
@@ -1713,8 +1722,8 @@ def _last(user: str, action: str) -> str:
 
 
 def render_manage_account() -> None:
-    """Administrator: every account with its role, device (User role) and an Edit popup for username, password and
-    role; plus Create account."""
+    """Administrator: every account with its role, one-device lock and an Edit popup for username, password, role
+    and lock; plus Create account."""
     devices = load_devices()
     widths = [2, 1.5, 2.2, 1.7, 1.6, 0.9]
     with workspace.under():
@@ -1730,21 +1739,22 @@ def render_manage_account() -> None:
                     col.markdown(f'<span class="cg-mu cg-sm">{label}</span>', unsafe_allow_html=True)
             for i, user in enumerate(load_users()):
                 role = role_of(user)
-                known = devices.get(user) if role == ROLE_USER else None
+                locked = roles_of(user)["device_locked"]
+                known = devices.get(user) if locked else None
                 asked = st.session_state.get("release_confirm") == user
                 with st.container(key=f"cg_row_{i}"):
                     c = st.columns(widths, vertical_alignment="center")
                     two = lambda col, top, below: col.markdown(top + (f'<br><span class="cg-mu cg-sm">{below}</span>' if below else ""), unsafe_allow_html=True)
                     two(c[0], f"<b>{html_escape(user)}</b>", "your account" if user == auth_user else "")
                     two(c[1], f'<span class="{ {ROLE_ADMIN: "cg-au", ROLE_VIP: "cg-tl"}.get(role, "")}">{role}</span>', "")
-                    if role != ROLE_USER:
+                    if not locked:
                         two(c[2], '<span class="cg-mu">Any device</span>', "")
                     elif known:
                         two(c[2], "Locked", f"since {pd.Timestamp(known['since']):%d/%m/%y %H:%M:%S}")
                     else:
-                        two(c[2], "No device yet", "the first login registers it")
+                        two(c[2], "Lock on, no device yet", "the next login registers it")
                     two(c[3], _last(user, "Login"), "")
-                    if role == ROLE_USER and not asked:
+                    if locked and not asked:
                         c[4].button("Release device", key=f"release_{user}", width="stretch", disabled=not known,
                                     on_click=st.session_state.__setitem__, args=("release_confirm", user))
                     c[5].button("Edit", key=f"acct_edit_{user}", width="stretch",
@@ -1761,9 +1771,10 @@ def render_manage_account() -> None:
         parts.head("roles", "Roles")
         with parts.body("roles"):
             parts.html(parts.facts([('<span class="cg-au">Administrator</span>', "Every menu, plus the Administrator menus."),
-                                    ('<span class="cg-tl">VIP</span>', "Every menu, any device."),
-                                    ("User", "Limited menus, and only the first device that logged in. Release device removes that device, so the "
-                                             "next login registers a new one.")], wide=True))
+                                    ('<span class="cg-tl">VIP</span>', "Every menu."),
+                                    ("User", "Limited menus.")], wide=True))
+            parts.html(parts.note("<b>Lock to one device</b> is set per account with Edit, for any role: only the first device that logs in works. "
+                                  "<b>Release device</b> removes that device, so the next login registers a new one."))
     if st.session_state.get("acct_edit") in load_users():
         edit_account_dialog(st.session_state["acct_edit"])
     elif st.session_state.get("acct_create"):

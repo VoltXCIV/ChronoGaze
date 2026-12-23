@@ -661,6 +661,34 @@ def test_accounts_page_edits_and_releases(app, monkeypatch, tmp_path):
     assert "New password" in [t.label for t in at.text_input]
 
 
+def test_accounts_page_sets_the_device_lock_of_any_role(app, monkeypatch, tmp_path):
+    """The lock is a setting of the account, not of the role: a VIP can be locked, a User free."""
+    monkeypatch.setattr(auth, "load_users", lambda *a: {"tester": "x", "vip01": "x", "member01": "x"})
+    monkeypatch.setattr(auth, "load_devices", lambda *a: {"vip01": {"token": "t", "since": "2026-12-18 08:02:11"}})
+    locks, made = [], []
+    monkeypatch.setattr(auth, "set_device_lock", lambda *a: locks.append(a))
+    monkeypatch.setattr(auth, "update_account", lambda old, new, *a, **k: new)
+    monkeypatch.setattr(auth, "create_account", lambda name, pw, role, **k: made.append((name, role, k)) or name)
+    make = app()
+    auth._load_roles().update(vip01={"role": auth.ROLE_VIP, "device_locked": True}, member01={"role": auth.ROLE_USER, "device_locked": False})
+    at = go(make.run(), "accounts")
+    keys = {b.key for b in at.button}
+    assert "since 18/12/26 08:02:11" in words(at) and "release_vip01" in keys and "release_member01" not in keys
+    lock = lambda: next(c for c in at.checkbox if c.label == "Lock to one device")
+    click(at, "acct_edit_vip01")
+    assert lock().value is True
+    lock().uncheck()
+    next(b for b in at.button if b.label == "Save").click().run()
+    assert locks == [("vip01", False)] and "one-device lock off" in at.success[0].value
+    click(at, "acct_create_btn")
+    assert lock().value is True
+    for label, text in (("Username", "new01"), ("Password", "secret"), ("Repeat password", "secret")):
+        next(t for t in at.text_input if t.label == label).set_value(text)
+    lock().uncheck()
+    next(b for b in at.button if b.label == "Create account" and b.key != "acct_create_btn").click().run()
+    assert made == [("new01", auth.ROLE_USER, {"device_locked": False})] and "any device" in at.success[0].value
+
+
 def test_holidays_are_added_and_checked(app, monkeypatch):
     from shared import market_holidays
     saved = ["2026-12-25", "2027-01-01"]

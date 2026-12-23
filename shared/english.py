@@ -21,7 +21,8 @@ _TEXT = [(re.compile(rf"(?<!\w)(?:{old})(?!\w)"), new) for old, new in (
     # activity log
     ("terlalu banyak percobaan gagal", "too many failed attempts"), ("username atau password salah", "wrong username or password"),
     ("browser tanpa token device \\(cookie\\)", "browser without a device token (cookie)"), ("device pertama untuk akun ini", "first device of this account"),
-    ("device lain", "another device"), ("kumpulkan intraday manual", "collected intraday, manual"), ("daftar intraday", "intraday list"),
+    ("lock 1 device nonaktif", "one-device lock off"), ("lock 1 device aktif", "one-device lock on"), ("lock 1 device", "locked to one device"),
+    ("device bebas", "any device"), ("device lain", "another device"), ("kumpulkan intraday manual", "collected intraday, manual"), ("daftar intraday", "intraday list"),
     ("update trend manual", "trend update, manual"), ("update manual", "price update, manual"), ("^mulai$", "started"),
     ("^tambah (\\d+)", "added \\1"), ("^hapus (\\d+)", "deleted \\1"), ("Perubahan harga tidak biasa", "Unusual price change"), ("Swing \\(high atau low\\)", "Swing (high or low)"),
     ("(\\d+) menit", "\\1 minutes"), ("(\\d+) jam", "\\1 hours"), ("(\\d+) hari", "\\1 day"), ("(\\d+) minggu", "\\1 week"),

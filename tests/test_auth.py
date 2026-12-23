@@ -97,3 +97,30 @@ def test_roles_create_account_and_set_role(tmp_path, monkeypatch):
     set_role("newbie", "Administrator", roles, users)
     set_role("boss", "VIP", roles, users)                                    # now there is another one
     assert role_of("boss", roles) == "VIP"
+
+
+def test_device_lock_is_separate_from_the_role(tmp_path, monkeypatch):
+    from shared.auth import (check_device, create_account, load_devices, load_users, roles_of, set_device_lock,
+                             set_role, update_account)
+    users, roles, db = tmp_path / "users.json", tmp_path / "roles.json", tmp_path / "devices.json"
+    monkeypatch.setattr(auth, "ROLES_PATH", roles)
+    a, b = "a" * 32, "b" * 32
+    roles.write_text('{"u": {"role": "User"}, "v": {"role": "VIP"}}')        # entries from before the setting
+    assert roles_of("u")["device_locked"] and not roles_of("v")["device_locked"]
+    set_device_lock("v", True, roles, db)                                    # a VIP can be locked
+    assert roles_of("v") == {"role": "VIP", "admin": False, "device_locked": True}
+    assert check_device("v", a, db) == "bound" and check_device("v", b, db) == "other"
+    set_device_lock("v", True, roles, db)                                    # no change: device kept
+    assert check_device("v", a, db) == "ok"
+    set_role("v", "User", roles, users)
+    set_role("v", "VIP", roles, users)                                       # a role change leaves the lock alone
+    assert roles_of("v")["device_locked"]
+    set_device_lock("v", False, roles, db)
+    assert load_devices(db) == {} and check_device("v", b, db) == "ok"
+    set_device_lock("u", False, roles, db)                                   # a User can be free
+    assert roles_of("u")["role"] == "User" and check_device("u", b, db) == "ok"
+    create_account("vip", "abcd", "VIP", users, roles, device_locked=True)
+    create_account("usr", "abcd", "User", users, roles, device_locked=False)
+    assert roles_of("vip")["device_locked"] and not roles_of("usr")["device_locked"]
+    update_account("vip", "vip2", None, users, db, roles)                    # the lock moves with a rename
+    assert "vip2" in load_users(users) and roles_of("vip2")["device_locked"]
