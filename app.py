@@ -23,7 +23,7 @@ from shared.activity_log import distinct as log_distinct, log_event, now_wib, re
 from shared.auth import (MIN_PASSWORD, ROLE_ADMIN, ROLE_USER, ROLE_VIP, ROLES, client_ip, create_account,
                          is_admin, load_devices, load_users, logout, require_login, reset_device, role_of,
                          set_role, update_account)
-from shared import astro_tested, universe
+from shared import astro_tested, english, universe
 from shared import combo_backtest, combo_search
 from shared.chart_focus import bar_spans, event_spans
 from shared.backtest import (DB_PATH as BACKTEST_DB, KIND_ASPECT, NEXT_MIN_PCT, SIGN_BODIES, SIGNS, TZ_MT5, WIB_OFFSET,
@@ -1622,36 +1622,34 @@ def tg_weight_table(res: dict, name: str, daily: bool) -> None:
         ("Swing ±1 bar", "Exact or one bar beside. One swing can match several ratios, so the shares can add up to more than 100%")], wide=True), pad=True)
 
 
-ROLE_ICON = {ROLE_ADMIN: "🛡️", ROLE_VIP: "⭐", ROLE_USER: "👤"}
-ROLE_NOTE = {ROLE_ADMIN: "semua menu + Administrator", ROLE_VIP: "semua menu, device bebas",
-             ROLE_USER: "menu terbatas, 1 device"}
+ROLE_NOTE = {ROLE_ADMIN: "every menu, plus the Administrator menus", ROLE_VIP: "every menu, any device",
+             ROLE_USER: "limited menus, one device"}
 
 
-@st.dialog("✏️ Edit akun", on_dismiss=lambda: st.session_state.pop("acct_edit", None))
+@st.dialog("Edit account", on_dismiss=lambda: st.session_state.pop("acct_edit", None))
 def edit_account_dialog(user: str) -> None:
     """Popup: change the account's username, password and/or role. Open while
     st.session_state["acct_edit"] names the account; closing clears it."""
     old_role = role_of(user)
     with st.form("edit_account", border=False):
         new = st.text_input("Username", value=user)
-        pw = st.text_input("Password baru", type="password", autocomplete="new-password",
-                           placeholder="Kosongkan bila password tidak diganti")
-        pw2 = st.text_input("Ulangi password baru", type="password", autocomplete="new-password")
-        role = st.selectbox("Role", ROLES, index=ROLES.index(old_role),
-                            format_func=lambda r: f"{ROLE_ICON[r]} {r} — {ROLE_NOTE[r]}",
+        pw = st.text_input("New password", type="password", autocomplete="new-password",
+                           placeholder="Leave empty to keep the password")
+        pw2 = st.text_input("Repeat new password", type="password", autocomplete="new-password")
+        role = st.selectbox("Role", ROLES, index=ROLES.index(old_role), format_func=lambda r: f"{r}: {ROLE_NOTE[r]}",
                             disabled=user == auth_user,
-                            help="Role akun Anda sendiri tidak bisa diubah dari sini." if user == auth_user else None)
-        st.caption(f"Password minimal {MIN_PASSWORD} karakter. Role dan device terdaftar ikut pindah ke username baru.")
+                            help="You can't change the role of your own account here." if user == auth_user else None)
+        st.caption(f"A password has at least {MIN_PASSWORD} characters. The role and the registered device move with a new username.")
         c = st.columns(2)
-        save = c[0].form_submit_button("💾 Simpan", type="primary", width="stretch")
-        cancel = c[1].form_submit_button("Batal", width="stretch")
+        save = c[0].form_submit_button("Save", type="primary", width="stretch")
+        cancel = c[1].form_submit_button("Cancel", width="stretch")
     if cancel:
         st.session_state.pop("acct_edit", None)
         st.rerun()
     if not save:
         return
     if pw != pw2:
-        st.error("Password baru dan ulangannya tidak sama.")
+        st.error("The two new passwords are not the same.")
         return
     try:
         if role != old_role:
@@ -1668,29 +1666,28 @@ def edit_account_dialog(user: str) -> None:
     log_activity("Edit akun", f"{user}: {', '.join(changed)}")
     if user == st.session_state.get("auth_user"):
         st.session_state["auth_user"] = new        # the admin renamed their own account
-    st.session_state["account_done"] = f"Akun **{new}** sudah diperbarui: {', '.join(changed)}."
+    st.session_state["account_done"] = f"Account **{new}** updated: {', '.join(changed)}."
     st.rerun()
 
 
-@st.dialog("➕ Create account", on_dismiss=lambda: st.session_state.pop("acct_create", None))
+@st.dialog("Create account", on_dismiss=lambda: st.session_state.pop("acct_create", None))
 def create_account_dialog() -> None:
     with st.form("create_account", border=False):
         name = st.text_input("Username")
         pw = st.text_input("Password", type="password", autocomplete="new-password")
-        pw2 = st.text_input("Ulangi password", type="password", autocomplete="new-password")
-        role = st.selectbox("Role", ROLES, index=ROLES.index(ROLE_USER),
-                            format_func=lambda r: f"{ROLE_ICON[r]} {r} — {ROLE_NOTE[r]}")
-        st.caption(f"Password minimal {MIN_PASSWORD} karakter. Akun User terkunci ke device pertama yang dipakai login.")
+        pw2 = st.text_input("Repeat password", type="password", autocomplete="new-password")
+        role = st.selectbox("Role", ROLES, index=ROLES.index(ROLE_USER), format_func=lambda r: f"{r}: {ROLE_NOTE[r]}")
+        st.caption(f"A password has at least {MIN_PASSWORD} characters. A User account is locked to the first device that logs in.")
         c = st.columns(2)
-        save = c[0].form_submit_button("➕ Buat akun", type="primary", width="stretch")
-        cancel = c[1].form_submit_button("Batal", width="stretch")
+        save = c[0].form_submit_button("Create account", type="primary", width="stretch")
+        cancel = c[1].form_submit_button("Cancel", width="stretch")
     if cancel:
         st.session_state.pop("acct_create", None)
         st.rerun()
     if not save:
         return
     if pw != pw2:
-        st.error("Password dan ulangannya tidak sama.")
+        st.error("The two passwords are not the same.")
         return
     try:
         name = create_account(name, pw, role)
@@ -1699,14 +1696,14 @@ def create_account_dialog() -> None:
         return
     st.session_state.pop("acct_create", None)
     log_activity("Create akun", f"{name} ({role})")
-    st.session_state["account_done"] = f"Akun **{name}** dibuat dengan role **{role}**."
+    st.session_state["account_done"] = f"Account **{name}** created with the role **{role}**."
     st.rerun()
 
 
 def _release_token(user: str) -> None:
     reset_device(user)
     st.session_state.pop("release_confirm", None)
-    st.session_state["account_done"] = f"Token **{user}** sudah di-release. Login berikutnya akan mendaftarkan device baru."
+    st.session_state["account_done"] = f"The device of **{user}** is released. The next login registers a new one."
     log_activity("Release token", user)
 
 
@@ -1716,55 +1713,57 @@ def _last(user: str, action: str) -> str:
 
 
 def render_manage_account() -> None:
-    """Administrator view: every account with its role, device token (User role) and an Edit popup
-    for username, password and role; plus Create account."""
-    if not is_admin(auth_user):
-        st.error("Menu ini hanya untuk administrator.")
-        return
-    if done := st.session_state.pop("account_done", None):
-        st.success(done)
-    top = st.columns([1.3, 4], vertical_alignment="center")
-    top[0].button("➕ Create account", key="acct_create_btn", type="primary", width="stretch",
-                  on_click=st.session_state.__setitem__, args=("acct_create", True))
-    top[1].caption("🛡️ **Administrator**: semua menu + Administrator · ⭐ **VIP**: semua menu, device bebas · "
-                   "👤 **User**: menu terbatas dan hanya device pertama. **Release token** melepas device User "
-                   "yang terdaftar, sehingga login berikutnya mendaftarkan device baru.")
+    """Administrator: every account with its role, device (User role) and an Edit popup for username, password and
+    role; plus Create account."""
     devices = load_devices()
-    widths = [1.8, 1.8, 2.2, 1.6, 1.4, 1.0]
-    h = st.columns(widths)
-    for col, label in zip(h, ["**Username**", "**Role**", "**Device**", "**Login terakhir**", "", ""]):
-        col.markdown(label)
-    for user in load_users():
-        role = role_of(user)
-        with st.container(border=True):
-            c = st.columns(widths, vertical_alignment="center")
-            c[0].markdown(f"**{user}**" + ("  \n<small>akun Anda</small>" if user == auth_user else ""),
-                          unsafe_allow_html=True)
-            c[1].markdown(f"{ROLE_ICON[role]} {role}")
-            known = devices.get(user) if role == ROLE_USER else None
-            if role != ROLE_USER:
-                c[2].markdown("<small>device bebas</small>", unsafe_allow_html=True)
-            elif known:
-                c[2].markdown(f"🔒 Terkunci  \n<small>sejak {pd.Timestamp(known['since']):%d/%m/%y %H:%M:%S}</small>",
-                              unsafe_allow_html=True)
-            else:
-                c[2].markdown("⚪ Belum ada device  \n<small>login pertama mendaftarkannya</small>",
-                              unsafe_allow_html=True)
-            c[3].markdown(f"<small>{_last(user, 'Login')}</small>", unsafe_allow_html=True)
-            if role == ROLE_USER:
-                if st.session_state.get("release_confirm") == user:
-                    c[4].button("✅ Ya, release", key=f"release_yes_{user}", type="primary", width="stretch",
-                                on_click=_release_token, args=(user,))
-                else:
-                    c[4].button("🔓 Release token", key=f"release_{user}", width="stretch", disabled=not known,
-                                on_click=st.session_state.__setitem__, args=("release_confirm", user))
-            c[5].button("✏️ Edit", key=f"acct_edit_{user}", width="stretch",
-                        on_click=st.session_state.__setitem__, args=("acct_edit", user))
-            if st.session_state.get("release_confirm") == user:
-                w = st.columns([4, 1], vertical_alignment="center")
-                w[0].warning(f"Release token **{user}**? Device yang terdaftar sekarang akan dilepas.")
-                w[1].button("Batal", key=f"release_no_{user}", width="stretch",
-                            on_click=st.session_state.pop, args=("release_confirm", None))
+    widths = [2, 1.5, 2.2, 1.7, 1.6, 0.9]
+    with workspace.under():
+        with parts.head("acct", "Accounts"):
+            st.button("Create account", key="acct_create_btn", type="primary", icon=":material/add:",
+                      on_click=st.session_state.__setitem__, args=("acct_create", True))
+        with workspace.pane("acct"):
+            if done := st.session_state.pop("account_done", None):
+                with parts.body("acct_done"):
+                    st.success(done)
+            with st.container(key="cg_row_head"):
+                for col, label in zip(st.columns(widths), ("Username", "Role", "Device", "Last login")):
+                    col.markdown(f'<span class="cg-mu cg-sm">{label}</span>', unsafe_allow_html=True)
+            for i, user in enumerate(load_users()):
+                role = role_of(user)
+                known = devices.get(user) if role == ROLE_USER else None
+                asked = st.session_state.get("release_confirm") == user
+                with st.container(key=f"cg_row_{i}"):
+                    c = st.columns(widths, vertical_alignment="center")
+                    two = lambda col, top, below: col.markdown(top + (f'<br><span class="cg-mu cg-sm">{below}</span>' if below else ""), unsafe_allow_html=True)
+                    two(c[0], f"<b>{html_escape(user)}</b>", "your account" if user == auth_user else "")
+                    two(c[1], f'<span class="{ {ROLE_ADMIN: "cg-au", ROLE_VIP: "cg-tl"}.get(role, "")}">{role}</span>', "")
+                    if role != ROLE_USER:
+                        two(c[2], '<span class="cg-mu">Any device</span>', "")
+                    elif known:
+                        two(c[2], "Locked", f"since {pd.Timestamp(known['since']):%d/%m/%y %H:%M:%S}")
+                    else:
+                        two(c[2], "No device yet", "the first login registers it")
+                    two(c[3], _last(user, "Login"), "")
+                    if role == ROLE_USER and not asked:
+                        c[4].button("Release device", key=f"release_{user}", width="stretch", disabled=not known,
+                                    on_click=st.session_state.__setitem__, args=("release_confirm", user))
+                    c[5].button("Edit", key=f"acct_edit_{user}", width="stretch",
+                                on_click=st.session_state.__setitem__, args=("acct_edit", user))
+                    if asked:
+                        w = st.columns([4, 1.2, 1], vertical_alignment="center")
+                        w[0].markdown(f'<span class="cg-au">Release the registered device of {html_escape(user)}? The next login registers a new one.</span>',
+                                      unsafe_allow_html=True)
+                        w[1].button("Yes, release", key=f"release_yes_{user}", type="primary", width="stretch",
+                                    on_click=_release_token, args=(user,))
+                        w[2].button("Cancel", key=f"release_no_{user}", width="stretch",
+                                    on_click=st.session_state.pop, args=("release_confirm", None))
+    with workspace.side():
+        parts.head("roles", "Roles")
+        with parts.body("roles"):
+            parts.html(parts.facts([('<span class="cg-au">Administrator</span>', "Every menu, plus the Administrator menus."),
+                                    ('<span class="cg-tl">VIP</span>', "Every menu, any device."),
+                                    ("User", "Limited menus, and only the first device that logged in. Release device removes that device, so the "
+                                             "next login registers a new one.")], wide=True))
     if st.session_state.get("acct_edit") in load_users():
         edit_account_dialog(st.session_state["acct_edit"])
     elif st.session_state.get("acct_create"):
@@ -1772,32 +1771,32 @@ def render_manage_account() -> None:
 
 
 def render_user_log() -> None:
-    """Administrator view: every user's activity, newest first, with filters."""
-    if not is_admin(auth_user):
-        st.error("Menu ini hanya untuk administrator.")
-        return
+    """Administrator: every user's activity, newest first, with filters. Stored actions are shown in English."""
     today = now_wib().date()
-    c = st.columns([2, 2, 1.6])
-    users = c[0].multiselect("User", log_distinct("user"), placeholder="Semua user")
-    actions = c[1].multiselect("Aktivitas", log_distinct("action"), placeholder="Semua aktivitas")
-    period = c[2].date_input("Tanggal", value=(today - pd.Timedelta(days=6), today), format="DD/MM/YYYY")
-    start, end = (period + (period[0],))[:2] if isinstance(period, tuple) and period else (None, None)
-    log = read_log(users or None, start, end, actions or None)
-    m = st.columns(3)
-    m[0].metric("Aktivitas", idn(len(log), "{:,}"))
-    m[1].metric("User aktif", idn(log["user"].nunique(), "{:,}"))
-    m[2].metric("Login gagal", idn(int((log["action"] == "Login gagal").sum()), "{:,}"))
-    if log.empty:
-        st.info("Belum ada aktivitas pada filter ini.")
-        return
-    st.dataframe(log, use_container_width=True, hide_index=True, height=520,
-                 column_config={"ts": st.column_config.DatetimeColumn("Waktu (WIB)", format="DD/MM/YY HH:mm:ss"),
-                                "user": "User", "action": "Aktivitas", "detail": "Detail", "ip": "IP"})
+    with workspace.side():
+        parts.head("log", "Filter")
+        with parts.body("log"):
+            stored: dict[str, list[str]] = {}
+            for a in log_distinct("action"):
+                stored.setdefault(english.action(a), []).append(a)
+            c = st.columns(2)
+            users = c[0].multiselect("User", log_distinct("user"), placeholder="All users")
+            chosen = c[1].multiselect("Activity", sorted(stored), placeholder="All activities")
+            start = c[0].date_input("From", value=today - pd.Timedelta(days=6), format="DD/MM/YYYY")
+            end = c[1].date_input("To", value=today, format="DD/MM/YYYY")
+            log = read_log(users or None, start, end, [a for name in chosen for a in stored.get(name, [])] or None)
+            parts.html(parts.metrics([("Activities", idn(len(log), "{:,}")), ("Active users", idn(log["user"].nunique(), "{:,}")),
+                                      ("Failed logins", idn(int((log["action"] == "Login gagal").sum()), "{:,}"))]))
+    with workspace.under(), workspace.pane("log"):
+        rows = [[(f"{r.ts:%d/%m/%y %H:%M:%S}", int(r.ts.timestamp())), r.user, english.action(r.action), english.detail(r.action, r.detail) or "—", r.ip or "—"]
+                for r in log.itertuples()]
+        table.table("log", [table.col("Time (WIB)"), table.col("User"), table.col("Activity"), table.col("Detail", "wrap"), table.col("IP address", "mute")],
+                    rows, title="User Log", info='<span class="cg-mu cg-sm">Newest first</span>', csv="User log", empty="No activity matches this filter.")
 
 
 # ---------------------------------------------------------------- database (administrator)
-DB_STATUS_LABEL = {"updated": "✅ diperbarui", "up_to_date": "☑️ sudah terbaru", "downloaded": "⬇️ download penuh",
-                   "skipped": "⏭️ dilewati", "error": "❌ gagal"}
+DB_STATUS_LABEL = {"updated": "Updated", "up_to_date": "Already current", "downloaded": "Full download",
+                   "skipped": "Skipped", "error": "Failed"}
 
 
 def _last_line_date(path: Path) -> str:
@@ -1811,13 +1810,18 @@ def _last_line_date(path: Path) -> str:
         return ""
 
 
+def _file_date(day: str) -> str:
+    """"2026-12-23" as 23/12/26; anything else as it is."""
+    return f"{day[8:10]}/{day[5:7]}/{day[2:4]}" if re.fullmatch(r"\d{4}-\d\d-\d\d", day) else day
+
+
 def _start_db_update() -> None:
     """Button callback: run the database update in a background thread."""
     import threading
     from shared.db_update import lock_held
 
     if db_progress().get("running") or lock_held():
-        st.session_state["db_update_msg"] = "Update database sedang berjalan (di proses server lain). Tunggu sampai selesai."
+        st.session_state["db_update_msg"] = "A database update is already running (in another server process). Wait until it is done."
         return
 
     def run():
@@ -1839,27 +1843,27 @@ def _start_trend_update() -> None:
 
 def trend_panel(status: dict) -> None:
     """Daily trend update (16:10 WIB) into Tag DB: last run, pending retry, progress, button."""
-    st.markdown(f"**📈 Trend ke Tag DB** · setiap hari {TREND_SCHEDULE} WIB, setelah update harga")
+    parts.html(parts.section("Trend written to Tag DB"), parts.note(f"Every day at {TREND_SCHEDULE} WIB, after the price update."))
     tl, prog = status.get("trend_last_run"), trend_progress()
     if prog["running"]:
         total = max(prog.get("total", 0), 1)
-        st.progress(prog.get("done", 0) / total, text=f"Menghitung trend ({prog.get('trigger', '')}) · "
-                                                      f"{prog.get('done', 0)}/{total} · {prog.get('current', '')}")
+        st.progress(prog.get("done", 0) / total, text=f"Calculating trends ({prog.get('trigger', '')}), "
+                                                      f"{prog.get('done', 0)} of {total}: {prog.get('current', '')}")
     else:
-        st.button("📈 Update trend sekarang", on_click=_start_trend_update, key="trend_now",
-                  help="Hitung trend semua file di Tag DB sekarang dan tulis ke kolom trend di Tag DB. "
-                       "Tutup Tag DB.xlsx di Excel dulu.")
+        st.button("Update trend now", on_click=_start_trend_update, key="trend_now", icon=":material/trending_up:",
+                  help="Work out the trend of every file in Tag DB now and write it to the trend column there. "
+                       "Close Tag DB.xlsx in Excel first.")
     if tl:
-        counts = " · ".join(f"{k} {idn(v, '{:,}')}" for k, v in sorted(tl["counts"].items()))
-        st.caption(f"Terakhir: {_dmy(pd.Timestamp(tl['finished']), True)} ({tl['trigger']}, {tl['seconds']} detik) · "
-                   f"{idn(tl['rows'], '{:,}')} baris · {counts}")
+        counts = ", ".join(f"{english.text(k)} {idn(v, '{:,}')}" for k, v in sorted(tl["counts"].items()))
+        parts.html(parts.note(f"Last: {_dmy(pd.Timestamp(tl['finished']), True)} ({html_escape(english.text(tl['trigger']))}, {tl['seconds']} seconds), "
+                              f"{idn(tl['rows'], '{:,}')} rows: {counts}."))
     else:
-        st.caption("Trend belum pernah ditulis ke Tag DB.")
+        parts.html(parts.note("No trend written to Tag DB yet."))
     if status.get("trend_pending"):
-        st.warning(f"Update trend jadwal {status['trend_pending'][-5:]} belum berhasil dan dicoba lagi setiap "
-                   f"{TREND_RETRY} menit" + (f": {status['trend_error']}" if status.get("trend_error") else "."))
+        st.warning(f"The {status['trend_pending'][-5:]} trend update has not succeeded yet. It is tried again every "
+                   f"{TREND_RETRY} minutes" + (f": {english.text(status['trend_error'])}" if status.get("trend_error") else "."))
     elif err := status.get("trend_error"):
-        st.warning(f"Update trend terakhir gagal: {err}. Tag DB.xlsx mungkin sedang terbuka di Excel.")
+        st.warning(f"The last trend update failed: {english.text(err)}. Tag DB.xlsx may be open in Excel.")
 
 
 @st.fragment(run_every=3)
@@ -1868,40 +1872,39 @@ def db_update_panel() -> None:
     now = now_wib()
     status, prog = db_status(), db_progress()
     last = status.get("last_run")
-    c = st.columns(3)
-    c[0].metric("Jadwal (WIB, setiap hari)", " & ".join(DB_SCHEDULE))
-    c[1].metric("Update berikutnya", f"{next_slot(now):%d/%m %H:%M}")
-    c[2].metric("Update terakhir", _dmy(pd.Timestamp(last["finished"]), True) if last else "—",
-                help=f"Dipicu: {last['trigger']} · {last['seconds']} detik" if last else None)
+    parts.html(parts.metrics([
+        ("Schedule (WIB, every day)", " and ".join(DB_SCHEDULE)), ("Next update", f"{next_slot(now):%d/%m/%y %H:%M}", "", True),
+        ("Last update", _dmy(pd.Timestamp(last["finished"]), True) if last else "—",
+         f"{html_escape(english.text(last['trigger']))}, {last['seconds']} seconds" if last else "")]))
     if prog["running"]:
         total = max(prog.get("total", 0), 1)
         st.progress(prog.get("done", 0) / total,
-                    text=f"Update berjalan ({prog.get('trigger', '')}) · {prog.get('done', 0)}/{total} · {prog.get('current', '')}")
+                    text=f"Updating ({english.text(prog.get('trigger', ''))}), {prog.get('done', 0)} of {total}: {prog.get('current', '')}")
     else:
-        st.button("🔄 Update sekarang", type="primary", on_click=_start_db_update,
-                  help="Perbarui semua file yang tercatat di Tag DB sekarang juga, tanpa menunggu jadwal.")
+        st.button("Update now", type="primary", on_click=_start_db_update, icon=":material/refresh:",
+                  help="Update every file listed in Tag DB now, without waiting for the schedule.")
     if msg := st.session_state.pop("db_update_msg", None):
         st.warning(msg)
     if err := status.get("last_error"):
-        st.warning(f"Error terakhir penjadwal: {err}")
+        st.warning(f"Last error of the schedule: {english.text(err)}")
     trend_panel(status)
     if not last:
-        st.info("Belum pernah ada update. Update pertama berjalan pada jadwal berikutnya, atau tekan **Update sekarang**.")
+        parts.html(parts.section("Last result"), parts.note("No update yet. The first one runs at the next scheduled time, or press Update now."))
         return
     n = last["counts"]
-    st.caption(" · ".join(f"{DB_STATUS_LABEL[k]} {idn(v, '{:,}')}" for k, v in n.items() if v)
-               + f" · mulai {last['started'][11:16]} WIB, {last['seconds']} detik")
+    parts.html(parts.section("Last result"),
+               parts.note(", ".join(f"{DB_STATUS_LABEL[k].lower()} {idn(v, '{:,}')}" for k, v in n.items() if v).capitalize()
+                          + f". Started {last['started'][11:16]} WIB, {last['seconds']} seconds."))
     res = pd.DataFrame(last["results"])
     if res.empty:
         return
-    only_bad = st.toggle("Hanya yang gagal / dilewati / ada peringatan", value=bool(n.get("error") or n.get("skipped")))
-    if only_bad:
+    if st.toggle("Only failed, skipped or with a warning", value=bool(n.get("error") or n.get("skipped"))):
         res = res[res["status"].isin(["error", "skipped"]) | res["warnings"].map(bool)]
-    st.dataframe(pd.DataFrame({"File": res["file"], "Simbol": res["symbol"],
-                               "Status": res["status"].map(DB_STATUS_LABEL), "Data terakhir": res["last"],
-                               "Bar baru": res["added"],
-                               "Keterangan": res["message"] + res["warnings"].map(lambda w: (" ⚠️ " + " ".join(w)) if w else "")}),
-                 hide_index=True, use_container_width=True, height=380)
+    good = {"updated": True, "downloaded": True, "error": False}
+    rows = [[r.file, r.symbol, (DB_STATUS_LABEL[r.status], good.get(r.status)), _dmy(r.last) if r.last else "—", parts.num(r.added),
+             english.text(" ".join([r.message, *(f"Warning: {w}" for w in r.warnings)]))] for r in res.itertuples()]
+    table.table("db_result", [table.col("File"), table.col("Symbol"), table.col("Status", "state"), table.col("Last data"), table.col("New bars", "num"),
+                              table.col("Note", "wrap")], rows, title=f"{idn(len(res), '{:,}')} files", csv="Price update", empty="No such file in the last update.")
 
 
 def _start_intraday_collect() -> None:
@@ -1919,19 +1922,19 @@ def _start_intraday_collect() -> None:
 
 def render_db_intraday() -> None:
     """Tickers and timeframes whose intraday candles are collected every day, and the last run."""
-    st.caption("TradingView hanya memberi beberapa minggu sampai beberapa tahun data intraday. Ticker di daftar ini "
-               f"diambil setiap hari pukul **{intraday_collect.SLOT} WIB** dan disambung ke data tersimpan, jadi "
-               "riwayatnya terus bertambah. Kalau ChronoGaze sedang mati, dijalankan begitu menyala lagi.")
+    parts.html(parts.note("TradingView keeps only a few weeks to a few years of intraday data. Tickers on this list are collected every day at "
+                          f"<b>{intraday_collect.SLOT} WIB</b> and joined to the stored data, so their history keeps growing. If ChronoGaze is off at "
+                          "that time, it collects as soon as it runs again."))
     names, chosen = ticker_names(tag_db_mtime()), intraday_collect.read_list()
     options = sorted(set(names) | set(chosen["files"]))
     with st.form("intraday_list"):
-        files = st.multiselect("Ticker", options, default=chosen["files"],
-                               format_func=lambda f: f"{Path(f).stem} - {names.get(f) or 'tidak ada di Tag DB'}")
-        tfs = st.multiselect("Timeframe", list(INTRADAY), default=chosen["timeframes"], format_func=INTRADAY.get)
-        if st.form_submit_button("💾 Simpan daftar", type="primary"):
+        files = st.multiselect("Tickers", options, default=chosen["files"],
+                               format_func=lambda f: f"{Path(f).stem} - {names.get(f) or 'not in Tag DB'}")
+        tfs = st.multiselect("Timeframes", list(INTRADAY), default=chosen["timeframes"], format_func=INTRADAY.get)
+        if st.form_submit_button("Save list", type="primary"):
             intraday_collect.save_list(files, tfs)
             log_activity("Database", f"daftar intraday: {len(files)} ticker")
-            st.success(f"Tersimpan: {len(files)} ticker × {len(tfs)} timeframe.")
+            st.success(f"Saved: {len(files)} tickers × {len(tfs)} timeframes.")
     intraday_status_panel()
 
 
@@ -1942,22 +1945,22 @@ def intraday_status_panel() -> None:
     if prog["running"]:
         total = max(prog.get("total", 0), 1)
         st.progress(prog.get("done", 0) / total,
-                    text=f"Mengambil {prog.get('current', '')} · {prog.get('done', 0)}/{total}")
+                    text=f"Collecting {prog.get('current', '')}, {prog.get('done', 0)} of {total}")
     else:
-        st.button("🕒 Kumpulkan sekarang", on_click=_start_intraday_collect, key="intraday_now")
+        st.button("Collect now", on_click=_start_intraday_collect, key="intraday_now", icon=":material/refresh:")
     if err := status.get("last_error"):
-        st.warning(f"Pengumpulan terakhir gagal: {err}")
+        st.warning(f"The last collection failed: {english.text(err)}")
     if not (last := status.get("last_run")):
-        st.info("Belum pernah dikumpulkan.")
+        parts.html(parts.note("Nothing collected yet."))
         return
     res = last["results"]
-    st.caption(f"Terakhir: {_dmy(pd.Timestamp(last['finished']), True)} ({last['trigger']}, {last['seconds']} detik) · "
-               f"{sum(r['ok'] for r in res)} berhasil, {sum(not r['ok'] for r in res)} gagal")
-    st.dataframe(pd.DataFrame([{"": "✅" if r["ok"] else "❌", "Ticker": Path(r["file"]).stem,
-                                "Timeframe": INTRADAY.get(r["tf"], r["tf"]), "Candle": r["bars"],
-                                "Dari": _dmy(pd.Timestamp(r["first"]), True) if r["first"] else "",
-                                "Sampai": _dmy(pd.Timestamp(r["last"]), True) if r["last"] else "",
-                                "Keterangan": r["message"]} for r in res]), hide_index=True, width="stretch")
+    when = lambda x: (_dmy(pd.Timestamp(x), True), int(pd.Timestamp(x).timestamp())) if x else ("—", None)
+    rows = [[Path(r["file"]).stem, INTRADAY.get(r["tf"], r["tf"]), ("Collected" if r["ok"] else "Failed", r["ok"]), parts.num(r["bars"]),
+             when(r["first"]), when(r["last"]), english.text(r["message"])] for r in res]
+    table.table("intraday", [table.col("Ticker"), table.col("Timeframe"), table.col("Status", "state"), table.col("Bars stored", "num"), table.col("From"),
+                             table.col("To"), table.col("Note", "wrap")], rows, title="Last collection", csv="Intraday collection",
+                info=f'<span class="cg-mu cg-sm">{_dmy(pd.Timestamp(last["finished"]), True)} ({html_escape(english.text(last["trigger"]))}, '
+                     f'{last["seconds"]} seconds), {sum(r["ok"] for r in res)} collected, {sum(not r["ok"] for r in res)} failed</span>')
 
 
 def render_db_files() -> None:
@@ -1965,61 +1968,60 @@ def render_db_files() -> None:
     try:
         entries = load_db_files()
     except Exception as exc:
-        st.error(f"Tag DB.xlsx tidak bisa dibaca: {exc}")
+        st.error(f"Tag DB.xlsx can't be read: {exc}")
         return
     if not entries:
-        st.warning("Belum ada kolom **file_name** terisi di Tag DB.xlsx (sheet IDX Tag / Other Tag).")
+        st.warning("No **file_name** is filled in yet in Tag DB.xlsx (sheets IDX Tag and Other Tag).")
         return
     rows = []
     for e in entries:
         path = DATA_DIR / e["file"]
-        rows.append({"File": e["file"], "Simbol": e["symbol"], "Nama": e["name"], "Sheet": e["sheet"],
-                     "Ada di data/": "✅" if path.exists() else "❌",
-                     "Data terakhir": _last_line_date(path) if path.exists() else ""})
+        rows.append({"File": e["file"], "Symbol": e["symbol"], "Name": e["name"], "Sheet": e["sheet"],
+                     "In data/": "Yes" if path.exists() else "No",
+                     "Last data": _file_date(_last_line_date(path)) if path.exists() else ""})
     df = pd.DataFrame(rows)
-    q = st.text_input("Cari", placeholder="kode, nama, atau file", key="db_files_q")
+    q = st.text_input("Search", placeholder="code, name or file", key="db_files_q")
     if q:
         df = df[df.apply(lambda r: q.lower() in " ".join(map(str, r.values)).lower(), axis=1)]
-    st.caption(f"{idn(len(rows), '{:,}')} file tercatat di Tag DB · "
-               f"{sum(r['Ada di data/'] == '❌' for r in rows)} belum ada di `data/` (di-download penuh saat update berikutnya)")
+    parts.html(parts.note(f"<b>{idn(len(rows), '{:,}')} files</b> listed in Tag DB, {sum(r['In data/'] == 'No' for r in rows)} of them not in data/ yet "
+                          "(downloaded in full at the next update)."))
 
     # selection: a checkbox column; the chosen files live in session state so they survive the search
     sel: set = st.session_state.setdefault("db_sel", set())
     ver = st.session_state.setdefault("db_sel_ver", 0)
     c = st.columns([1.3, 1.3, 4], vertical_alignment="center")
-    if c[0].button("☑️ Select all", key="db_sel_all", width="stretch",
-                   help="Pilih semua baris yang tampil (ikut filter Cari)."):
+    if c[0].button("Select all", key="db_sel_all", width="stretch",
+                   help="Select every row shown (follows the search)."):
         sel.update(df["File"])
         st.session_state["db_sel_ver"] = ver = ver + 1
-    if c[1].button("⬜ Deselect all", key="db_sel_none", width="stretch", help="Kosongkan semua pilihan."):
+    if c[1].button("Clear selection", key="db_sel_none", width="stretch", help="Select nothing."):
         sel.clear()
         st.session_state["db_sel_ver"] = ver = ver + 1
     view = df.copy()
-    view.insert(0, "Pilih", view["File"].isin(sel))
+    view.insert(0, "Select", view["File"].isin(sel))
     # the editor keeps its edits per row position: a new key whenever the rows or the selection reset
-    edited = st.data_editor(view, hide_index=True, use_container_width=True, height=460,
+    edited = st.data_editor(view, hide_index=True, width="stretch", height=380,
                             key=f"db_files_ed_{ver}_{abs(hash(q))}",
-                            disabled=[col for col in view.columns if col != "Pilih"],
-                            column_config={"Pilih": st.column_config.CheckboxColumn("✔", width="small")})
-    for f, on in zip(edited["File"], edited["Pilih"]):
+                            disabled=[col for col in view.columns if col != "Select"],
+                            column_config={"Select": st.column_config.CheckboxColumn("Select", width="small")})
+    for f, on in zip(edited["File"], edited["Select"]):
         (sel.add if on else sel.discard)(f)
-    c[2].caption(f"**{idn(len(sel), '{:,}')}** file dipilih")
+    c[2].caption(f"**{idn(len(sel), '{:,}')}** files selected")
 
-    b = st.columns([1, 1, 1.4])
-    b[0].button(f"🔭 Backtest (Astro) Selected Ticker ({idn(len(sel), '{:,}')})", type="primary",
+    b = st.columns(2)
+    b[0].button(f"Backtest selected ({idn(len(sel), '{:,}')})", type="primary",
                 key="db_astro_bt", disabled=not sel, on_click=st.session_state.__setitem__,
                 args=("db_astro_run", True), width="stretch")
-    b[1].button(f"📈 Detect Trend Selected File ({idn(len(sel), '{:,}')})", key="db_trend_bt",
+    b[1].button(f"Detect trend of selected ({idn(len(sel), '{:,}')})", key="db_trend_bt",
                 disabled=not sel, on_click=st.session_state.__setitem__, args=("db_trend_run", True),
                 width="stretch",
-                help="Hitung trend saat ini (Denoised Swing 3 candle, aturan trend Dow) untuk file terpilih dan "
-                     "tulis ke kolom trend di Tag DB. Baris file lain tidak diubah. Tutup Tag DB.xlsx di Excel dulu.")
-    st.caption(f"Backtest astro (data penuh, Swing biasa, jendela ±{astro_tested.WINDOW} hari) untuk tiap ticker "
-               f"terpilih. Yang disimpan (semua **≥ {astro_tested.MIN_SAMPLES} sampel**): Aspect dan Retrograde dengan "
-               f"**% swing > {astro_tested.MIN_PCT:g}%**, Moon in Sign dengan **trend berubah "
-               f"≥ {astro_tested.MIN_TREND_PCT:g}%** dari periode di rasi itu. Disimpan ke "
-               f"`{astro_tested.PATH.name}`. Baris yang diisi manual (Sumber = Manual) serta kolom Aktif dan "
-               "Catatan tidak diubah. Sekitar 1–2 detik per ticker.")
+                help="Work out the current trend (3-candle Denoised Swing, Dow trend rules) of the selected files and write it to "
+                     "the trend column of Tag DB. Rows of other files don't change. Close Tag DB.xlsx in Excel first.")
+    parts.html(parts.note(f"Backtest runs every astro event on the whole history of each selected ticker (ordinary swing, window ±{astro_tested.WINDOW} day). "
+                          f"It saves events with at least {astro_tested.MIN_SAMPLES} samples: aspects, moon phases and retrogrades <b>above "
+                          f"{astro_tested.MIN_PCT:g}% swing</b>, and Moon in sign when the <b>trend changed in at least {astro_tested.MIN_TREND_PCT:g}%</b> of "
+                          f"its periods in that sign. They go to <b>{astro_tested.PATH.name}</b>, which feeds the ★ bounce predictions. Rows filled in by "
+                          "hand (Sumber = Manual) and the columns Aktif and Catatan don't change. About 1 to 2 seconds per ticker."))
     if st.session_state.pop("db_astro_run", False):
         entries_by_file = {e["file"]: e for e in entries}
         run_astro_tested([entries_by_file[f] for f in sorted(sel) if f in entries_by_file])
@@ -2051,12 +2053,12 @@ def run_trend_selected(files: set[str]) -> None:
     if not ok:
         err = db_status().get("trend_error", "")
         st.session_state["db_trend_msg"] = (
-            "error", f"Trend tidak bisa disimpan ke Tag DB: {err}. Tutup Tag DB.xlsx di Excel lalu coba lagi.")
+            "error", f"The trend could not be saved to Tag DB: {english.text(err)}. Close Tag DB.xlsx in Excel and try again.")
     else:
-        counts = ", ".join(f"{k} {idn(v, '{:,}')}" for k, v in sorted(tl["counts"].items()))
+        counts = ", ".join(f"{english.text(k)} {idn(v, '{:,}')}" for k, v in sorted(tl["counts"].items()))
         st.session_state["db_trend_msg"] = (
-            "success", f"Trend **{idn(tl['rows'], '{:,}')}** baris diperbarui di Tag DB ({counts})"
-                       + (f"; {tl['missing']} file belum ada di `data/`" if tl.get("missing") else "") + ".")
+            "success", f"Trend of **{idn(tl['rows'], '{:,}')}** rows updated in Tag DB ({counts})"
+                       + (f"; {tl['missing']} files are not in `data/` yet" if tl.get("missing") else "") + ".")
 
 
 def run_astro_tested(entries: list[dict]) -> None:
@@ -2099,60 +2101,66 @@ def run_astro_tested(entries: list[dict]) -> None:
         flush()
     except PermissionError:
         st.session_state["db_astro_msg"] = (
-            "error", f"`{astro_tested.PATH.name}` tidak bisa ditulis: tutup file itu di Excel lalu jalankan lagi.")
+            "error", f"`{astro_tested.PATH.name}` can't be saved: close it in Excel and run again.")
         return
     finally:
         ph.empty()
         bar.empty()
-    text = (f"Selesai: **{len(tested)}** ticker di-backtest, **{idn(len(rows), '{:,}')}** event lolos disimpan ke "
+    text = (f"Done: **{len(tested)}** tickers backtested, **{idn(len(rows), '{:,}')}** events that passed saved to "
             f"`{astro_tested.PATH.name}`.")
     if skipped:
-        text += f" Dilewati (file tidak ada atau bukan data harian): {', '.join(skipped[:20])}" + \
+        text += f" Skipped (no file, or not daily data): {', '.join(skipped[:20])}" + \
                 (" …" if len(skipped) > 20 else "") + "."
     if failed:
-        text += f" Gagal: {'; '.join(failed[:10])}" + (" …" if len(failed) > 10 else "") + "."
+        text += f" Failed: {'; '.join(failed[:10])}" + (" …" if len(failed) > 10 else "") + "."
     st.session_state["db_astro_msg"] = ("warning" if failed else "success", text)
 
 
 def render_db_download() -> None:
     """The OHLCV downloader: full daily history per ticker, split into parts and merged."""
     from shared.db_update import save_tv_history
-    st.caption("Download OHLCV harian dari TradingView, dari bar paling awal sampai terkini. Disimpan di `data/` "
-               "dengan nama simbolnya (IDX:BBCA → BBCA.csv, COMEX:SI1! → SI1!.csv); ticker yang sudah tercatat "
-               "di Tag DB memakai nama file di sana. File bernama sama ditimpa.")
+    parts.html(parts.note("Daily prices from TradingView, from the first bar until today, saved in data/ under the name of the symbol (IDX:BBCA → BBCA.csv, "
+                          "COMEX:SI1! → SI1!.csv). A ticker listed in Tag DB uses the file name given there. A file with the same name is replaced."))
     with st.form("db_dl_form"):
-        text = st.text_area("Simbol TradingView atau kode IDX (pisah koma, spasi, atau baris baru)",
-                            placeholder="BBCA, IDX:COMPOSITE, COMEX:SI1!",
-                            height=100)
-        go = st.form_submit_button("⬇️ Download", type="primary")
-    if not go:
+        text = st.text_area("TradingView symbols or IDX codes, separated by commas, spaces or new lines",
+                            placeholder="BBCA, IDX:COMPOSITE, COMEX:SI1!", height=100)
+        go = st.form_submit_button("Download", type="primary", icon=":material/download:")
+    if go:
+        st.session_state["dl_result"] = _download(list(dict.fromkeys(t.upper() for t in re.split(r"[\s,;]+", text) if t)))
+    if (out := st.session_state.get("dl_result")) is None:
         return
-    tickers = list(dict.fromkeys(t.upper() for t in re.split(r"[\s,;]+", text) if t))
+    if not out:
+        st.warning("Enter at least one ticker.")
+        return
+    table.table("db_download", [table.col("Ticker"), table.col("File"), table.col("Status", "state"), table.col("Bars", "num"), table.col("From"), table.col("To"),
+                                table.col("Note", "wrap")], out, title="Last download", csv="Downloads")
+    parts.html(parts.note("To include a file in the auto update, list its name in the column <b>file_name</b> of Tag DB.xlsx (sheet IDX Tag, or Other Tag "
+                          "together with tv_symbol)."))
+
+
+def _download(tickers: list[str]) -> list[list]:
+    """Save the full history of these tickers in data/; one table row each."""
+    from shared.db_update import save_tv_history
     if not tickers:
-        st.warning("Isi minimal satu ticker.")
-        return
+        return []
     known = {e["symbol"]: e["file"] for e in load_db_files()}
     log_activity("Database", "download " + ", ".join(tickers[:10]) + (" …" if len(tickers) > 10 else ""))
-    bar = st.progress(0.0)
-    out = []
+    bar, out = st.progress(0.0), []
     for i, sym in enumerate(tickers):
-        bar.progress(i / len(tickers), text=f"{sym} ({i + 1}/{len(tickers)})…")
+        bar.progress(i / len(tickers), text=f"{sym}, {i + 1} of {len(tickers)}…")
         tv = to_tv(sym)
         file = known.get(tv) or (f"{tv.split(':')[1]}.csv" if tv else "")
         try:
             if not tv:
-                raise ValueError("simbol tidak dikenal; tulis BURSA:SIMBOL seperti di TradingView")
+                raise ValueError("unknown symbol; write EXCHANGE:SYMBOL as on TradingView")
             replaced = (DATA_DIR / file).exists()
             d = load_ohlc_csv(save_tv_history(tv, DATA_DIR / file))
-            out.append({"Ticker": tv, "File": file, "Status": "✅", "Bar": len(d),
-                        "Dari": f"{d['Date'].iloc[0]:%Y-%m-%d}", "Sampai": f"{d['Date'].iloc[-1]:%Y-%m-%d}",
-                        "Catatan": "menimpa file lama" if replaced else ""})
+            out.append([tv, file, ("Downloaded", True), parts.num(len(d)), _dmy(d["Date"].iloc[0]), _dmy(d["Date"].iloc[-1]),
+                        "replaced the old file" if replaced else "—"])
         except Exception as exc:
-            out.append({"Ticker": tv or sym, "File": file, "Status": "❌", "Catatan": str(exc)})
-    bar.progress(1.0, text="Selesai")
-    st.dataframe(pd.DataFrame(out), hide_index=True, use_container_width=True)
-    st.caption("Agar ikut auto update, catat nama file-nya di kolom **file_name** Tag DB.xlsx "
-               "(sheet IDX Tag, atau Other Tag beserta tv_symbol).")
+            out.append([tv or sym, file or "—", ("Failed", False), parts.num(None), "—", "—", str(exc)])
+    bar.empty()
+    return out
 
 
 @st.cache_data(show_spinner=False)
@@ -2341,7 +2349,7 @@ def show_universe() -> None:
                 parts.html(parts.note(f"All <b>{idn(n, '{:,}')} tickers</b>" + ("" if tag == universe.ALL_TAG else f" tagged <b>{html_escape(tag)}</b>")
                                       + " are pooled into one sample: every occurrence in every ticker counts."))
             parts.html(parts.section("Last run"))
-            parts.html(parts.facts([(UV_INFO[k], _dmy(v, True) + " WIB" if "WIB" in k else html_escape(str(v))) for k, v in info.items() if k in UV_INFO]))
+            parts.html(universe_facts(info))
             parts.html(parts.section("How it is tested"))
             parts.html(parts.note(f"Whole history of every ticker, ordinary swing, window ±{astro_tested.WINDOW} day. All tickers with the same tag are "
                                   "pooled into one sample. For IHSG stocks, empty bars (Open = High = Low = Close with volume 0) are left out. A ticker "
@@ -2379,51 +2387,77 @@ def universe_progress() -> None:
     if prog.get("running"):
         total = max(prog.get("total", 0), 1)
         st.progress(prog.get("done", 0) / total,
-                    text=f"Backtest {prog.get('done', 0)}/{total} · {prog.get('current', '')} "
-                         f"(mulai {prog.get('started', '')} WIB)")
+                    text=f"Backtest {prog.get('done', 0)} of {total}: {prog.get('current', '')} "
+                         f"(started {prog.get('started', '')} WIB)")
         st.session_state["uv_was_running"] = True
     elif st.session_state.pop("uv_was_running", False):
         st.rerun()   # finished: redraw the whole tab with the new result
 
 
+@st.cache_data(show_spinner=False)
+def universe_info(mtime: float) -> dict:
+    """The run information of the last Universe Backtest, without its tables."""
+    return universe.read_info() if mtime else {}
+
+
+def _universe_info() -> dict:
+    path = astro_tested.PATH
+    try:
+        return universe_info(path.stat().st_mtime if path.exists() else 0.0)
+    except Exception:            # open in Excel mid-save
+        return {}
+
+
+def universe_facts(info: dict) -> str:
+    return parts.facts([(UV_INFO[k], _dmy(v, True) + " WIB" if "WIB" in k else idn(int(v), "{:,}") if str(v).isdigit() else html_escape(str(v))) for k, v in info.items() if k in UV_INFO])
+
+
 def render_db_universe() -> None:
     """Administrator > Database > Universe Backtest: run it, then the result."""
     prog = universe.progress()
-    b = st.columns([1.4, 4], vertical_alignment="center")
-    b[0].button("🌐 Run Universe Backtest", key="uv_run", type="primary", width="stretch",
+    parts.html(parts.note("Backtests every price file in Tag DB, about 1 second per ticker, in the background, so you can leave this page. Events that pass "
+                          "for one ticker go to the sheet <b>Astro Tested Event</b>, the results pooled per tag to the sheets <b>Universe Event, Sign and "
+                          f"Retro</b> of {astro_tested.PATH.name}."))
+    b = st.columns([1.2, 1, 2], vertical_alignment="center")
+    b[0].button("Run Universe Backtest", key="uv_run", type="primary", width="stretch", icon=":material/play_arrow:",
                 disabled=bool(prog.get("running")), on_click=_start_universe)
-    b[1].caption("Backtest astro semua file harga di Tag DB (±1 detik per ticker, berjalan di latar belakang; "
-                 "halaman boleh ditinggal). Event lolos per ticker masuk sheet **Astro Tested Event**, hasil gabungan "
-                 f"per Tag ke sheet **Universe Event / Sign / Retro** di `{astro_tested.PATH.name}`.")
-    universe_progress()
-    if prog.get("error") and not prog.get("running"):
-        st.error(f"Universe Backtest gagal: {prog['error']}")
-    elif (last := prog.get("last")) and not prog.get("running"):
-        st.success(f"Selesai {last['finished']} WIB: **{last['tested']}** ticker di-backtest ({last['seconds']:.0f} dtk), "
-                   f"**{idn(last['rows'], '{:,}')}** event lolos per ticker" + (f", **{last['tags']}** Tag." if "tags" in last else ".")
-                   + (f" Dilewati {last['skipped']}." if last["skipped"] else "")
-                   + (f" Gagal: {', '.join(last['failed_list'])}." if last["failed"] else ""))
-    if st.button("See the results", key="uv_results", icon=":material/arrow_forward:"):
+    if b[1].button("See the results", key="uv_results", width="stretch"):
         st.session_state["nav_sel"] = "universe"
         st.rerun()
+    universe_progress()
+    if prog.get("error") and not prog.get("running"):
+        st.error(f"The Universe Backtest failed: {prog['error']}")
+    elif (last := prog.get("last")) and not prog.get("running"):
+        st.success(f"Finished {last['finished']} WIB: **{last['tested']}** tickers backtested ({last['seconds']:.0f} seconds), "
+                   f"**{idn(last['rows'], '{:,}')}** events passed for single tickers" + (f", **{last['tags']}** tags." if "tags" in last else ".")
+                   + (f" Skipped {last['skipped']}." if last["skipped"] else "")
+                   + (f" Failed: {', '.join(last['failed_list'])}." if last["failed"] else ""))
+    if info := _universe_info():
+        parts.html(parts.section("Last run"))
+        parts.html(universe_facts(info))
+
+
+DB_TABS = ["Auto update", "Intraday", "Files", "Universe Backtest", "Download prices"]
 
 
 def render_database() -> None:
-    """Administrator view: price database in data/ (auto update, file list, downloader)."""
-    if not is_admin(auth_user):
-        st.error("Menu ini hanya untuk administrator.")
-        return
-    tabs = st.tabs(["🔄 Auto update", "🕒 Intraday", "📋 Daftar file", "🌐 Universe Backtest", "⬇️ Download OHLCV"])
-    with tabs[0]:
-        db_update_panel()
-    with tabs[1]:
-        render_db_intraday()
-    with tabs[2]:
-        render_db_files()
-    with tabs[3]:
-        render_db_universe()
-    with tabs[4]:
-        render_db_download()
+    """Administrator: the price files in data/ (auto update, intraday, file list, Universe Backtest, downloader)."""
+    with workspace.under():
+        tab = parts.tabs("db", DB_TABS)
+        with workspace.pane(f"db{tab}"), parts.body(f"db{tab}"):
+            (db_update_panel, render_db_intraday, render_db_files, render_db_universe, render_db_download)[tab]()
+    with workspace.side():
+        parts.head("dbside", "Database")
+        with parts.body("dbside"):
+            status, intraday, done = db_status(), intraday_collect.read_status(), _universe_info().get("Selesai (WIB)")
+            last = lambda run: _dmy(pd.Timestamp(run["finished"]), True) if run else "—"
+            parts.html(parts.facts([
+                ("Price files in Tag DB", idn(len(ticker_names(tag_db_mtime())), "{:,}")),
+                ("Next price update", f'<span class="cg-au">{next_slot(now_wib()):%d/%m/%y %H:%M}</span>'),
+                ("Last price update", last(status.get("last_run"))), ("Intraday collection", f"every day {intraday_collect.SLOT}"),
+                ("Last intraday collection", last(intraday.get("last_run"))), ("Trend update", f"every day {TREND_SCHEDULE}"),
+                ("Last trend update", last(status.get("trend_last_run"))), ("Last Universe Backtest", _dmy(done, True) if done else "—")]))
+            parts.html(parts.note("All times are WIB. A price file with a newer price on TradingView gets the missing bars at each update."))
 
 
 def _traded_days(dates: list[str]) -> list[str]:
@@ -2440,61 +2474,64 @@ def _dmy_full(day: str) -> str:
 
 
 def render_holidays() -> None:
-    """Administrator view: the BEI holidays (db/ihsg_holidays.csv). See shared/market_holidays.py."""
-    if not is_admin(auth_user):
-        st.error("Menu ini hanya untuk administrator.")
-        return
-    st.caption("Khusus saham Indonesia dan IHSG. Tanggal di daftar ini tidak tampil di chart dan tidak ikut dihitung di "
-               "backtest, Time Geometry, dan trend. Data harga asli tidak diubah: kalau tanggalnya dihapus dari daftar, "
-               "bar-nya muncul lagi. Sabtu dan Minggu tidak perlu diisi.")
+    """Administrator: the BEI holidays (db/ihsg_holidays.csv). See shared/market_holidays.py."""
     saved = load_ihsg_holidays()
-    if msg := st.session_state.pop("holidays_msg", None):
-        st.success(msg)
-        st.session_state.pop("holidays_text", None)      # saved: start with an empty box
-    with st.form("holidays_add"):
-        text = st.text_area("Tambah tanggal libur (DD-MM-YYYY)", key="holidays_text", height=180,
-                            placeholder="Contoh:\n01-01-2027\n29-01-2027\n17-02-2027",
-                            help="Satu tanggal per baris, atau dipisah koma / spasi. Bisa ditempel langsung dari daftar.")
-        force = st.checkbox("Tetap simpan walaupun ada transaksi di tanggal itu", key="holidays_force")
-        if st.form_submit_button("💾 Simpan", type="primary"):
-            days, weekend, bad = parse_dates(text)
-            traded = [] if force else _traded_days(days)
-            new = [d for d in days if d not in saved]
-            if bad:
-                st.error(f"Belum disimpan. Tanggal ini tidak terbaca (format DD-MM-YYYY): {', '.join(bad[:20])}")
-            elif traded:
-                st.error("Belum disimpan. Di tanggal ini IHSG ada transaksinya, jadi kemungkinan salah ketik: "
-                         f"**{', '.join(map(_dmy_full, traded[:20]))}**. Kalau memang benar, centang "
-                         "**Tetap simpan** lalu simpan lagi.")
-            elif not days and not weekend:
-                st.warning("Belum ada tanggal yang diisi.")
-            else:
-                save_ihsg_holidays([*saved, *new])
-                log_activity("Libur bursa", f"tambah {len(new)}: {', '.join(map(_dmy_full, new[:10]))}")
-                st.session_state["holidays_msg"] = (
-                    f"{len(new)} tanggal ditambahkan."
-                    + (f" {len(days) - len(new)} sudah ada di daftar." if len(days) > len(new) else "")
-                    + (f" {len(weekend)} dilewati karena Sabtu/Minggu: {', '.join(weekend[:10])}." if weekend else ""))
+    with workspace.side():
+        parts.head("hol", "Add closed days")
+        with parts.body("hol"):
+            if msg := st.session_state.pop("holidays_msg", None):
+                st.success(msg)
+                st.session_state.pop("holidays_text", None)      # saved: start with an empty box
+            holidays_form(saved)
+            parts.html(parts.note("For Indonesian stocks and IHSG only. Closed days are left out of the chart, the backtests, Vibrational Dates and the trend. "
+                                  "Price data is not changed: take a date off the list and its bar comes back. Saturdays and Sundays need no entry."))
+    with workspace.under():
+        years = sorted({d[:4] for d in saved}, reverse=True)
+        with parts.head("hols", "Closed days"):
+            year = st.selectbox("Year", ["All", *years], index=1, key="holidays_year", label_visibility="collapsed", width=110) if saved else "All"
+        with workspace.pane("hols"), parts.body("hols"):
+            if not saved:
+                parts.html(parts.note("No closed days on the list yet."))
+                return
+            shown = [d for d in saved if year in ("All", d[:4])]
+            parts.html(parts.note(f"{len(shown)} dates" + (f" of {len(saved)} in all years" if len(shown) < len(saved) else "")
+                                  + ". Tick Delete, then press the button below the list."))
+            day = [pd.Timestamp(d) for d in shown]
+            rows = pd.DataFrame({"Delete": False, "Date": [_dmy_full(d) for d in shown], "Day": [d.day_name() for d in day], "Month": [d.month_name() for d in day]})
+            edited = st.data_editor(rows, hide_index=True, width="stretch", height="content", disabled=["Date", "Day", "Month"], key=f"holidays_ed_{year}_{holidays_version()}")
+            gone = [d for d, x in zip(shown, edited["Delete"]) if x]
+            if st.button(f"Delete {len(gone)} dates from the list" if gone else "Delete ticked dates", disabled=not gone, key="holidays_del"):
+                save_ihsg_holidays([d for d in load_ihsg_holidays() if d not in gone])
+                log_activity("Libur bursa", f"hapus {len(gone)}: {', '.join(map(_dmy_full, gone[:10]))}")
+                st.session_state["holidays_msg"] = f"{len(gone)} dates removed from the list."
                 st.rerun()
-    if not saved:
-        st.info("Daftar libur masih kosong.")
-        return
-    years = sorted({d[:4] for d in saved}, reverse=True)
-    year = st.selectbox("Tahun", ["Semua", *years], index=1, key="holidays_year")
-    shown = [d for d in saved if year in ("Semua", d[:4])]
-    st.caption(f"{len(shown)} tanggal" + (f" dari {len(saved)} di semua tahun" if len(shown) < len(saved) else ""))
-    names = ("Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu", "Minggu")
-    table = pd.DataFrame({"Hapus": False, "Tanggal": [_dmy_full(d) for d in shown],
-                          "Hari": [names[pd.Timestamp(d).day_of_week] for d in shown]})
-    edited = st.data_editor(table, hide_index=True, width="stretch", disabled=["Tanggal", "Hari"],
-                            key=f"holidays_ed_{year}_{holidays_version()}")
-    gone = [d for d, x in zip(shown, edited["Hapus"]) if x]
-    if st.button(f"🗑️ Hapus {len(gone)} tanggal dari daftar" if gone else "🗑️ Hapus yang dicentang",
-                 disabled=not gone, key="holidays_del"):
-        save_ihsg_holidays([d for d in load_ihsg_holidays() if d not in gone])
-        log_activity("Libur bursa", f"hapus {len(gone)}: {', '.join(map(_dmy_full, gone[:10]))}")
-        st.session_state["holidays_msg"] = f"{len(gone)} tanggal dihapus dari daftar."
-        st.rerun()
+
+
+def holidays_form(saved: list[str]) -> None:
+    with st.form("holidays_add"):
+        text = st.text_area("Dates (DD-MM-YYYY)", key="holidays_text", height=180, placeholder="For example:\n01-01-2027\n29-01-2027\n17-02-2027",
+                            help="One date per line, or separated by commas or spaces. You can paste a whole list.")
+        force = st.checkbox("Save even if there was trading on that date", key="holidays_force")
+        if not st.form_submit_button("Add dates", type="primary", icon=":material/add:"):
+            return
+        days, weekend, bad = parse_dates(text)
+        traded = [] if force else _traded_days(days)
+        new = [d for d in days if d not in saved]
+        if bad:
+            st.error(f"Not saved. These dates can't be read (use DD-MM-YYYY): {', '.join(bad[:20])}")
+        elif traded:
+            st.error("Not saved. IHSG was traded on these dates, so they may be typing mistakes: "
+                     f"**{', '.join(map(_dmy_full, traded[:20]))}**. If they are right, tick **Save even if there was trading** and add them again.")
+        elif not days and not weekend:
+            st.warning("Enter at least one date.")
+        else:
+            save_ihsg_holidays([*saved, *new])
+            log_activity("Libur bursa", f"tambah {len(new)}: {', '.join(map(_dmy_full, new[:10]))}")
+            st.session_state["holidays_msg"] = (
+                f"{len(new)} dates added."
+                + (f" {len(days) - len(new)} were already on the list." if len(days) > len(new) else "")
+                + (f" {len(weekend)} left out because they are a Saturday or Sunday: {', '.join(weekend[:10])}." if weekend else ""))
+            st.rerun()
 
 
 # ---------------------------------------------------------------- navigation
@@ -2638,7 +2675,7 @@ BUSY_CSS = """
 """
 BUSY_HTML = (LOADER_HTML.replace("<style>", "<style>" + BUSY_CSS, 1)
              .replace('class="cg-loader"', 'class="cg-loader cg-busy"')
-             .replace("{text}", "Program sedang berjalan, mohon tunggu…"))
+             .replace("{text}", "Working, please wait…"))
 
 
 def prepare_new_data(tagged: pd.DataFrame, name: str, market: str) -> None:
@@ -2670,20 +2707,20 @@ def show_timeframe(base: pd.DataFrame, name: str, market: str, tf: str) -> bool:
         symbol = tv_symbol(name)
         try:
             if not symbol:
-                raise RuntimeError("file ini tidak punya simbol TradingView di Tag DB")
+                raise RuntimeError("this file has no TradingView symbol in Tag DB")
             got = load_intraday(symbol, tf)
         except Exception as exc:
-            st.session_state["tf_note"] = f"❌ Timeframe {INTRADAY[tf]} tidak bisa dibuka: {exc}."
+            st.session_state["tf_note"] = f"The timeframe {INTRADAY[tf]} can't be opened: {exc}."
             return False
         df = tag_bars(got.df)
         if has_bei_holidays(name, market):
             df = trading_bars(df)
-        note = (f"🕒 {INTRADAY[tf]} dari TradingView **{got.symbol}**"
-                + (" (harga spot/CFD, bisa sedikit berbeda dari chart harian yang memakai futures)" if got.alternative else "")
-                + f" · {idn(len(df), '{:,}')} candle, {_dmy(df['Date'].iloc[0], True)} – {_dmy(df['Date'].iloc[-1], True)} WIB"
-                + (" · data BEI tertunda ±10 menit" if symbol.startswith("IDX:") else "")
-                + (f" · ⚠️ belum diperbarui, memakai data tersimpan ({got.stale})" if got.stale else "")
-                + ". Klik lagi tombol timeframe untuk memperbarui.")
+        note = (f"{INTRADAY[tf]} from TradingView **{got.symbol}**"
+                + (" (spot/CFD prices, which can differ a little from the daily chart of the future)" if got.alternative else "")
+                + f", {idn(len(df), '{:,}')} candles, {_dmy(df['Date'].iloc[0], True)} to {_dmy(df['Date'].iloc[-1], True)} WIB"
+                + (", BEI data delayed by about 10 minutes" if symbol.startswith("IDX:") else "")
+                + (f". Not updated, showing the stored data ({got.stale})" if got.stale else "")
+                + ". Click the timeframe again to update.")
     elif tf in TIMEFRAMES and not (tf == "D" and is_daily(base)):
         df = tag_bars(resample_ohlc(base, tf))
     else:
@@ -2925,7 +2962,7 @@ def handle_message(text: str) -> None:
     if (m := re.fullmatch(r"TF:([DWM]?|\d+)", code)) and (m[1] in INTRADAY or not m[1].isdigit()):
         if "df" in st.session_state:
             base, name = st.session_state.get("base_df", st.session_state["df"]), st.session_state["name"]
-            loader = show_loader(f"Memuat {name} {INTRADAY.get(m[1], '')}…")
+            loader = show_loader(f"Loading {name} {INTRADAY.get(m[1], '')}…")
             try:
                 show_timeframe(base, name, st.session_state["market"], m[1])
             finally:
@@ -3044,7 +3081,7 @@ def render_page(view: str) -> None:
         log_activity("Akses ditolak", view)
         st.session_state["nav_sel"] = "tg"
         with workspace.under():
-            st.error("⛔ Anda tidak punya akses ke halaman ini.")
+            st.error("You don't have access to this page.")
         return
     if view in COMING_SOON:
         with workspace.under():
@@ -3061,12 +3098,7 @@ def render_page(view: str) -> None:
     if view not in ADMIN_VIEWS:
         render_astronomy(view)
         return
-    with workspace.under():      # pages that still use one panel
-        match view:
-            case "userlog": render_user_log()
-            case "accounts": render_manage_account()
-            case "database": render_database()
-            case "holidays": render_holidays()
+    {"userlog": render_user_log, "accounts": render_manage_account, "database": render_database, "holidays": render_holidays}[view]()
 
 
 with workspace.work():

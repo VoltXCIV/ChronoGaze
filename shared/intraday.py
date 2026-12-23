@@ -74,7 +74,7 @@ def load_intraday(symbol: str, minutes: str, fetch: Callable[[str, str], pd.Data
     """The newest bars of `symbol` joined to the stored ones. Raises RuntimeError with a message for the
     user when TradingView has none and nothing is stored."""
     if minutes not in INTRADAY:
-        raise ValueError(f"timeframe tidak dikenal: {minutes}")
+        raise ValueError(f"unknown timeframe: {minutes}")
     source = ALTERNATIVE.get(symbol, symbol)
     path = cache_path(source, minutes, folder)
     with _lock:
@@ -84,12 +84,12 @@ def load_intraday(symbol: str, minutes: str, fetch: Callable[[str, str], pd.Data
             new = fetch(source, minutes)
         except Exception as exc:
             if old is None:
-                raise RuntimeError(f"data {INTRADAY[minutes]} {source} tidak bisa diambil dari TradingView ({exc})") from exc
+                raise RuntimeError(f"{INTRADAY[minutes]} data of {source} can't be fetched from TradingView ({exc})") from exc
             new, stale = old, str(exc) or type(exc).__name__
         if len(new) == 0 and old is not None:
-            new, stale = old, "TradingView tidak memberi data"
+            new, stale = old, "TradingView gave no data"
         if len(new) < MIN_BARS:
-            raise RuntimeError(f"TradingView tidak punya data {INTRADAY[minutes]} untuk {source}")
+            raise RuntimeError(f"TradingView has no {INTRADAY[minutes]} data for {source}")
         df = new if stale else merge_bars(old, new)
         if not stale:      # the last bar may still be running: it is shown, not stored
             folder.mkdir(parents=True, exist_ok=True)

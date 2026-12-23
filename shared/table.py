@@ -26,7 +26,8 @@ def _component():
 
 def col(name: str, kind: str = "", tip: str = "") -> dict:
     """A column. kind: "" text, "num", "sign" (coloured by its sign), "bar" (value 0-100 as a bar), "swing"
-    ("High ..." / "Low ..."), "ok" (a star when true), "trend", "mute"."""
+    ("High ..." / "Low ..."), "ok" (a star when true), "trend", "mute", "wrap" (muted, long text on several lines),
+    "state" (green when true, red when false)."""
     return {"n": name, "k": kind, "t": tip}
 
 

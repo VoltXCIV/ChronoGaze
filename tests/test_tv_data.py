@@ -117,7 +117,7 @@ def test_frozen_bars_take_the_real_ones():
     old.loc[20:40, "Volume"] = 0
     t2 = t.drop(index=30)                                   # nobody traded that day: no TradingView bar
     new, notes = realign(old, t2)
-    assert notes == ["20 bar beku diisi dari TradingView"] and len(new) == len(old)
+    assert notes == ["20 missing days filled from TradingView"] and len(new) == len(old)
     want = t["Close"].copy()
     want[30] = want[29]
     assert new["Close"].tolist() == want.tolist()

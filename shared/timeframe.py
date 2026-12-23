@@ -27,7 +27,7 @@ def period_start(dates: pd.Series, tf: str) -> pd.Series:
 def resample_ohlc(df: pd.DataFrame, tf: str) -> pd.DataFrame:
     """Candles of `df` (Date, Open, High, Low, Close, Volume) merged into timeframe tf (D, W or M)."""
     if tf not in TIMEFRAMES:
-        raise ValueError(f"timeframe tidak dikenal: {tf}")
+        raise ValueError(f"unknown timeframe: {tf}")
     data = df.sort_values("Date")
     key = period_start(data["Date"], tf)
     vol = data["Volume"] if "Volume" in data.columns else pd.Series(0.0, index=data.index)

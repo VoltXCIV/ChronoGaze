@@ -16,6 +16,7 @@
 .cgt .bar { display:inline-block; width:54px; height:5px; margin-right:7px; border-radius:3px; background:var(--thin); vertical-align:2px; overflow:hidden; }
 .cgt .bar i { display:block; height:100%; background:var(--accent); }
 .cgt .up { color:var(--up); } .cgt .dn { color:var(--down); } .cgt .au { color:var(--accent); } .cgt .tl { color:var(--accent2); } .cgt .mu { color:var(--muted); }
+.cgt .wr { white-space:normal; min-width:220px; max-width:80ch; overflow-wrap:anywhere; }
 .cgt .none { padding:14px; margin:0; } .cgt .end { height:1px; }
 .cgt .cg-ms { display:flex; flex-wrap:wrap; gap:6px 28px; }
 .cgt .cg-ms > div { color:var(--muted); font-size:12px; line-height:1.35; }

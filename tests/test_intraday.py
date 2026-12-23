@@ -51,7 +51,7 @@ def test_failure_uses_the_stored_bars_or_explains(tmp_path):
         raise TimeoutError("putus")
     with pytest.raises(RuntimeError, match="1H"):
         it.load_intraday("IDX:X", "60", down, tmp_path)
-    with pytest.raises(RuntimeError, match="tidak punya data"):
+    with pytest.raises(RuntimeError, match="has no .* data"):
         it.load_intraday("IDX:X", "60", lambda s, m: _bars("2026-12-01", 0), tmp_path)
     it.load_intraday("IDX:X", "60", lambda s, m: _bars("2026-12-01", 100), tmp_path)
     r = it.load_intraday("IDX:X", "60", down, tmp_path)

@@ -87,7 +87,7 @@ def realign(old: pd.DataFrame, tv: pd.DataFrame) -> tuple[pd.DataFrame, list[str
             if abs(b_close / (a_close * f) - 1) > LIMIT >= abs(b_close / a_close - 1):
                 continue                                   # the correction would create an impossible move
         factor[old["Date"] < day] *= after / before
-        notes.append(f"sebelum {day:%Y-%m-%d} ×{after / before:.4g}")
+        notes.append(f"before {day:%Y-%m-%d} ×{after / before:.4g}")
     if not notes and frozen.empty:
         return old, []
     out = old.copy()
@@ -105,7 +105,7 @@ def realign(old: pd.DataFrame, tv: pd.DataFrame) -> tuple[pd.DataFrame, list[str
         for c in PRICES:
             out.loc[frozen["_i"], c] = (frozen[c + "_tv"].to_numpy() * local[k]).round(6)
         out.loc[frozen["_i"], "Volume"] = (frozen["Volume_tv"].to_numpy() / local[k]).round()
-        notes.append(f"{len(frozen)} bar beku diisi dari TradingView")
+        notes.append(f"{len(frozen)} missing days filled from TradingView")
         idle = ((old["Volume"] == 0) & (old["High"] == old["Low"]) & ~old["Date"].isin(tv["Date"])
                 & (old["Date"] > tv["Date"].min()))
         before = out["Close"].mask(idle).ffill()

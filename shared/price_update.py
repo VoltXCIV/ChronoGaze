@@ -198,14 +198,14 @@ def update_price_file(path: Path, fetch: Callable[[str, pd.Timestamp], pd.DataFr
     if symbol is None:
         sym = to_tv(sym) if sym else None
     if sym is None:
-        return UpdateResult("skipped", message="tidak ada padanan simbol TradingView untuk file ini")
+        return UpdateResult("skipped", message="there is no TradingView symbol for this file")
     try:
         old = load_ohlc_csv(path)
     except Exception as exc:
-        return UpdateResult("error", sym, f"file tidak bisa dibaca: {exc}")
+        return UpdateResult("error", sym, f"the file can't be read: {exc}")
     if not (old["Date"].dt.normalize() == old["Date"]).all():
         # the update adds daily bars; mixing them into intraday data would ruin it
-        return UpdateResult("skipped", sym, "data intraday tidak di-update (hanya data harian)")
+        return UpdateResult("skipped", sym, "intraday data is not updated (daily data only)")
 
     with open(path, encoding="utf-8", newline="") as f:
         text = f.read()
@@ -214,25 +214,25 @@ def update_price_file(path: Path, fetch: Callable[[str, pd.Timestamp], pd.DataFr
     header = [h.strip().lstrip("﻿") for h in lines[0].split(",")]
     style = _date_style(lines[-1].split(",")[0]) if len(lines) > 1 else None
     if style is None:
-        return UpdateResult("skipped", sym, "format tanggal di file tidak dikenali (harus YYYY-MM-DD atau unix)")
+        return UpdateResult("skipped", sym, "the dates in the file have an unknown format (YYYY-MM-DD or unix is needed)")
 
     last = old["Date"].iloc[-1].normalize()
     first = lines[-1].split(",")[0].strip().strip('"')
     tail_date = pd.Timestamp(first) if style == "iso" else pd.Timestamp(int(first), unit="s")
     if tail_date.normalize() != last:
-        return UpdateResult("skipped", sym, "baris terakhir file bukan tanggal terbaru (file tidak urut)")
+        return UpdateResult("skipped", sym, "the last row of the file is not its newest date (the file is not sorted)")
     res = UpdateResult("up_to_date", sym, last_before=f"{last:%Y-%m-%d}", last_after=f"{last:%Y-%m-%d}")
     src = source_name(sym)
     try:
         yh = fetch(sym, last - pd.Timedelta(days=OVERLAP_DAYS))
     except Exception as exc:
-        res.status, res.message = "error", f"gagal mengambil data {src}: {exc}"
+        res.status, res.message = "error", f"couldn't get data from {src}: {exc}"
         return res
     if is_tv_symbol(sym) and yh is not None and yh.empty:
-        res.message = "tidak ada perdagangan baru di TradingView (suspend atau libur)"
+        res.message = "no new trading on TradingView (suspended or closed)"
         return res
     if yh is None or yh.empty:
-        res.status, res.message = "error", f"{src} tidak mengembalikan data untuk {sym}"
+        res.status, res.message = "error", f"{src} returned no data for {sym}"
         return res
 
     default = "adjusted" if header[0] == "Date" else "raw"
@@ -242,17 +242,17 @@ def update_price_file(path: Path, fetch: Callable[[str, pd.Timestamp], pd.DataFr
         try:
             notes = _realign_file(path, old, header, fetch_full(sym), backup_dir)
         except Exception as exc:
-            res.status, res.message = "error", f"harga beda dari TradingView dan penyesuaian gagal: {exc}"
+            res.status, res.message = "error", f"the prices differ from TradingView and adjusting them failed: {exc}"
             return res
         if notes:
             again = update_price_file(path, fetch, sym, fetch_full=lambda s: old.iloc[0:0], backup_dir=backup_dir)
             again.status = "updated" if again.status == "up_to_date" else again.status
-            again.message = f"riwayat disesuaikan (split / rights issue): {'; '.join(notes)}. {again.message}"
+            again.message = f"history adjusted (split / rights issue): {'; '.join(notes)}. {again.message}"
             return again
     if gap is not None and gap > WARN_GAP_PCT:
         res.warnings.append(
-            f"harga di file beda {gap:.1f}% dari {src} pada tanggal yang sama; kemungkinan ada "
-            "dividen/split sejak file dibuat. Pertimbangkan download ulang penuh.")
+            f"prices in the file differ {gap:.1f}% from {src} on the same dates; there was probably a "
+            "dividend or split since the file was made. Consider a new full download.")
 
     new = _basis_frame(yh, res.basis)
     # first bar to rewrite: the last one, or a few before it as long as the source has each of them
@@ -264,7 +264,7 @@ def update_price_file(path: Path, fetch: Callable[[str, pd.Timestamp], pd.DataFr
             cut = d
     new = new[new["Date"] >= cut].reset_index(drop=True)
     if new.empty:
-        res.message = f"{src} belum punya bar sampai tanggal terakhir file"
+        res.message = f"{src} has no bar yet up to the last date of the file"
         return res
 
     # Rule step 2: replace the last bar only when Yahoo has that same date.
@@ -299,8 +299,8 @@ def update_price_file(path: Path, fetch: Callable[[str, pd.Timestamp], pd.DataFr
         tmp.replace(path)
         res.status = "updated"
     if res.status == "updated":
-        res.message = (f"{added} bar baru sampai {res.last_after}"
-                       + (f", bar {res.last_before} diganti data {src}" if replace_last else ""))
+        res.message = (f"{added} new bars until {res.last_after}"
+                       + (f", bar {res.last_before} replaced with data from {src}" if replace_last else ""))
     else:
-        res.message = "sudah paling baru"
+        res.message = "already current"
     return res

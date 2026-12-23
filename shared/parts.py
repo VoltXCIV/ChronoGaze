@@ -36,7 +36,11 @@ PARTS_CSS = f"""<style>
 [class*="st-key-cg_pb_"] :is(label, input, [data-baseweb="select"], [data-testid="stWidgetLabel"] p) {{ font-size:13px; }}
 [class*="st-key-cg_pb_"] [data-testid="stForm"] {{ border:0; padding:0; }}
 [class*="st-key-cg_pb_"] [data-testid="stHorizontalBlock"] {{ gap:12px; }}
-[data-baseweb="tag"] {{ background:{GOLD_SOFT} !important; color:{TOKENS["ink"]} !important; }}
+[data-testid="stMultiSelectTagsContainer"] [data-tag] {{ background:{GOLD_SOFT} !important; color:{TOKENS["ink"]} !important; }}
+/* ---- a list of rows with buttons ---- */
+[class*="st-key-cg_row_"] {{ padding:7px 14px; border-bottom:1px solid {THIN}; gap:8px; font-variant-numeric:tabular-nums; }}
+[class*="st-key-cg_row_"] p {{ font-size:13px; line-height:1.4; }}
+[class*="st-key-cg_row_"] button {{ min-height:0; padding:4px 10px; }}
 /* ---- text ---- */
 .cg-pad {{ padding:10px 14px; }}
 .cg-note {{ color:{TOKENS["muted"]}; font-size:12.5px; line-height:1.5; max-width:110ch; }}

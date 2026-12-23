@@ -111,7 +111,7 @@ def _read_bars(ws, symbol: str, start: pd.Timestamp | None, resolution: str = "1
             if time.monotonic() - answered > TIMEOUT:      # heartbeats keep coming while a request gets no answer
                 if bars:
                     break
-                raise TimeoutError(f"TradingView tidak menjawab untuk {symbol}")
+                raise TimeoutError(f"TradingView did not answer for {symbol}")
             for part in decode(ws.recv(timeout=TIMEOUT)):
                 if part.startswith("~h~"):                 # heartbeat: echo it back
                     ws.send(f"~m~{len(part)}~m~{part}")
@@ -119,7 +119,7 @@ def _read_bars(ws, symbol: str, start: pd.Timestamp | None, resolution: str = "1
                 msg = json.loads(part)
                 kind, params = msg.get("m"), msg.get("p") or []
                 if kind == "protocol_error" or (kind in ERRORS and params[:1] == [session]):
-                    raise RuntimeError(f"TradingView menolak {symbol}: {' '.join(map(str, params[2:] or params))}")
+                    raise RuntimeError(f"TradingView refused {symbol}: {' '.join(map(str, params[2:] or params))}")
                 if params[:1] != [session]:
                     continue                               # server greeting, or a session already closed
                 answered = time.monotonic()

@@ -608,3 +608,69 @@ def test_retrograde_page_shows_the_backtest_of_the_loaded_data(app):
     at = go(app(backtests=True).run(), "retrograde")
     figures = json.loads(re.search(r"window\.CHRONOGAZE_RETRO=(\{.*?\});", tool_page(at))[1])
     assert figures["name"] == at.session_state["name"] and [r[0].split()[0] for r in figures["rows"]] == ["Mercury", "Venus"]
+
+
+# ---------------------------------------------------------------- administrator pages
+def test_admin_pages_put_the_list_left_and_the_filter_or_form_right(app):
+    at = app().run()
+    for view in MENU["Administrator"]:
+        go(at, view)
+        assert not at.exception, view
+        assert len(blocks(at, "cg_under")) == 1 and len(blocks(at, "cg_side")) == 1, view
+
+
+def test_database_page_keeps_its_five_parts(app, monkeypatch):
+    from shared import db_update, intraday_collect
+    monkeypatch.setattr(db_update, "read_status", lambda *a: {"last_run": {
+        "trigger": "jadwal 12:10 WIB", "started": "2026-12-23 12:10:00", "finished": "2026-12-23 12:14:00", "seconds": 214, "counts": {"updated": 1, "error": 1},
+        "results": [{"file": "BBCA.csv", "symbol": "IDX:BBCA", "status": "updated", "message": "1 bar baru sampai 2026-12-23", "last": "2026-12-23", "added": 1, "warnings": []},
+                    {"file": "XX.csv", "symbol": "IDX:XX", "status": "error", "message": "no symbol", "last": "", "added": 0, "warnings": []}]}})
+    at = go(app().run(), "database")
+    assert "Update now" in [b.label for b in at.button] and "Update trend now" in [b.label for b in at.button]
+    assert [r[0] for r in tables(at)["db_result"]["rows"]] == ["XX.csv"]             # something failed: only that is shown first
+    at.toggle[0].set_value(False).run()
+    assert [r[5] for r in tables(at)["db_result"]["rows"]] == ["1 new bars until 2026-12-23", "no symbol"]
+    assert "schedule 12:10 WIB, 214 seconds" in words(at)
+    click(at, "tabs_db_1")
+    assert [m.label for m in at.multiselect] == ["Tickers", "Timeframes"] and "Collect now" in [b.label for b in at.button]
+    click(at, "tabs_db_2")
+    assert [t.label for t in at.text_input if t.key == "db_files_q"] == ["Search"]
+    click(at, "db_sel_all")
+    n = len(at.session_state["db_sel"])
+    assert n > 900 and at.button(key="db_astro_bt").label == f"Backtest selected ({n})" and not at.button(key="db_trend_bt").disabled
+    click(at, "tabs_db_3")
+    assert at.button(key="uv_run").label == "Run Universe Backtest" and "Tickers tested" in words(at)
+    click(at, "tabs_db_4")
+    assert "Download" in [b.label for b in at.button] and not at.exception
+
+
+def test_accounts_page_edits_and_releases(app, monkeypatch, tmp_path):
+    monkeypatch.setattr(auth, "load_users", lambda *a: {"tester": "x", "member01": "x"})
+    monkeypatch.setattr(auth, "load_devices", lambda *a: {"member01": {"token": "t", "since": "2026-12-18 08:02:11"}})
+    released = []
+    monkeypatch.setattr(auth, "reset_device", released.append)
+    make = app()
+    auth._load_roles()["member01"] = {"role": auth.ROLE_USER}
+    at = go(make.run(), "accounts")
+    assert "since 18/12/26 08:02:11" in words(at) and "your account" in words(at)
+    click(at, "release_member01")
+    assert not released and "Release the registered device of member01?" in words(at)      # asked first
+    click(at, "release_yes_member01")
+    assert released == ["member01"] and "is released" in at.success[0].value
+    click(at, "acct_edit_member01")
+    assert "New password" in [t.label for t in at.text_input]
+
+
+def test_holidays_are_added_and_checked(app, monkeypatch):
+    from shared import market_holidays
+    saved = ["2026-12-25", "2027-01-01"]
+    monkeypatch.setattr(market_holidays, "load_ihsg_holidays", lambda *a: list(saved))
+    monkeypatch.setattr(market_holidays, "save_ihsg_holidays", lambda days, *a: saved.__setitem__(slice(None), sorted(days)))
+    at = go(app().run(), "holidays")
+    add = lambda text: at.text_area(key="holidays_text").set_value(text) and next(b for b in at.button if b.label == "Add dates").click().run()
+    add("31-02-2027")
+    assert "can't be read" in at.error[0].value and len(saved) == 2
+    add("22-12-2026")                                             # IHSG traded that day
+    assert "IHSG was traded" in at.error[0].value and len(saved) == 2
+    add("04-01-2027, 02-01-2027")
+    assert saved == ["2026-12-25", "2027-01-01", "2027-01-04"] and "1 dates added." in at.success[0].value and "Saturday or Sunday" in at.success[0].value

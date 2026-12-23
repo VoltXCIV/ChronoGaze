@@ -13,7 +13,9 @@ function draw(cell, kind) {
   if (kind === 'sign') return typeof v === 'number' && v ? `<span class="${v < 0 ? 'dn' : 'up'}">${t}</span>` : t;
   if (kind === 'swing') return t.replace(/^High/, '<span class="au">▼ High</span>').replace(/^Low/, '<span class="tl">▲ Low</span>');
   if (kind === 'ok') return v ? `<span class="au">★ ${t}</span>` : `<span class="mu">${t}</span>`;
+  if (kind === 'state') return `<span class="${v === true ? 'up' : v === false ? 'dn' : 'mu'}">${t}</span>`;
   if (kind === 'trend') return t.replace(/Uptrend/g, '<span class="up">Uptrend</span>').replace(/Downtrend/g, '<span class="dn">Downtrend</span>');
+  if (kind === 'wrap') return `<div class="mu wr">${t}</div>`;
   if (kind === 'mute') return `<span class="mu">${t}</span>`;
   return t;
 }

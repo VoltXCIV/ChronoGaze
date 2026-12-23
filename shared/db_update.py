@@ -171,10 +171,10 @@ def update_database(entries: list[dict] | None = None, data_dir: Path = DATA_DIR
     """Update every file in `entries` (default: Tag DB.xlsx). Returns the run summary, also saved
     to STATUS_PATH. Raises RuntimeError when another update is already running."""
     if not _running.acquire(blocking=False):
-        raise RuntimeError("update database sedang berjalan")
+        raise RuntimeError("a database update is already running")
     try:
         if not _take_file_lock(lock_path):
-            raise RuntimeError("update database sedang berjalan di proses lain")
+            raise RuntimeError("a database update is already running in another process")
         try:
             return _run(entries, Path(data_dir), trigger, log, fetch_many, fetch_single, download_new, status_path)
         finally:
@@ -193,9 +193,9 @@ def _run(entries, data_dir, trigger, log, fetch_many, fetch_single, download_new
     today = pd.Timestamp(started.date())
     start = today - pd.Timedelta(days=RECENT_DAYS)
     existing = [e for e in entries if (data_dir / e["file"]).exists()]
-    log(f"{len(entries)} file di Tag DB · {len(existing)} ada di {data_dir.name}/ · "
-        f"{len(entries) - len(existing)} belum ada")
-    log("mengambil bar terbaru dari TradingView…")
+    log(f"{len(entries)} files in Tag DB · {len(existing)} are in {data_dir.name}/ · "
+        f"{len(entries) - len(existing)} are not there yet")
+    log("getting the newest bars from TradingView…")
     recent = fetch_many(sorted({e["symbol"] for e in existing}), start) if existing else {}
 
     def fetch(sym: str, since: pd.Timestamp) -> pd.DataFrame:
@@ -228,7 +228,7 @@ def _run(entries, data_dir, trigger, log, fetch_many, fetch_single, download_new
                             "seconds": round((finished - started).total_seconds()), "counts": counts,
                             "results": results})
     _write_status(status, status_path)
-    log("selesai · " + ", ".join(f"{k} {v}" for k, v in counts.items() if v))
+    log("done · " + ", ".join(f"{k} {v}" for k, v in counts.items() if v))
     return status["last_run"]
 
 
@@ -244,7 +244,7 @@ def save_tv_history(symbol: str, path: Path) -> Path:
     """The whole TradingView history of `symbol` as a price file (Date, Open, High, Low, Close, Volume)."""
     df = daily_part(fetch_tv(symbol))
     if df.empty:
-        raise RuntimeError(f"TradingView tidak mengembalikan data untuk {symbol}")
+        raise RuntimeError(f"TradingView returned no data for {symbol}")
     write_price_file(path, df)
     return path
 
@@ -262,10 +262,10 @@ def _download(e: dict, data_dir: Path, download_new: Callable | None) -> UpdateR
         if path.name != e["file"]:
             os.replace(path, data_dir / e["file"])
         df = pd.read_csv(data_dir / e["file"], usecols=[0])
-        return UpdateResult("downloaded", e["symbol"], f"download penuh, {len(df)} bar",
+        return UpdateResult("downloaded", e["symbol"], f"full download, {len(df)} bars",
                             last_after=str(df.iloc[-1, 0])[:10] if len(df) else None, added=len(df))
     except Exception as exc:
-        return UpdateResult("error", e["symbol"], f"download gagal: {exc}")
+        return UpdateResult("error", e["symbol"], f"download failed: {exc}")
 
 
 # ---------------------------------------------------------------- schedule
@@ -311,7 +311,7 @@ def run_pending_trends(now: datetime | None = None, run: Callable | None = None)
         return
     status["trend_tried"] = f"{now:%Y-%m-%dT%H:%M:%S}"
     _write_status(status)
-    run_trends(f"jadwal {pending[-5:]} WIB", run)    # on failure it stays pending: tried again later
+    run_trends(f"schedule {pending[-5:]} WIB", run)    # on failure it stays pending: tried again later
 
 
 def run_trends(trigger: str, run: Callable | None = None) -> bool:
@@ -344,7 +344,7 @@ def _scheduler_loop(interval: float) -> None:
                     status.pop("trend_tried", None)
                 _write_status(status)
                 try:
-                    update_database(trigger=f"jadwal {slot[-5:]} WIB")
+                    update_database(trigger=f"schedule {slot[-5:]} WIB")
                 except Exception as exc:
                     _record_error(exc)
             if not _running.locked():

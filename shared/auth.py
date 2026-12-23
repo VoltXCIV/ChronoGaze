@@ -52,7 +52,7 @@ ROLE_ADMIN, ROLE_VIP, ROLE_USER = "Administrator", "VIP", "User"
 ROLES = (ROLE_ADMIN, ROLE_VIP, ROLE_USER)
 DEFAULT_ROLE = ROLE_VIP      # accounts listed nowhere (they had no limits before roles existed)
 DEVICE_COOKIE = "cg_device"
-DEVICE_MSG = "Gunakan device lain (device pertama anda) untuk login."
+DEVICE_MSG = "Use another device (the first device you logged in with) to log in."
 
 _fails: dict[str, list[float]] = {}   # username -> recent failure times (shared by all sessions)
 _fails_lock = threading.Lock()
@@ -150,10 +150,10 @@ def set_role(username: str, role: str, path: Path | None = None, users_path: Pat
     """Give an account a role. Refuses an unknown role and taking the role away from the last
     Administrator (ValueError with a message for the user)."""
     if role not in ROLES:
-        raise ValueError(f"Role tidak dikenal: {role}")
+        raise ValueError(f"Unknown role: {role}")
     if role_of(username, path) == ROLE_ADMIN and role != ROLE_ADMIN \
             and admins(path, users_path) == [username]:
-        raise ValueError("Ini Administrator terakhir: role-nya tidak bisa diturunkan.")
+        raise ValueError("This is the last Administrator, so its role can't be changed.")
     roles = _load_roles(path)
     roles[username] = {"role": role}
     _save_roles(roles, path)
@@ -165,15 +165,15 @@ def create_account(username: str, password: str, role: str, users_path: Path = U
     with a message for the user when the name is empty, taken or the password too short."""
     name = username.strip()
     if not name:
-        raise ValueError("Username tidak boleh kosong.")
+        raise ValueError("Enter a username.")
     if any(ch.isspace() for ch in name):
-        raise ValueError("Username tidak boleh mengandung spasi.")
+        raise ValueError("A username can't contain spaces.")
     if name in load_users(users_path):
-        raise ValueError(f"Username {name} sudah dipakai akun lain.")
+        raise ValueError(f"The username {name} is already taken.")
     if len(password or "") < MIN_PASSWORD:
-        raise ValueError(f"Password minimal {MIN_PASSWORD} karakter.")
+        raise ValueError(f"A password has at least {MIN_PASSWORD} characters.")
     if role not in ROLES:
-        raise ValueError(f"Role tidak dikenal: {role}")
+        raise ValueError(f"Unknown role: {role}")
     add_user(name, password, users_path)
     roles = _load_roles(roles_path)
     roles[name] = {"role": role}
@@ -302,16 +302,16 @@ def update_account(old: str, new: str, password: str | None = None, users_path: 
     ValueError with a message for the user when the change is not allowed."""
     new = new.strip()
     if not new:
-        raise ValueError("Username tidak boleh kosong.")
+        raise ValueError("Enter a username.")
     if any(ch.isspace() for ch in new):
-        raise ValueError("Username tidak boleh mengandung spasi.")
+        raise ValueError("A username can't contain spaces.")
     users = load_users(users_path)
     if old not in users:
-        raise ValueError(f"Akun {old} tidak ditemukan.")
+        raise ValueError(f"There is no account {old}.")
     if new != old and new in users:
-        raise ValueError(f"Username {new} sudah dipakai akun lain.")
+        raise ValueError(f"The username {new} is already taken.")
     if password and len(password) < MIN_PASSWORD:
-        raise ValueError(f"Password minimal {MIN_PASSWORD} karakter.")
+        raise ValueError(f"A password has at least {MIN_PASSWORD} characters.")
     stored = hash_password(password) if password else users[old]
     users = {(new if k == old else k): (stored if k == old else v) for k, v in users.items()}   # keeps the order
     users_path.parent.mkdir(parents=True, exist_ok=True)
@@ -377,7 +377,7 @@ def require_login() -> str:
         wait = locked_for(name)
         if wait > 0:
             log_event(name, "Login diblokir", "terlalu banyak percobaan gagal", client_ip())
-            st.error(f"Terlalu banyak percobaan gagal. Coba lagi dalam {int(wait) + 1} detik.")
+            st.error(f"Too many failed attempts. Try again in {int(wait) + 1} seconds.")
         elif name and password and check_login(name, password):
             device = check_device(name, valid_token(form_token) or device_token())
             if device == "other":
@@ -385,8 +385,8 @@ def require_login() -> str:
                 st.error(DEVICE_MSG)
             elif device == "missing":
                 log_event(name, "Login ditolak", "browser tanpa token device (cookie)", client_ip())
-                st.error("Device belum terbaca. Tunggu sebentar lalu klik Login lagi. Bila masih muncul, "
-                         "pastikan JavaScript dan cookie aktif di browser ini.")
+                st.error("Your device was not recognised yet. Wait a moment and press Log in again. If this stays, "
+                         "turn on JavaScript and cookies in this browser.")
             else:
                 if device == "bound":
                     log_event(name, "Device didaftarkan", "device pertama untuk akun ini", client_ip())
@@ -396,7 +396,7 @@ def require_login() -> str:
         else:
             if name:
                 log_event(name, "Login gagal", "username atau password salah", client_ip())
-            st.error("Username atau password salah.")
+            st.error("Wrong username or password.")
     st.stop()
 
 
@@ -416,7 +416,7 @@ if __name__ == "__main__":
     if len(sys.argv) != 3 or sys.argv[1] != "add":
         sys.exit("usage: python -m shared.auth add <username>")
     pw = getpass.getpass("Password: ")
-    if pw != getpass.getpass("Ulangi password: "):
-        sys.exit("Password tidak sama.")
+    if pw != getpass.getpass("Repeat password: "):
+        sys.exit("The passwords are not the same.")
     add_user(sys.argv[2], pw)
-    print(f"Akun {sys.argv[2]} disimpan di {USERS_PATH}")
+    print(f"Account {sys.argv[2]} saved in {USERS_PATH}")

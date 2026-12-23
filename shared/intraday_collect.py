@@ -72,10 +72,10 @@ def collect(trigger: str, symbols: dict[str, str] | None = None, load: Callable 
     a price file to its TradingView symbol (default: Tag DB). Raises RuntimeError when already running."""
     from shared.db_update import _take_file_lock
     if not _running.acquire(blocking=False):
-        raise RuntimeError("pengumpulan intraday sedang berjalan")
+        raise RuntimeError("the intraday collection is already running")
     try:
         if not _take_file_lock(lock_path):
-            raise RuntimeError("pengumpulan intraday sedang berjalan di proses lain")
+            raise RuntimeError("the intraday collection is already running in another process")
         try:
             if symbols is None:
                 from shared.tag_db import load_db_files
@@ -88,7 +88,7 @@ def collect(trigger: str, symbols: dict[str, str] | None = None, load: Callable 
                 row = {"file": file, "tf": tf, "ok": False, "bars": 0, "first": "", "last": "", "message": ""}
                 try:
                     if file not in symbols:
-                        raise RuntimeError("tidak ada di Tag DB")
+                        raise RuntimeError("not in Tag DB")
                     got = load(symbols[file], tf)
                     row.update(ok=not got.stale, bars=got.total or len(got.df), last=str(got.df["Date"].iloc[-1]),
                                first=str(got.first or got.df["Date"].iloc[0]), message=got.stale or got.symbol)
@@ -119,7 +119,7 @@ def run_due(now: datetime | None = None, run: Callable[[str], dict] = collect, s
         return False
     _write(status_path, {**status, "last_slot": slot})
     try:
-        run(f"jadwal {SLOT} WIB")
+        run(f"schedule {SLOT} WIB")
     except Exception as exc:
         _write(status_path, {**read_status(status_path), "last_error": f"{now_wib():%Y-%m-%d %H:%M} {exc}"})
     return True

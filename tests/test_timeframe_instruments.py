@@ -69,7 +69,7 @@ def test_trading_days_follow_the_current_rule():
     switched = list(mon_sat[mon_sat < "2026-07-01"]) + list(pd.bdate_range("2026-07-01", "2026-12-12"))
     assert ins.recent_trading_days(switched) == frozenset(range(5))
     assert ins.trading_days("XYZ", None, mon_sat) == frozenset(range(6))          # opens on Saturday
-    assert ins.days_label(range(6)) == "Senin–Sabtu"
+    assert ins.days_label(range(6)) == "Monday–Saturday"
     assert ins.trading_days("BTC-USD", None, pd.bdate_range("2026-01-01", "2026-12-12")) == frozenset(range(7))
     assert ins.trading_days("XYZ", None, pd.bdate_range("2026-12-01", "2026-12-12")) == frozenset(range(5))  # short data
     assert ins.category_of("LINK") == ins.STOCK and ins.category_of("BTCUSD") == ins.CRYPTO

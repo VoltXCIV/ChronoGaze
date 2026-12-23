@@ -87,7 +87,7 @@ def update_trends(path: Path = TAG_DB_PATH, data_dir: Path = DATA_DIR, trigger: 
     {"trigger", "finished", "rows", "counts": {trend: n}, "missing"}. Raises PermissionError when
     the workbook cannot be saved and RuntimeError when another trend update is running."""
     if not _running.acquire(blocking=False):
-        raise RuntimeError("update trend sedang berjalan")
+        raise RuntimeError("a trend update is already running")
     try:
         started = now_wib()
         wb = openpyxl.load_workbook(path)
@@ -116,7 +116,7 @@ def update_trends(path: Path = TAG_DB_PATH, data_dir: Path = DATA_DIR, trigger: 
                 p = Path(data_dir) / f
                 results[f] = compute(p) if p.exists() else {"trend": "", "since": "", "last": ""}
                 missing += not p.exists()
-            t = results[f]["trend"] or "(kosong)"
+            t = results[f]["trend"] or "(empty)"
             counts[t] = counts.get(t, 0) + 1
         for name in SHEETS:
             if name not in wb.sheetnames:
@@ -150,7 +150,7 @@ def update_trends(path: Path = TAG_DB_PATH, data_dir: Path = DATA_DIR, trigger: 
                    "finished": f"{finished:%Y-%m-%d %H:%M:%S}",
                    "seconds": round((finished - started).total_seconds()), "rows": len(jobs),
                    "counts": counts, "missing": missing}
-        log(f"trend: {len(jobs)} baris diperbarui")
+        log(f"trend: {len(jobs)} rows updated")
         return summary
     finally:
         _running.release()

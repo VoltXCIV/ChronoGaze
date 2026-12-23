@@ -99,7 +99,7 @@ def category_of(name: str, row: dict | None = None) -> str:
 
 
 RECENT_WEEKS = 12   # trading days are read from the last 12 weeks of data
-DAY_NAMES = ["Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu", "Minggu"]
+DAY_NAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
 
 
 def recent_trading_days(data_dates, weeks: int = RECENT_WEEKS) -> frozenset[int] | None:
@@ -131,10 +131,10 @@ def trading_days(name: str, row: dict | None = None, data_dates=None) -> frozens
 
 
 def days_label(days) -> str:
-    """{0..4} -> 'Senin–Jumat', {0..6} -> 'setiap hari', {0,1,2,3,5} -> 'Senin, Selasa, Rabu, Kamis, Sabtu'."""
+    """{0..4} -> 'Monday–Friday', {0..6} -> 'every day', {0,1,5} -> 'Monday, Tuesday, Saturday'."""
     d = sorted(days)
     if len(d) == 7:
-        return "setiap hari"
+        return "every day"
     if d and d == list(range(d[0], d[-1] + 1)) and len(d) > 2:
         return f"{DAY_NAMES[d[0]]}–{DAY_NAMES[d[-1]]}"
     return ", ".join(DAY_NAMES[i] for i in d)
@@ -148,7 +148,7 @@ def trades_weekends(name: str, row: dict | None = None, data_dates=None) -> bool
 def pip_size(name: str, row: dict | None = None, price: float | None = None) -> tuple[float, str]:
     """(size of one pip, short rule shown to the user)."""
     if row and row.get("pip"):
-        return row["pip"], "diatur di Tag DB (kolom pip)"
+        return row["pip"], "set in Tag DB (column pip)"
     cat = category_of(name, row)
     s = str((row or {}).get("symbol") or name).upper()
     b = _base(s)
@@ -161,22 +161,22 @@ def pip_size(name: str, row: dict | None = None, price: float | None = None) -> 
         return 0.0001, "forex: 1 pip = 0,0001"
     if cat == COMMODITY:
         if b.startswith(("XAU", "GC")):
-            return 0.1, "emas: 1 pip = 0,1 (1 USD = 10 pips)"
+            return 0.1, "gold: 1 pip = 0,1 (1 USD = 10 pips)"
         if b.startswith(("XAG", "SI")):
-            return 0.01, "perak: 1 pip = 0,01"
+            return 0.01, "silver: 1 pip = 0,01"
         if b.startswith(("NG",)):
-            return 0.001, "gas alam: 1 pip = 0,001"
+            return 0.001, "natural gas: 1 pip = 0,001"
         if b.startswith(("HG",)):
-            return 0.0001, "tembaga: 1 pip = 0,0001"
+            return 0.0001, "copper: 1 pip = 0,0001"
         if b.startswith(("FCPO", "NICKEL", "FTIN", "CC")):
-            return 1.0, "CPO, nikel, timah, kakao: 1 pip = 1"
+            return 1.0, "CPO, nickel, tin, cocoa: 1 pip = 1"
         if b.startswith(("ZC", "ZW", "ZS")):
-            return 0.25, "jagung, gandum, kedelai: 1 pip = 0,25 sen (1 tick)"
+            return 0.25, "corn, wheat, soybeans: 1 pip = 0,25 cents (1 tick)"
         if b.startswith("KC"):
-            return 0.05, "kopi: 1 pip = 0,05 sen (1 tick)"
-        return 0.01, "komoditas: 1 pip = 0,01"
+            return 0.05, "coffee: 1 pip = 0,05 cents (1 tick)"
+        return 0.01, "commodity: 1 pip = 0,01"
     if cat == INDEX:
-        return 1.0, "indeks: 1 pip = 1 poin"
+        return 1.0, "index: 1 pip = 1 point"
     if cat == CRYPTO:
         coin = b.split("-")[0][:4].rstrip("0123456789")
         if coin.startswith("BTC"):
@@ -186,4 +186,4 @@ def pip_size(name: str, row: dict | None = None, price: float | None = None) -> 
         if price is not None and not math.isnan(price) and price < 10:
             return 0.0001, "crypto < 10 USD: 1 pip = 0,0001"
         return 0.01, "crypto: 1 pip = 0,01"
-    return 0.01, "saham / ETF: 1 pip = 0,01"
+    return 0.01, "stocks and ETFs: 1 pip = 0,01"
