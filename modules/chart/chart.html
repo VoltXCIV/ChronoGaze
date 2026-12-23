@@ -1,162 +1,170 @@
-<!-- ChronoGaze main chart. app.py fills in __PAYLOAD__, __HEIGHT__, __LWC_URL__, __FONTS__ and __THEME__. -->
-<div id="wrap" style="height:__HEIGHT__px">
-  <div id="box">
-    <div id="sunbg"></div>
-    <div id="focus"></div>
-    <div id="chart"></div>
-    <div id="sunfg"></div>
-    <div id="tgl"></div>
-    <div id="legend"><button type="button" id="sym" aria-haspopup="dialog" aria-expanded="false" title="Change ticker"><span></span>
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button><i id="upl-tag" hidden></i><span id="lg"></span></div>
-    <div id="pick" role="dialog" aria-label="Choose a ticker" hidden>
-      <input id="q" type="text" placeholder="Search code or name" autocomplete="off" spellcheck="false"
-             role="combobox" aria-expanded="true" aria-controls="res" aria-label="Search code or name">
-      <div id="cats" role="group" aria-label="Category"></div>
-      <div id="res" role="listbox" aria-label="Tickers"></div>
-      <button type="button" id="upl">Upload CSV</button>
-    </div>
-    <div id="tip" hidden></div>
+<!-- ChronoGaze main chart. app.py fills in __PAYLOAD__, __LWC_URL__, __LINES__ (lines.js), __FONTS__ and __THEME__.
+     The page gives the frame its height (--ch); this file changes it when the user drags the grip or hides the chart. -->
+<div id="wrap">
+  <header id="head">
+    <button type="button" id="sym" aria-haspopup="dialog" aria-expanded="false" title="Change ticker"><span></span>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+    <span id="nm"></span><i id="upl-tag" hidden></i><span id="px"></span>
     <div id="tfbar" role="toolbar" aria-label="Timeframe"></div>
-    <div id="scalebar" role="toolbar" aria-label="Skala harga">
-      <button type="button" data-k="pct" title="Label sumbu Y dalam persen; 0% = Open bar paling kiri yang terlihat">%</button>
-      <button type="button" data-k="log" title="Skala logaritmik (jarak sama = persentase sama)">log</button>
-      <button type="button" data-k="auto" title="Sumbu harga otomatis menyesuaikan high/low yang terlihat">auto</button>
+    <button type="button" class="q" id="pxbtn" title="Every bar of the chart as a table, under the chart">Price data</button>
+    <button type="button" class="q" id="fold"></button>
+  </header>
+  <div id="inds" role="group" aria-label="Indicators on the chart"></div>
+  <div id="box">
+    <div id="future"></div>
+    <div id="focus"></div>
+    <div id="cur"></div>
+    <div id="chart"></div>
+    <div id="tgl"></div>
+    <div id="lanes"></div>
+    <div id="legend"></div>
+    <button type="button" class="jump" id="prev" hidden></button>
+    <button type="button" class="jump" id="latest" hidden>Back to latest ›</button>
+    <div id="scalebar" role="toolbar" aria-label="Price scale">
+      <button type="button" data-k="pct" title="Y axis in percent; 0% = Open of the leftmost bar on screen">%</button>
+      <button type="button" data-k="log" title="Logarithmic scale: equal distances are equal percentages">Log</button>
+      <button type="button" data-k="auto" title="The price axis follows the high and low on screen">Auto</button>
     </div>
+    <div id="tip" role="tooltip" hidden></div>
   </div>
-  <aside id="ind" aria-label="Indikator">
-    <div class="h">Indikator</div>
-    <div id="indList"></div>
-  </aside>
+  <div id="grip" role="separator" aria-orientation="horizontal" tabindex="0" aria-label="Height of the chart" title="Drag to resize the chart; double-click for the normal height"></div>
+  <div id="pick" role="dialog" aria-label="Choose a ticker" hidden>
+    <input id="q" type="text" placeholder="Search code or name" autocomplete="off" spellcheck="false"
+           role="combobox" aria-expanded="true" aria-controls="res" aria-label="Search code or name">
+    <div id="cats" role="group" aria-label="Category"></div>
+    <div id="res" role="listbox" aria-label="Tickers"></div>
+    <button type="button" id="upl">Upload CSV</button>
+  </div>
 </div>
 __FONTS__
 <style>
   __THEME__
-  html, body { margin:0; background:var(--card); font-family:var(--sans); color:var(--ink); }
-  #wrap { display:flex; width:100%; }
-  #box { position:relative; flex:1; min-width:0; height:100%; background:var(--card); overflow:hidden; }
-  #chart { position:absolute; left:0; right:0; top:0; height:__HEIGHT__px; z-index:1; }   /* fixed height: folding never resizes it */
-  #sunbg, #sunfg { position:absolute; left:0; top:0; overflow:hidden; pointer-events:none; }
-  #sunbg { z-index:0; }
-  #sunfg { z-index:2; }
-  #sunbg div { position:absolute; top:0; bottom:0; box-sizing:border-box; border-top:2px solid; }
-  #focus { position:absolute; left:0; top:0; z-index:0; overflow:hidden; pointer-events:none; }
-  #focus div { position:absolute; top:0; bottom:0; box-sizing:border-box; background:rgba(97,188,193,.26); border-top:3px solid var(--accent2); }
-  #focus div.sel { background:rgba(97,188,193,.40); border:2px solid var(--ink); border-width:3px 2px 0; }
-  #tgl { position:absolute; left:0; top:0; z-index:2; overflow:hidden; pointer-events:none; }
-  #tgl .ln { position:absolute; top:0; bottom:0; width:0; border-left:2px solid; }
-  #tgl .ln.near { border-left-style:dashed; }
-  #tgl .lb { position:absolute; top:30px; transform:translateX(-50%); white-space:nowrap; font-size:11px; font-weight:600;
-             padding:2px 6px; border-radius:4px; color:var(--bg); box-shadow:0 1px 4px rgba(0,0,0,.4); }
-  .zs { position:absolute; bottom:3px; height:18px; transform:translateX(-50%); display:flex; align-items:center;
-        gap:4px; padding:0 4px; border-radius:3px; font-size:11px; font-weight:600; line-height:1; white-space:nowrap;
-        cursor:default; pointer-events:auto; }
-  .zs b { font-size:16px; font-weight:400; }
-  .zs:hover { background:rgba(255,255,255,.14); }
-  #legend { position:absolute; top:8px; left:12px; z-index:3; font-size:13px; pointer-events:none; }
-  #sym { display:inline-flex; align-items:center; gap:4px; margin:-3px 6px -3px -6px; padding:3px 6px; min-height:28px; border:1px solid transparent;
-         border-radius:6px; background:none; color:var(--ink); font:600 15px var(--sans); cursor:pointer; pointer-events:auto; }
-  #sym:hover, #sym[aria-expanded="true"] { background:var(--hover); border-color:var(--line); }
+  html, body { margin:0; height:100%; overflow:hidden; background:var(--bg); font:13px/1.45 var(--sans); color:var(--ink); }
+  button, input { font:inherit; color:inherit; }
+  button { border:0; background:none; cursor:pointer; }
+  [hidden] { display:none!important; }
+  :focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }
+  #wrap { position:relative; display:flex; flex-direction:column; height:100%; }
+  #head { flex:none; display:flex; align-items:center; gap:4px 12px; padding:7px 14px 3px; }
+  #sym { display:inline-flex; align-items:center; gap:5px; margin-left:-6px; padding:3px 6px; border-radius:4px; font-size:15px; font-weight:600; white-space:nowrap; }
+  #sym:hover, #sym[aria-expanded="true"] { background:var(--hover); }
   #sym svg { width:14px; height:14px; fill:none; stroke:var(--accent); stroke-width:2.5; stroke-linecap:round; stroke-linejoin:round; }
-  #upl-tag { font-style:normal; font-size:11px; padding:1px 6px; margin-right:6px; border:1px solid var(--line); border-radius:4px; color:var(--muted); }
-  #pick { position:absolute; left:8px; top:42px; z-index:6; width:400px; max-width:calc(100% - 16px); box-sizing:border-box;
+  #nm { color:var(--muted); min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  #px { white-space:nowrap; font-variant-numeric:tabular-nums; } #px b { font-weight:600; margin-right:4px; }
+  #upl-tag { font-style:normal; font-size:11px; padding:1px 6px; border:1px solid var(--line); border-radius:4px; color:var(--muted); white-space:nowrap; }
+  #tfbar { display:flex; margin-left:auto; border:1px solid var(--line); border-radius:5px; overflow:hidden; flex:none; }
+  #tfbar button { padding:4px 8px; min-width:24px; font-size:12.5px; color:var(--muted); border-right:1px solid var(--thin); }
+  #tfbar button:last-child { border:0; }
+  #tfbar button:hover { background:var(--hover); color:var(--ink); }
+  #tfbar button.on { background:var(--gold_soft); color:var(--accent); }
+  .q { padding:4px 8px; border-radius:4px; color:var(--ink); white-space:nowrap; font-size:12.5px; }
+  .q:hover { background:var(--hover); }
+  #inds { flex:none; display:flex; gap:4px; align-items:center; overflow-x:auto; scrollbar-width:none; padding:2px 10px 4px; font-size:12.5px; white-space:nowrap; }
+  .in1 { display:inline-flex; align-items:center; gap:4px; flex:none; border-radius:5px; padding-right:7px; color:var(--muted); }
+  .in1.on { background:var(--hover); }
+  .in1 button { display:inline-flex; gap:5px; align-items:center; padding:4px 2px 4px 7px; color:var(--muted); }
+  .in1 button:hover, .in1 button[aria-pressed="true"] { color:var(--ink); }
+  .in1 svg { width:15px; height:15px; flex:none; }
+  .in1 button[aria-pressed="false"] svg { filter:grayscale(1); opacity:.6; }
+  .in1 input { width:46px; height:22px; box-sizing:border-box; background:var(--bg); border:1px solid var(--line); border-radius:4px; padding:0 2px 0 6px; font-size:12.5px; color-scheme:dark; }
+  #box { position:relative; flex:1; min-height:0; overflow:hidden; }
+  #chart { position:absolute; inset:0; z-index:1; }
+  :is(#future, #focus, #cur, #tgl) { position:absolute; left:0; top:0; overflow:hidden; pointer-events:none; }
+  :is(#future, #focus, #cur) { z-index:0; }
+  #tgl { z-index:2; }
+  #future div { position:absolute; inset:0; background:var(--panel); }
+  #focus div { position:absolute; top:0; bottom:0; box-sizing:border-box; background:rgba(97,188,193,.2); border-bottom:3px solid var(--accent2); }
+  #focus div.wide { background:rgba(97,188,193,.08); }
+  #focus div.sel { background:rgba(252,179,21,.2); border:1px solid var(--accent); border-width:0 1px 3px; }
+  #cur i { position:absolute; top:0; background:rgba(252,179,21,.13); }
+  #cur b { position:absolute; transform:translateX(-50%); padding:1px 6px; background:var(--accent); color:var(--on_accent); font-size:11.5px; font-weight:600; white-space:nowrap; }
+  #tgl .ln { position:absolute; top:0; bottom:0; width:0; border-left:1.5px dashed var(--accent2); }
+  #tgl .ln.one { border-left:2px solid var(--accent); }
+  #tgl .ln.ev { border-left:1.25px dotted var(--event); }
+  #tgl .lb { position:absolute; padding:0 4px; font-size:12px; line-height:16px; font-weight:600; white-space:nowrap; color:var(--accent2); background:var(--panel); }
+  #tgl .lb.one { color:var(--accent); } #tgl .lb.ev { color:var(--event); font-size:11.5px; }
+  #lanes { position:absolute; left:0; right:0; z-index:3; pointer-events:none; background:var(--bg); }
+  .lane { position:relative; height:19px; border-top:1px solid var(--thin); box-sizing:border-box; }
+  .lane > .in { position:absolute; left:0; top:0; bottom:0; overflow:hidden; }
+  .lane > small { position:absolute; right:0; top:0; bottom:0; padding-left:7px; font-size:11px; line-height:18px; color:var(--muted); background:var(--bg); box-sizing:border-box; }
+  .lane .z { position:absolute; top:1px; bottom:1px; display:flex; align-items:center; justify-content:center; gap:5px; overflow:hidden; pointer-events:auto; cursor:default;
+             background:var(--panel); color:var(--muted); font-size:11.5px; white-space:nowrap; }
+  .lane .z:nth-child(even) { background:var(--card); } .lane .z:hover { background:var(--hover); }
+  .lane .z.now { background:var(--gold_soft); color:var(--accent); }
+  .lane .z b { font-size:14px; font-weight:400; }
+  .lane .m { position:absolute; top:3px; width:12px; height:12px; margin-left:-6px; box-sizing:border-box; border:1.2px solid var(--muted); border-radius:50%; background:var(--bg); pointer-events:auto; }
+  .lane .m.full { background:var(--ink); }
+  .lane .e { position:absolute; top:5px; width:8px; height:8px; margin-left:-4px; background:var(--event); transform:rotate(45deg); pointer-events:auto; }
+  .lane .nx { position:absolute; right:0; top:0; bottom:0; padding:0 6px; background:var(--bg); color:var(--event); font-size:11.5px; line-height:17px; pointer-events:auto; }
+  .lane button.nx:hover { text-decoration:underline; }
+  #legend { position:absolute; left:10px; top:4px; z-index:3; max-width:calc(100% - 80px); pointer-events:none; font-size:12.5px; font-variant-numeric:tabular-nums;
+            text-shadow:0 0 3px var(--bg), 0 0 3px var(--bg), 0 0 6px var(--bg); }
+  #legend b { font-weight:600; }
+  .mu { color:var(--muted); } .up { color:var(--up); } .dn { color:var(--down); } .au { color:var(--accent); } .tl { color:var(--accent2); } .ev { color:var(--event); }
+  .jump { position:absolute; z-index:4; padding:3px 10px; background:var(--card); border:1px solid var(--line); border-radius:6px; font-size:12.5px; }
+  .jump:hover { background:var(--hover); }
+  #prev { left:10px; top:46px; } #latest { right:70px; top:28px; }
+  #scalebar { position:absolute; z-index:4; display:flex; gap:2px; }
+  #scalebar button { padding:1px 6px; border-radius:4px; font-size:12px; color:var(--muted); background:rgba(24,26,40,.75); }
+  #scalebar button:hover { color:var(--ink); } #scalebar button.on { color:var(--accent); }
+  #tip { position:absolute; z-index:5; width:max-content; max-width:min(300px, calc(100% - 16px)); box-sizing:border-box; padding:8px 11px;
+         background:var(--hover); border:1px solid var(--line); border-radius:8px; font-size:12.5px; box-shadow:0 8px 26px rgba(0,0,0,.45); pointer-events:none; }
+  #tip b { font-weight:600; } #tip hr { border:0; border-top:1px solid var(--line); margin:6px 0; } #tip .lab { color:var(--muted); margin-top:5px; }
+  #grip { flex:none; height:12px; cursor:row-resize; touch-action:none; border-top:1px solid var(--thin); box-sizing:border-box;
+          background:linear-gradient(var(--line), var(--line)) center/44px 2px no-repeat; }
+  #grip:hover { background-color:var(--hover); }
+  .folded :is(#inds, #box, #grip) { visibility:hidden; }
+  #pick { position:absolute; left:8px; top:40px; z-index:9; width:400px; max-width:calc(100% - 16px); max-height:calc(100% - 48px); box-sizing:border-box;
           display:flex; flex-direction:column; background:var(--bg); border:1px solid var(--line); border-radius:8px; box-shadow:0 10px 30px rgba(0,0,0,.5); overflow:hidden; }
-  #pick[hidden] { display:none; }
-  #q { margin:10px 10px 8px; padding:8px 10px; background:var(--card); color:var(--ink); border:1px solid var(--line); border-radius:6px; font:14px var(--sans); }
-  #q:focus { outline:2px solid var(--accent); outline-offset:-1px; }
+  #q { margin:10px 10px 8px; padding:8px 10px; background:var(--card); border:1px solid var(--line); border-radius:6px; font-size:14px; }
   #cats { display:flex; flex-wrap:wrap; gap:4px; padding:0 10px 8px; border-bottom:1px solid var(--line); }
-  #cats button { min-height:26px; padding:2px 9px; border:1px solid var(--line); border-radius:999px; background:none; color:var(--muted); font:12px var(--sans); cursor:pointer; }
+  #cats button { padding:2px 9px; border:1px solid var(--line); border-radius:999px; color:var(--muted); font-size:12px; }
   #cats button:hover { color:var(--ink); background:var(--hover); }
   #cats button[aria-pressed="true"] { background:var(--accent); border-color:var(--accent); color:var(--on_accent); font-weight:600; }
-  #res { flex:1; min-height:60px; max-height:330px; overflow-y:auto; padding:4px; }
-  #res .row { display:flex; align-items:baseline; gap:10px; padding:7px 8px; border-radius:5px; cursor:pointer; font-size:13px; }
+  #res { flex:1; min-height:60px; overflow-y:auto; padding:4px; }
+  #res .row { display:flex; align-items:baseline; gap:10px; padding:7px 8px; border-radius:5px; cursor:pointer; }
   #res .row b { flex:none; min-width:84px; font-weight:600; }
   #res .row span { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--muted); }
   #res .row small { flex:none; color:var(--muted); font-size:11px; }
   #res .row.act { background:var(--hover); box-shadow:inset 3px 0 0 var(--accent); }
-  #res .none { padding:14px 8px; color:var(--muted); font-size:13px; }
-  #upl { border:0; border-top:1px solid var(--line); background:none; color:var(--accent2); font:600 13px var(--sans); padding:10px; text-align:left; cursor:pointer; }
+  #res .none { padding:14px 8px; color:var(--muted); }
+  #upl { border-top:1px solid var(--line); color:var(--accent2); font-weight:600; padding:10px; text-align:left; }
   #upl:hover { background:var(--hover); }
-  :is(#sym, #cats button, #upl):focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }
-  /* folded: one bar with the ticker, its price and the timeframes */
-  #wrap.folded { height:var(--bar)!important; }
-  #wrap.folded.picking { height:470px!important; }
-  #wrap.folded #ind, #wrap.folded #lg .x { display:none; }
-  #wrap.folded :is(#chart, #sunbg, #sunfg, #focus, #tgl, #tip, #scalebar) { visibility:hidden; }
-  #legend .k { color:var(--muted); margin-left:8px; }
-  #tip { position:absolute; z-index:4; width:280px; max-width:calc(100% - 16px); box-sizing:border-box;
-         background:var(--bg); border:1px solid var(--line); border-radius:6px; padding:9px 11px;
-         font-size:12px; line-height:1.45; box-shadow:0 6px 18px rgba(0,0,0,.45); pointer-events:none; }
-  #tip .ttl { font-size:14px; font-weight:600; }
-  #tip .per { color:var(--muted); margin:2px 0 6px; }
-  #tip .lab { color:var(--muted); margin-top:5px; }
-  #tip .chips { display:flex; flex-wrap:wrap; gap:3px; margin-top:2px; }
-  #tip .chips span { background:var(--card); border-radius:3px; padding:1px 6px; }
-  #tfbar { position:absolute; top:6px; right:70px; z-index:3; display:flex; gap:2px; padding:2px;
-           background:rgba(38,41,64,.88); border:1px solid var(--line); border-radius:4px; }
-  #tfbar button { border:0; border-radius:3px; background:none; color:var(--muted); font:inherit; font-size:12px;
-                  font-weight:600; line-height:1; padding:4px 7px; min-height:24px; min-width:24px; cursor:pointer; }
-  #fold { margin-left:4px; }
-  #fold svg { width:12px; height:12px; vertical-align:-2px; fill:none; stroke:currentColor; stroke-width:2.5; stroke-linecap:round; stroke-linejoin:round; }
-  .folded #fold svg { transform:rotate(180deg); }
-  #tfbar button:hover { background:var(--hover); color:var(--ink); }
-  #tfbar button.on { background:var(--accent); color:var(--on_accent); }
-  #tfbar button:focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }
-  #scalebar { position:absolute; right:0; bottom:0; z-index:3; display:flex; align-items:center; gap:1px;
-              padding:0 3px; background:var(--card); border-top:1px solid var(--line); border-left:1px solid var(--line); box-sizing:border-box; }
-  #scalebar button { border:0; border-radius:3px; background:none; color:var(--muted); font:inherit; font-size:11px;
-                     line-height:1; padding:3px 5px; cursor:pointer; }
-  #scalebar button:hover { background:var(--hover); color:var(--ink); }
-  #scalebar button.on { color:var(--accent); }
-  #scalebar button:focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }
-  #ind { width:150px; flex:none; border-left:1px solid var(--line); background:var(--card); padding:8px 6px;
-         box-sizing:border-box; overflow-y:auto; }
-  #ind .h { font-size:11px; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); padding:0 4px 6px; }
-  .ind-row { display:flex; align-items:center; gap:7px; width:100%; min-height:30px; padding:4px; border:0;
-             border-radius:4px; background:none; color:var(--ink); font:inherit; font-size:13px; text-align:left; cursor:pointer; }
-  .ind-row:hover { background:var(--hover); }
-  .ind-row:focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }
-  .ind-row svg { width:16px; height:16px; flex:none; fill:none; stroke:currentColor; stroke-width:2;
-                 stroke-linecap:round; stroke-linejoin:round; }
-  .ind-row.off { color:var(--muted); }
-  .ind-row.off .nm { text-decoration:line-through; }
-  .ind-opt { display:flex; align-items:center; gap:6px; padding:0 4px 6px 27px; font-size:12px; color:var(--muted); }
-  .ind-opt input { width:46px; box-sizing:border-box; background:var(--bg); color:var(--ink); border:1px solid var(--line);
-                   border-radius:4px; padding:2px 4px; font:inherit; }
-  .ind-opt input:focus { outline:none; border-color:var(--accent); }
-  .ind-opt.off { display:none; }
-  @media (max-width:560px) { #tfbar { gap:0; padding:1px; } #tfbar button { font-size:11px; padding:5px 2px; min-width:22px; } #fold { margin-left:0; } #ind { width:44px; } #ind .h, .ind-row .nm, .ind-opt, #fold span { display:none; } }
+  @media (max-width:860px) { #nm { display:none; } }
+  @media (max-width:700px) { #head { flex-wrap:wrap; padding:6px 8px 3px; } #px { margin-right:auto; } #tfbar { order:9; margin:0; width:100%; } #tfbar button { flex:1; padding:5px 2px; }
+    .q { padding:4px 5px; } #pick { top:70px; max-height:calc(100% - 78px); } #legend { font-size:11.5px; } }
 </style>
 <script src="__LWC_URL__"></script>
 <script>
+__LINES__
 const data = __PAYLOAD__;
 const THEME = data.theme;                           // shared/theme.py
-const box = document.getElementById('box');
-const scalebar = document.getElementById('scalebar');
-const tfbar = document.getElementById('tfbar');
-const el = document.getElementById('chart');
+const $ = id => document.getElementById(id);
+const wrap = $('wrap'), box = $('box'), el = $('chart'), scalebar = $('scalebar'), tfbar = $('tfbar'), lanes = $('lanes'), tip = $('tip');
 const chart = LightweightCharts.createChart(el, {
   autoSize: true,
-  // transparent so the Sun in Sign strip (behind the X axis) and the backtest blocks show through
+  // transparent so what lies behind the candles (backtest samples, the empty future) shows through
   layout: { background: { type: 'solid', color: 'rgba(0,0,0,0)' }, textColor: THEME.ink, fontFamily: '"IBM Plex Sans", system-ui, sans-serif' },
-  grid: { vertLines: { color: 'rgba(79,84,118,.35)' }, horzLines: { color: 'rgba(79,84,118,.35)' } },
+  grid: { vertLines: { color: 'rgba(79,84,118,.28)' }, horzLines: { color: 'rgba(79,84,118,.28)' } },
   crosshair: { mode: LightweightCharts.CrosshairMode.Normal },
-  rightPriceScale: { borderColor: THEME.line, scaleMargins: { top: 0.08, bottom: 0.27 } },
+  rightPriceScale: { minimumWidth: 60, borderColor: THEME.line, scaleMargins: { top: 0.12, bottom: 0.2 } },
   timeScale: { borderColor: THEME.line, rightOffset: 5 },
 });
 // Intraday data (times are wall-clock seconds, read as UTC): show the time of day on the
 // X axis and in the crosshair label, with seconds when the data has them.
+const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const INTRADAY = data.candles.length > 0 && typeof data.candles[0].time === 'number';
 if (INTRADAY) {
   const withSec = data.candles.some(c => c.time % 60 !== 0);
   const p2 = n => String(n).padStart(2, '0');
-  const DAYS = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'];
+  
   chart.applyOptions({
     timeScale: { timeVisible: true, secondsVisible: withSec },
     localization: {
       timeFormatter: t => {
         if (typeof t !== 'number') return String(t);
         const d = new Date(t * 1000);
-        return `${DAYS[d.getUTCDay()]} ${p2(d.getUTCDate())}/${p2(d.getUTCMonth() + 1)}/${String(d.getUTCFullYear()).slice(-2)} ` +
+        return `${WEEKDAYS[d.getUTCDay()]} ${p2(d.getUTCDate())}/${p2(d.getUTCMonth() + 1)}/${String(d.getUTCFullYear()).slice(-2)} ` +
           `${p2(d.getUTCHours())}:${p2(d.getUTCMinutes())}${withSec ? ':' + p2(d.getUTCSeconds()) : ''}`;
       },
     },
@@ -178,102 +186,27 @@ const idVol = v => {
   return idNum(v, 0, 0);
 };
 candle.applyOptions({ priceFormat: { type: 'custom', formatter: idPrice, minMove: 0.01 } });
-const vol = chart.addHistogramSeries({ priceFormat: { type: 'custom', formatter: idVol, minMove: 1 }, priceScaleId: 'vol' });
-chart.priceScale('vol').applyOptions({ scaleMargins: { top: 0.74, bottom: 0.13 } });
+const vol = chart.addHistogramSeries({ lastValueVisible: false, priceLineVisible: false, priceFormat: { type: 'custom', formatter: idVol, minMove: 1 }, priceScaleId: 'vol' });
 vol.setData(data.volumes);
 
-// New/full moon row along the bottom of the chart. The series is invisible;
-// it only carries the emoji markers and the empty future bars.
+// The moon series is invisible: it carries the empty future bars.
 const moon = chart.addLineSeries({
   priceScaleId: 'moon', color: 'rgba(0,0,0,0)', lineVisible: false,
   lastValueVisible: false, priceLineVisible: false, crosshairMarkerVisible: false,
 });
-chart.priceScale('moon').applyOptions({ visible: false, scaleMargins: { top: 0.96, bottom: 0.01 } });
+chart.priceScale('moon').applyOptions({ visible: false });
 moon.setData(data.moonSeries);
-const moonByTime = new Map(data.moonMarkers.map(m => [m.time, m.id.split('|')]));
-
-// ---------------- Sun in Sign ----------------
-// A strip behind the dates of the X axis, coloured by element, so the candles keep a
-// plain background. The axis is made taller for it: dates on the first line, and below them the
-// sign's symbol (and name, when it fits) in the middle of the visible part of its own block.
-// Hovering the symbol shows the boosted tags.
-const ELEMENT_RGB = { Water: '120,170,255', Fire: '255,128,128', Air: '130,215,150', Earth: '255,225,120' };
-const rgbOf = sign => ELEMENT_RGB[(data.sunInfo[sign] || {}).element] || '180,180,180';
-const sunbg = document.getElementById('sunbg'), sunfg = document.getElementById('sunfg'), tip = document.getElementById('tip');
 const pad = n => String(n).padStart(2, '0');
-const dmy = s => s ? `${s.slice(8, 10)}/${s.slice(5, 7)}/${s.slice(2, 4)} ${s.slice(11, 16)}` : '…';
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-const chips = s => s ? `<div class="chips">${s.split(';').map(x => x.trim()).filter(Boolean).map(x => `<span>${esc(x)}</span>`).join('')}</div>` : '<div style="color:var(--muted)">—</div>';
-let sunOn = true, sunFrame = 0;
+const wib = s => s ? `${s.slice(8, 10)}/${s.slice(5, 7)}/${s.slice(2, 4)} ${s.slice(11, 16)}` : '…';   // 'YYYY-MM-DD HH:MM:SS'
+const plotW = () => el.clientWidth - chart.priceScale('right').width();
+const plotH = () => el.clientHeight - ts.height();             // above the dates, the lanes included
 
-function drawSun() {
-  sunFrame = 0;
-  sunbg.innerHTML = ''; sunfg.innerHTML = '';
-  scalebar.style.height = ts.height() + 'px';
-  if (!sunOn || !data.sunSegs.length) { tip.hidden = true; return; }
-  const pw = el.clientWidth - chart.priceScale('right').width();
-  const ph = el.clientHeight - ts.height();
-  sunbg.style.width = sunfg.style.width = pw + 'px';
-  sunbg.style.top = sunfg.style.top = ph + 'px';
-  sunbg.style.height = sunfg.style.height = ts.height() + 'px';
-  const r = ts.getVisibleLogicalRange();
-  if (!r) return;
-  // logicalToCoordinate only takes whole bar indexes, so a block's edges are
-  // its first/last bar centre minus/plus half the bar spacing.
-  const half = ts.options().barSpacing / 2;
-  // the % / log / auto buttons cover the right end of the strip; names all appear at the same zoom
-  const shown = Math.min(pw, box.clientWidth - scalebar.offsetWidth);
-  const names = Math.max(...data.sunSegs.map(s => s.to - s.from + 1)) * half * 2 >= 100;
-  let bg = '', fg = '';
-  data.sunSegs.forEach((s, i) => {
-    if (s.to + 0.5 < r.from || s.from - 0.5 > r.to) return;
-    const c0 = ts.logicalToCoordinate(s.from), c1 = ts.logicalToCoordinate(s.to);
-    if (c0 === null || c1 === null) return;
-    const x0 = c0 - half, x1 = c1 + half;
-    const rgb = rgbOf(s.sign);
-    bg += `<div style="left:${x0}px;width:${Math.max(0, x1 - x0)}px;background:rgba(${rgb},.16);border-color:rgba(${rgb},.75)"></div>`;
-    const a = Math.max(x0, 0), b = Math.min(x1, shown);           // visible part only
-    if (b - a < 24) return;
-    const info = data.sunInfo[s.sign] || {};
-    fg += `<div class="zs" data-i="${i}" style="left:${(a + b) / 2}px;color:rgb(${rgb})" ` +
-          `aria-label="${s.sign}"><b>${info.symbol || '?'}&#xFE0E;</b>${names && b - a >= 86 ? esc(s.sign) : ''}</div>`;
-  });
-  sunbg.innerHTML = bg; sunfg.innerHTML = fg;
-}
-const redrawSun = () => { if (!sunFrame) sunFrame = requestAnimationFrame(drawSun); };
-ts.subscribeVisibleLogicalRangeChange(redrawSun);
-new ResizeObserver(redrawSun).observe(el);
-ts.subscribeSizeChange(() => { redrawSun(); redrawTg(); redrawFocus(); });   // the axis height changes with Sun in Sign
-
-sunfg.addEventListener('mouseover', e => {
-  const z = e.target.closest('.zs');
-  if (!z) return;
-  const s = data.sunSegs[+z.dataset.i], info = data.sunInfo[s.sign] || {};
-  tip.innerHTML = `<div class="ttl">${info.symbol}&#xFE0E; ${esc(s.sign)} <span style="color:var(--muted);font-weight:400">· ${esc(info.element || '')}</span></div>` +
-    `<div class="per">Sun in ${esc(s.sign)}: ${dmy(s.start)} – ${dmy(s.end)} WIB</div>` +
-    `<div class="lab">Industry boost · Bias &amp; Basket</div>${chips(info.bias)}` +
-    `<div class="lab">Industry boost · 5Y Winners</div>${chips(info.winners)}`;
-  tip.hidden = false;
-  const zr = z.getBoundingClientRect(), br = box.getBoundingClientRect();
-  const w = tip.offsetWidth, h = tip.offsetHeight;
-  const cx = zr.left + zr.width / 2 - br.left;
-  tip.style.left = Math.min(Math.max(8, cx - w / 2), br.width - w - 8) + 'px';
-  tip.style.top = Math.max(8, zr.top - br.top - h - 8) + 'px';
-});
-sunfg.addEventListener('mouseout', e => { if (e.target.closest('.zs')) tip.hidden = true; });
-
-function sunAt(logical) {
-  const i = Math.round(logical);
-  return data.sunSegs.find(s => i >= s.from && i <= s.to);
-}
-
-// ---------------- Time Geometry Top 5 ----------------
-// The Time Geometry tab saves its Top 5 next-swing dates to localStorage
-// ('cg.tg.top5'). Two vertical lines are drawn from it: a solid one on the
-// rank #1 date (gold) and a dashed one on the nearest of the five dates (teal; one gold line
-// when they are the same date). Intraday: the dates carry a time (HH:mm). Only a Top 5 made from this chart's own swing
-// profile ("<title> · chart") is drawn, so another stock's dates never show.
-const tgl = document.getElementById('tgl');
+// ---------------- vertical lines: Top 5 and next events ----------------
+// Vibrational Dates saves its Top 5 to localStorage ('cg.tg.top5'): #1 is a gold line, the other four are teal.
+// Only a Top 5 made from this chart's own swing profile ("<title> · chart") is drawn, so another stock's dates never
+// show. Every coming backtest event gets a violet line on its bar. lines.js finds room for the labels.
+const tgl = $('tgl');
 const allTimes = data.candles.map(c => c.time)
   .concat(data.moonSeries.map(x => x.time).filter(t => !byTimeAll(t)));
 function byTimeAll(t) { return data.candles.length && typeof t === 'string' && t <= data.candles[data.candles.length - 1].time; }
@@ -289,8 +222,10 @@ const PERIOD_TF = data.tf === 'W' || data.tf === 'M';
 function barOf(d) {
   if (typeof allTimes[0] !== 'string') return -1;   // intraday chart: not used
   let i = firstBarFrom(d);
-  if (PERIOD_TF && (i < 0 || allTimes[i] !== d)) i = (i < 0 ? allTimes.length : i) - 1;
-  return i;
+  if (!PERIOD_TF || allTimes[i] === d) return i;
+  if (i >= 0) return i - 1;
+  const last = allTimes[allTimes.length - 1];         // the last candle holds its own week or month, nothing later
+  return (data.tf === 'M' ? d.slice(0, 7) === last.slice(0, 7) : Date.parse(d) - Date.parse(last) < 7 * 864e5) ? allTimes.length - 1 : -1;
 }
 // bar index for a Top 5 time: 'YYYY-MM-DD' on a daily chart; 'YYYY-MM-DD HH:mm' (or a
 // date alone for 00:00) on an intraday chart, where bar times are wall-clock time as UTC seconds
@@ -300,50 +235,62 @@ function tgBarOf(d) {
   return m ? firstBarFrom(Date.UTC(+m[1], m[2] - 1, +m[3], +(m[4] || 0), +(m[5] || 0)) / 1000) : -1;
 }
 let tgOn = true, tgFrame = 0, tgLines = [];
+const showDay = d => `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(2, 4)}${d.length > 10 ? ' ' + d.slice(11, 16) : ''}`;
 function loadTop5() {
   tgLines = [];
   let v = null;
   try { v = JSON.parse(localStorage.getItem('cg.tg.top5') || 'null'); } catch (e) {}
   if (!v || !v.dates || !v.dates.length || v.profile !== data.title + ' · chart') return;
-  const sw = v.kind === 'low' ? 'swing low' : 'swing high';
-  const first = v.dates.find(x => x.rank === 1);
   const near = v.dates.reduce((a, b) => (b.d < a.d ? b : a));
-  const show = d => `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(2, 4)}${d.length > 10 ? ' ' + d.slice(11, 16) : ''}`;
-  if (first) tgLines.push({ i: tgBarOf(first.d), color: THEME.accent, near: false,
-    text: `#1${near.d === first.d ? ' · terdekat' : ''} ${sw} ${show(first.d)}` });
-  if (near.d !== (first || {}).d) tgLines.push({ i: tgBarOf(near.d), color: THEME.accent2, near: true,
-    text: `#${near.rank} terdekat ${show(near.d)}` });
-  tgLines = tgLines.filter(l => l.i >= 0);
+  tgLines = v.dates.map(x => ({ i: tgBarOf(x.d), rank: x.rank, d: x.d, score: x.score, hits: x.hits, near: x === near,
+    kind: v.kind === 'low' ? 'low' : 'high',
+    text: `#${x.rank} ${x.d.slice(8, 10)}/${x.d.slice(5, 7)}${x.d.length > 10 ? ' ' + x.d.slice(11, 16) : ''}` })).filter(l => l.i >= 0);
 }
+const inkCtx = document.createElement('canvas').getContext('2d');
+const textW = (t, size) => { inkCtx.font = `600 ${size}px "IBM Plex Sans", system-ui, sans-serif`; return Math.ceil(inkCtx.measureText(t).width) + 9; };
+let evLines = [];                                     // [{x, ms}] on screen, for the tooltips
+const pct1 = x => idNum(x, 0, 1);
 function drawTg() {
   tgFrame = 0;
-  const pw = el.clientWidth - chart.priceScale('right').width();
-  const ph = el.clientHeight - ts.height();
-  tgl.style.width = pw + 'px'; tgl.style.height = ph + 'px';
-  // narrow chart: the legend sits under the timeframe buttons, the labels under the legend
-  const legendEl = document.getElementById('legend');
-  const top0 = legendEl.offsetTop > 20 ? legendEl.offsetTop + legendEl.offsetHeight + 12 : 40;
-  let h = '';
-  if (tgOn) tgLines.forEach((l, k) => {
-    const x = ts.logicalToCoordinate(l.i);
-    if (x === null || x < 0 || x > pw) return;
-    h += `<div class="ln${l.near ? ' near' : ''}" style="left:${x - 1}px;border-color:${l.color}"></div>` +
-         `<div class="lb" style="left:${Math.min(Math.max(x, 70), pw - 70)}px;top:${top0 + k * 22}px;background:${l.color}">${esc(l.text)}</div>`;
-  });
-  tgl.innerHTML = h;
+  const pw = plotW(), h = plotH() - lanesH();
+  tgl.style.width = pw + 'px'; tgl.style.height = h + 'px';
+  let out = '';
+  const labels = [], seen = i => { const x = ts.logicalToCoordinate(i); return x === null || x < 0 || x > pw ? null : x; };
+  evLines = [];
+  if (btOn) for (const [t, ms] of btByTime) {
+    const x = seen(barIndex(t));
+    if (x === null) continue;
+    evLines.push({ x, ms });
+    out += `<div class="ln ev" style="left:${x}px"></div>`;
+    const text = `◆ ${ms[0].date.slice(8, 10)}/${ms[0].date.slice(5, 7)} ${pct1(ms[0].pct)}%`;
+    labels.push({ x, w: textW(text, 11.5), rank: 1000 - ms[0].pct, text, cls: 'ev' });
+  }
+  if (tgOn) for (const l of tgLines) {
+    const x = l.x = seen(l.i);
+    if (x === null) continue;
+    out += `<div class="ln${l.rank === 1 ? ' one' : ''}" style="left:${x - 1}px"></div>`;
+    labels.push({ x, w: textW(l.text, 12), rank: l.rank, text: l.text, cls: l.rank === 1 ? 'one' : '' });
+  }
+  const top0 = pw < 640 ? $('legend').offsetHeight + 6 : 3;    // narrow chart: under the legend
+  for (const l of placeLabels(labels, pw, h < 200 ? 2 : 4, 2))
+    out += `<div class="lb ${l.cls}" style="left:${l.left}px;top:${top0 + l.row * 17}px">${esc(l.text)}</div>`;
+  tgl.innerHTML = out;
 }
 const redrawTg = () => { if (!tgFrame) tgFrame = requestAnimationFrame(drawTg); };
-ts.subscribeVisibleLogicalRangeChange(redrawTg);
-new ResizeObserver(redrawTg).observe(el);
-window.addEventListener('storage', e => { if (e.key === 'cg.tg.top5') { loadTop5(); redrawTg(); } });
-loadTop5();
+window.addEventListener('storage', e => {
+  if (e.key !== 'cg.tg.top5') return;
+  loadTop5(); redrawTg();
+  if (!touched) homeView();                           // the dates of a ticker that was just opened arrive after its candles
+});
 
-// ---------------- Backtest: rows of the open detail table ----------------
-// The report under the chart says which periods its detail table lists (e.g. every
-// Sun in Aries) through sessionStorage 'cg.focus' (app.py, send_chart_focus). They get a
-// teal block; the clicked row's block is brighter and the chart scrolls to it.
-const focusEl = document.getElementById('focus');
-let focusOn = true, focusFrame = 0, focus = null, focusSegs = [], focusSel = '';
+// ---------------- what the page under the chart tells the chart ----------------
+// app.py (send_chart_state) writes sessionStorage 'cg.focus', so the chart is never sent again and keeps its zoom:
+// {title, label, spans, notes, sel} are the samples of the open table (every Sun in Aries, ...), {next, min} the next
+// dates of the backtest's events and their % limit, {view} the open page. A sample gets a teal block; the clicked
+// row's block is gold and the chart moves to it. A page that has a day of its own (Calendar, Vibrational Dates) writes
+// it to 'cg.cursor' as {view, title, d}.
+const focusEl = $('focus'), curEl = $('cur');
+let focusOn = true, focusFrame = 0, focus = null, focusSegs = [], focusSel = '', cursor = null;
 // index of the candle that holds a 'YYYY-MM-DD HH:MM:SS' bar time (merged candles: the last one starting by then)
 function candleOf(s) {
   const v = INTRADAY ? Date.parse(s.replace(' ', 'T') + 'Z') / 1000 : s.slice(0, 10);
@@ -354,54 +301,86 @@ function candleOf(s) {
 function loadFocus() {
   let v = null;
   try { v = JSON.parse(sessionStorage.getItem('cg.focus') || 'null'); } catch (e) {}
-  focus = v && v.title === data.title && v.spans.length ? v : null;
+  if (!v || v.title !== data.title) v = { spans: [], next: [] };
+  focus = v.spans.length ? v : null;
   focusSegs = focus ? focus.spans.map(s => s && { from: candleOf(s[0]), to: candleOf(s[1]) }) : [];
+  loadBt(v.next || [], v.min);
+  loadCursor(v.view);
 }
+function loadCursor(view) {
+  let c = null;
+  try { c = JSON.parse(sessionStorage.getItem('cg.cursor') || 'null'); } catch (e) {}
+  if (view !== undefined) loadCursor.view = view;
+  const i = c && c.view === loadCursor.view && (!c.title || c.title === data.title) ? tgBarOf(c.d) : -1;
+  const moved = i >= 0 && (!cursor || cursor.d !== c.d);
+  cursor = i >= 0 ? { i, d: c.d } : null;
+  return moved;
+}
+const showBar = i => {                                // bring a bar on screen, with room around it
+  const r = ts.getVisibleLogicalRange();
+  if (!r || (i > r.from + 2 && i < r.to - 2)) return;
+  const w = r.to - r.from;
+  ts.setVisibleLogicalRange({ from: i - w / 2, to: i + w / 2 });
+};
 // scroll to the clicked row's candles; the zoom stays unless they do not fit. True when it moved.
 function scrollFocus() {
   const seg = focus && focus.sel !== null ? focusSegs[focus.sel] : null;
   const key = seg ? focus.spans[focus.sel].join() + focus.label : '';
   if (key === focusSel) return false;
   focusSel = key;
-  const r = seg && ts.getVisibleLogicalRange();
-  if (!r) return false;
+  if (!seg) return false;
+  touched = true;
+  showSpan(seg);
+  return true;
+}
+function showSpan(seg) {
+  const r = ts.getVisibleLogicalRange();
+  if (!r) return;
   const w = Math.max(r.to - r.from, (seg.to - seg.from + 1) * 1.5), mid = (seg.from + seg.to) / 2;
   ts.setVisibleLogicalRange({ from: mid - w / 2, to: mid + w / 2 });
-  return true;
 }
 function drawFocus() {
   focusFrame = 0;
-  const pw = el.clientWidth - chart.priceScale('right').width(), r = ts.getVisibleLogicalRange();
-  focusEl.style.width = pw + 'px'; focusEl.style.height = (el.clientHeight - ts.height()) + 'px';
+  const pw = plotW(), ph = plotH(), h0 = ph - lanesH(), r = ts.getVisibleLogicalRange();
+  for (const e of [focusEl, $('future')]) { e.style.width = pw + 'px'; e.style.height = h0 + 'px'; }
+  curEl.style.width = pw + 'px'; curEl.style.height = el.clientHeight + 'px';
   const half = ts.options().barSpacing / 2;
-  let h = '';
+  let h = '', visible = 0;
   if (focusOn && r) focusSegs.forEach((s, i) => {
     if (!s || s.to + 0.5 < r.from || s.from - 0.5 > r.to) return;
     const c0 = ts.logicalToCoordinate(s.from), c1 = ts.logicalToCoordinate(s.to);
     if (c0 === null || c1 === null) return;
-    h += `<div class="${i === focus.sel ? 'sel' : ''}" style="left:${c0 - half}px;width:${Math.max(2, c1 - c0 + 2 * half)}px"></div>`;
+    visible++;
+    const w = Math.max(2.5, c1 - c0 + 2 * half);
+    h += `<div class="${i === focus.sel ? 'sel' : w > 160 ? 'wide' : ''}" style="left:${c0 - half}px;width:${w}px"></div>`;
   });
   focusEl.innerHTML = h;
+  // the empty bars after the last candle
+  const last = ts.logicalToCoordinate(data.candles.length - 1), fx = last === null ? null : last + half;
+  $('future').innerHTML = fx !== null && fx < pw ? `<div style="left:${Math.max(0, fx)}px"></div>` : '';
+  const cx = cursor ? ts.logicalToCoordinate(cursor.i) : null;
+  curEl.innerHTML = cx === null || cx < 0 || cx > pw ? '' :
+    `<i style="left:${cx - half - 1}px;width:${2 * half + 2}px;height:${ph}px"></i><b style="left:${Math.min(pw - 34, Math.max(34, cx))}px;top:${ph + 4}px">${showDay(cursor.d)}</b>`;
+  // no sample on screen: offer the last one before it
+  let prev = -1;
+  if (focusOn && r && !visible) focusSegs.forEach((s, i) => { if (s && s.to < r.from && (prev < 0 || s.to > focusSegs[prev].to)) prev = i; });
+  $('prev').hidden = prev < 0;
+  if (prev >= 0) { $('prev').dataset.i = prev; $('prev').textContent = '‹ Last sample ' + wib(focus.spans[prev][0]).slice(0, 8); }
+  $('latest').hidden = !r || (r.to >= data.candles.length - 2 && r.from < data.candles.length - 1);
 }
 const redrawFocus = () => { if (!focusFrame) focusFrame = requestAnimationFrame(drawFocus); };
-ts.subscribeVisibleLogicalRangeChange(redrawFocus);
-new ResizeObserver(redrawFocus).observe(el);
+$('prev').addEventListener('click', () => { touched = true; showSpan(focusSegs[+$('prev').dataset.i]); });
+$('latest').addEventListener('click', () => homeView());
 window.addEventListener('storage', e => {
+  if (e.key === 'cg.cursor') { if (loadCursor()) showBar(cursor.i); redrawFocus(); return; }
   if (e.key !== 'cg.focus') return;
-  loadFocus(); redrawFocus(); updateLegend();
-  // the report sits below the chart: bring the chart back on screen for a clicked row
-  if (scrollFocus()) try { setFold(false); window.frameElement.style.scrollMarginTop = '64px'; window.frameElement.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch (err) {}
+  loadFocus(); drawBt(); redrawFocus(); updateLegend();
+  if (scrollFocus() && folded) setFold(false);        // a clicked row is worth seeing
 });
-loadFocus();
 
-// ---------------- Backtest: next dates of strong events ----------------
-// After an Astronomy · Backtest run, every event whose swing % is at least the
-// limit in the box under the indicator (default 70%) gets a ◆ on the bar of its
-// next occurrence (data.btNext holds all events; the limit filters them here).
-// Above the % sits the event's symbol (e.g. ☉☍♅). Several events on one bar
-// share a marker; the legend lists them when the crosshair is there.
-// Changing the limit is also sent to ChronoGaze (hidden bridge input), so the
-// "Tanggal kejadian berikutnya" table under the backtest uses the same limit.
+// ---------------- next dates of strong events ----------------
+// Every event whose swing % is at least the limit in the indicator row gets a line on the bar of its next date and a ◆
+// in the Events lane. Changing the limit is also sent to ChronoGaze, so the list of next dates uses the same one.
 const PLANET_SYM = { Sun: '☉', Moon: '☽', Mercury: '☿', Venus: '♀', Mars: '♂', Jupiter: '♃',
                      Saturn: '♄', Uranus: '♅', Neptune: '♆', Pluto: '♇' };
 const ASPECT_SYM = { Conjunction: '☌', Sextile: '✶', Square: '□', Trine: '△', Opposition: '☍' };
@@ -419,44 +398,30 @@ function eventSym(name) {
   return w.map(pl).join('');
 }
 const symText = s => [...s].map(c => c + (/[\u2600-\u26FF\u2190-\u21FF]/.test(c) ? VS : '')).join('');
-const btAll = new Map();
-for (const m of data.btNext || []) {
-  const i = barOf(m.date);
-  if (i < 0) continue;
-  const t = allTimes[i];
-  if (!btAll.has(t)) btAll.set(t, []);
-  btAll.get(t).push(m);
-}
-const btSeries = chart.addLineSeries({
-  priceScaleId: 'btnext', color: 'rgba(0,0,0,0)', lineVisible: false,
-  lastValueVisible: false, priceLineVisible: false, crosshairMarkerVisible: false,
-});
-chart.priceScale('btnext').applyOptions({ visible: false, scaleMargins: { top: 0.16, bottom: 0.8 } });
-const btPoints = allTimes.filter(t => btAll.has(t));
-btSeries.setData(btPoints.map(t => ({ time: t, value: 0 })));
+const barIndex = t => { const i = firstBarFrom(t); return i >= 0 && allTimes[i] === t ? i : -1; };
 const clampPct = v => Math.min(100, Math.max(0, Math.round((+v || 0) * 10) / 10));
-let btMin = clampPct(data.btNextMin ?? 70);
-let btByTime = new Map(), btTimes = [], btMarkers = [];
-function buildBt() {
-  btByTime = new Map();
-  for (const [t, ms] of btAll) {
-    const keep = ms.filter(m => m.pct >= btMin).sort((a, b) => b.pct - a.pct);
-    if (keep.length) btByTime.set(t, keep);
-  }
-  btTimes = btPoints.filter(t => btByTime.has(t));
-  btMarkers = [];
-  for (const t of btTimes) {
-    const ms = btByTime.get(t);
-    // aboveBar markers stack upwards: the % first (next to the arrow), the symbol above it
-    btMarkers.push({ time: t, position: 'aboveBar', color: '#c77dff', shape: 'arrowDown',
-      text: `◆ ${ms[0].pct.toLocaleString('id-ID', { maximumFractionDigits: 1 })}%` + (ms.length > 1 ? ` +${ms.length - 1}` : '') });
-    btMarkers.push({ time: t, position: 'aboveBar', color: '#c77dff', shape: 'circle', size: 0,
-      text: ms.map(m => symText(eventSym(m.event))).join('  ') });
-  }
+let btNext = [], btMin = 70, btByTime = new Map(), btFirst = [], btOn = true;
+function loadBt(next, min) {
+  btNext = next;
+  if (min !== undefined) btMin = clampPct(min);
+  const inp = document.querySelector('[data-opt="btnext"]');
+  if (inp && inp !== document.activeElement) inp.value = btMin;
+  buildBt();
 }
-buildBt();
-let btOn = true;
-function drawBt() { btSeries.setMarkers(btOn ? btMarkers : []); }
+function buildBt() {                                  // events of one bar share a line and a mark, the strongest first
+  btByTime = new Map(); btFirst = [];
+  for (const m of btNext) {
+    if (m.pct < btMin) continue;
+    const i = barOf(m.date);
+    btFirst.push({ ...m, i });
+    if (i < 0) continue;
+    if (!btByTime.has(allTimes[i])) btByTime.set(allTimes[i], []);
+    btByTime.get(allTimes[i]).push(m);
+  }
+  btByTime.forEach(ms => ms.sort((a, b) => b.pct - a.pct));
+  btFirst.sort((a, b) => (a.date + a.time < b.date + b.time ? -1 : 1));
+}
+function drawBt() { redrawTg(); redrawLanes(); }
 function sendBtMin(v) { sendBridge(`BTMIN:${v}`); }
 function sendBridge(msg) {
   // same hidden input the Calendar uses; ChronoGaze reruns with the new value
@@ -470,135 +435,209 @@ function sendBridge(msg) {
   inp.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true }));
 }
 
-// ---------------- legend ----------------
-const byTime = new Map(data.candles.map((c, i) => [JSON.stringify(c.time), i]));
-const legend = document.getElementById('legend'), lg = document.getElementById('lg'), wrap = document.getElementById('wrap');
-const fmt = idPrice;
-let volOn = true, moonOn = true;
-function showLegend(i) {
-  const c = data.candles[i], v = data.volumes[i];
-  const chg = i > 0 ? (c.close / data.candles[i-1].close - 1) * 100 : 0;
-  const col = c.close >= c.open ? THEME.up : THEME.down;
-  lg.innerHTML = `<span class="x"><span class="k">O</span> <span style="color:${col}">${fmt(c.open)}</span>` +
-    `<span class="k">H</span> <span style="color:${col}">${fmt(c.high)}</span>` +
-    `<span class="k">L</span> <span style="color:${col}">${fmt(c.low)}</span></span>` +
-    `<span class="k">C</span> <span style="color:${col}">${fmt(c.close)}</span>` +
-    `<span style="color:${col}"> (${idPct(chg)})</span>` +
-    (volOn ? `<span class="x"><span class="k">Vol</span> ${fmt(v.value)}</span>` : '');
+// ---------------- lanes above the dates: Sun, Moon, Events ----------------
+const LANE = 19;
+let sunOn = true, moonOn = true, laneFrame = 0;
+const laneList = () => [sunOn && data.sunSegs.length && 'sun', moonOn && data.moonMarkers.length && 'moon', btOn && btNext.length && 'evt'].filter(Boolean);
+const lanesH = () => laneList().length * LANE;
+const moonAt = data.moonMarkers.map(m => ({ i: barIndex(m.time), full: m.id.startsWith('FULL'), at: m.id.split('|')[1] }));
+const todayBar = data.candles.length - 1;
+function drawLanes() {
+  laneFrame = 0;
+  const pw = plotW(), r = ts.getVisibleLogicalRange(), list = laneList();
+  lanes.style.bottom = ts.height() + 'px';
+  scalebar.style.right = (el.clientWidth - pw + 6) + 'px';
+  scalebar.style.bottom = (ts.height() + list.length * LANE + 4) + 'px';
+  if (!r) return;
+  const half = ts.options().barSpacing / 2, X = i => ts.logicalToCoordinate(i);
+  const body = { sun: () => data.sunSegs.map((s, k) => {
+    if (s.to + 0.5 < r.from || s.from - 0.5 > r.to) return '';
+    const a = Math.max(0, X(s.from) - half), b = Math.min(pw, X(s.to) + half), w = b - a;
+    if (w < 1) return '';
+    const info = data.sunInfo[s.sign] || {};
+    return `<div class="z${s.from <= todayBar && s.to >= todayBar ? ' now' : ''}" data-sun="${k}" aria-label="Sun in ${esc(s.sign)}" style="left:${a + .5}px;width:${w - 1}px">` +
+      (w > 14 ? `<b>${info.symbol || '?'}&#xFE0E;</b>` : '') + (w > 84 ? esc(s.sign) : '') + '</div>';
+  }).join(''), moon: () => {
+    let last = -99, out = '';
+    moonAt.forEach((m, k) => {
+      if (m.i < r.from || m.i > r.to) return;
+      const x = X(m.i);
+      if (x - last < 13) return;                      // zoomed out: no pile of circles
+      last = x;
+      out += `<div class="m${m.full ? ' full' : ''}" data-moon="${k}" style="left:${x}px"></div>`;
+    });
+    return out;
+  }, evt: () => {
+    let out = '';
+    for (const t of btByTime.keys()) { const i = barIndex(t); if (i >= r.from && i <= r.to) out += `<div class="e" data-t="${esc(t)}" style="left:${X(i)}px"></div>`; }
+    const k = btFirst.findIndex(m => m.i < 0 || m.i > r.to);
+    if (k >= 0) {
+      const m = btFirst[k], text = `Next: ${showDay(m.date)}  ${pct1(m.pct)}%`;
+      out += m.i < 0 ? `<span class="nx" data-far="${k}">${text}</span>` : `<button type="button" class="nx" data-far="${k}">${text}  ›</button>`;
+    }
+    return out;
+  } };
+  const name = { sun: 'Sun', moon: 'Moon', evt: 'Events' };
+  lanes.innerHTML = list.map(k => `<div class="lane"><div class="in" style="width:${pw}px">${body[k]()}</div><small style="width:${el.clientWidth - pw}px">${name[k]}</small></div>`).join('');
 }
-function updateLegend(p) {
-  const i = p && p.time !== undefined ? byTime.get(JSON.stringify(p.time)) : undefined;
-  showLegend(i !== undefined ? i : data.candles.length - 1);
-  const logical = p && p.logical !== undefined ? p.logical : data.candles.length - 1;
-  const s = sunOn ? sunAt(logical) : null;
-  if (s) lg.innerHTML += `<span class="x"><span class="k">Sun</span> ${(data.sunInfo[s.sign] || {}).symbol || ''}&#xFE0E; ${s.sign}</span>`;
-  const m = moonOn && p && p.time !== undefined ? moonByTime.get(p.time) : undefined;
-  if (m) lg.innerHTML += `<span class="k">${m[0] === 'FULL' ? '🌕 Full moon' : '🌑 New moon'}</span> ${m[1].slice(0, 16)} WIB`;
-  if (focusOn && focus) lg.innerHTML += `<div class="x" style="margin-top:3px;color:var(--accent2)">▮ Rincian: ${esc(focus.label)}</div>`;
-  // ◆ strong backtest events whose next occurrence falls on this bar
-  const bm = btOn && p && p.time !== undefined ? btByTime.get(p.time) : undefined;
-  if (bm) lg.innerHTML += `<div style="margin-top:3px;color:#c77dff">◆ ${bm.map(x =>
-    `${symText(eventSym(x.event))} ${esc(x.event)} ${x.time} WIB (${x.pct.toLocaleString('id-ID')}% swing)`).join(' · ')}</div>`;
+const redrawLanes = () => { if (!laneFrame) laneFrame = requestAnimationFrame(drawLanes); };
+// room for the lanes, the volume and the labels: the candles keep clear of them
+let margins = '';
+function layout() {
+  const h = Math.max(80, plotH()), low = Math.min(.5, lanesH() / h), top = Math.min(.25, 26 / h + .05);
+  const m = { top, bottom: Math.min(.7 - top, low + (volOn ? .16 : .06)) };
+  if (margins !== JSON.stringify([m, low])) {
+    margins = JSON.stringify([m, low]);
+    chart.priceScale('right').applyOptions({ scaleMargins: m });
+    chart.priceScale('vol').applyOptions({ scaleMargins: { top: Math.max(0, 1 - low - .15), bottom: low } });
+  }
+  redrawLanes(); redrawTg(); redrawFocus();
 }
-chart.subscribeCrosshairMove(updateLegend);
 
-// ---------------- indicator toggles ----------------
-// Every indicator on the chart is listed here with an eye button to show or
-// hide it. The choice is remembered in this browser.
-const EYE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z"/><circle cx="12" cy="12" r="3"/></svg>';
-const EYE_OFF = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z"/><circle cx="12" cy="12" r="3"/><path d="M3 3l18 18"/></svg>';
-// ---- swing indicators ----
-// "Swing ^ v" and "Denoised Swing" never show together: switching one on
-// switches the other off. Denoised Swing merges N candles into one (N set in
-// the box under it) and keeps only the swings that survive. "Mother Candle
-// Swing" adds an ⓘ to a swing bar whose next bar sits inside it.
-// The active choice is kept in localStorage ('cg.ind.*', 'cg.denoise.n'); the
-// Time Geometry tab listens for it and refills its swing dates.
+// ---------------- tooltips ----------------
+const dayName = d => WEEKDAYS[new Date(d.slice(0, 10) + 'T00:00:00Z').getUTCDay()];
+const barsAhead = i => { const n = i - todayBar; return n > 0 ? `, in ${n} ${INTRADAY ? 'bars' : PERIOD_TF ? 'candles' : 'trading days'}` : ''; };
+const daysTo = d => Math.round((Date.parse(d) - Date.parse(data.today)) / 864e5);
+const eventTip = m => `<b class="ev">${symText(eventSym(m.event))} ${esc(m.event)}</b> <span class="mu">${esc(m.kind)}</span><br>${dayName(m.date)} ${showDay(m.date)} ${m.time} WIB, in ${daysTo(m.date)} days` +
+  `<br>Swing ${pct1(m.pct)}% of ${m.samples} samples, high ${idNum(m.high, 0, 0)} / low ${idNum(m.low, 0, 0)}`;
+const tags = s => s ? esc(s.split(';').map(x => x.trim()).filter(Boolean).join(', ')) : '—';
+function showTip(html, x, y) {
+  tip.hidden = !html;
+  if (!html) return;
+  tip.innerHTML = html;
+  const w = tip.offsetWidth, h = tip.offsetHeight, W = box.clientWidth, H = box.clientHeight;
+  tip.style.left = Math.max(8, x + 16 + w > W - 8 ? x - w - 14 : x + 16) + 'px';
+  tip.style.top = Math.max(4, Math.min(H - h - 4, y + 14)) + 'px';
+}
+lanes.addEventListener('mouseover', e => {
+  const t = e.target.closest('[data-sun],[data-moon],[data-t],[data-far]');
+  if (!t) return;
+  const d = t.dataset;
+  let html = '';
+  if (d.sun !== undefined) {
+    const s = data.sunSegs[+d.sun], i = data.sunInfo[s.sign] || {};
+    html = `<b>${i.symbol || ''}&#xFE0E; Sun in ${esc(s.sign)}</b> <span class="mu">${esc(i.element || '')}</span><br>${wib(s.start)} to ${wib(s.end)} WIB` +
+      `<div class="lab">Favoured: bias and basket</div>${tags(i.bias)}<div class="lab">Favoured: 5-year winners</div>${tags(i.winners)}`;
+  } else if (d.moon !== undefined) { const m = moonAt[+d.moon]; html = `<b>${m.full ? 'Full Moon' : 'New Moon'}</b><br>${wib(m.at)} WIB`; }
+  else html = (d.far !== undefined ? [btFirst[+d.far]] : btByTime.get(INTRADAY ? +d.t : d.t) || []).slice(0, 6).map(eventTip).join('<hr>');
+  const a = t.getBoundingClientRect(), b = box.getBoundingClientRect();
+  showTip(html, Math.min(a.left + a.width / 2, plotW()) - b.left, a.top - b.top - tip.offsetHeight - 24);
+  tip.style.top = Math.max(4, a.top - b.top - tip.offsetHeight - 8) + 'px';
+});
+lanes.addEventListener('mouseout', () => { tip.hidden = true; });
+lanes.addEventListener('click', e => { const b = e.target.closest('button.nx'); if (b) { touched = true; showBar(btFirst[+b.dataset.far].i); } });
+// on the candles: the lines, the samples and the mother candles explain themselves
+function hoverTip(p) {
+  if (!p || !p.point || p.point.x > plotW() || p.point.y > plotH() - lanesH()) { if (!lanes.matches(':hover')) tip.hidden = true; return; }
+  const { x, y } = p.point, near = l => l.x !== null && Math.abs(l.x - x) < 5;
+  const t = tgOn && tgLines.find(near), ev = btOn && evLines.find(near), i = Math.round(p.logical ?? -1);
+  let html = '';
+  if (t) html = `<b class="${t.rank === 1 ? 'au' : 'tl'}">#${t.rank} swing ${t.kind}</b>${t.near ? ' <span class="mu">nearest</span>' : ''}<br>${dayName(t.d)} ${showDay(t.d)}${barsAhead(t.i)}` +
+    `<br>Score ${idNum(t.score, 0, 2)}${t.hits ? ` from ${t.hits} hits` : ''}`;
+  if (ev) html += (html ? '<hr>' : '') + ev.ms.slice(0, 6).map(eventTip).join('<hr>') + (ev.ms.length > 6 ? `<br><span class="mu">and ${ev.ms.length - 6} more</span>` : '');
+  if (!html && focusOn && focus) {
+    const k = sampleAt(i);
+    if (k >= 0) { const [a, b] = focus.spans[k]; html = `<b>${esc(focus.label)}</b><br>${wib(a)}${a === b ? '' : ' to ' + wib(b)}${focus.notes && focus.notes[k] ? '<br>' + esc(focus.notes[k]) : ''}`; }
+  }
+  if (!html && motherOn && motherSet.has(i) && y < (candle.priceToCoordinate(shownHigh(i)) ?? 0)) html = '<b>Mother candle</b><br>The next bar sits inside this one';
+  showTip(html, x, y);
+}
+const shownHigh = i => pctBase ? data.candles[i].high * 100 / pctBase : data.candles[i].high;
+const sampleAt = i => { let k = focus && focus.sel !== null && focusSegs[focus.sel] && i >= focusSegs[focus.sel].from && i <= focusSegs[focus.sel].to ? focus.sel : -1;
+  return k >= 0 ? k : focusSegs.findIndex(s => s && i >= s.from && i <= s.to); };
+chart.subscribeClick(p => {                           // a sample on the chart selects its row in the table
+  const k = focusOn && focus && p.logical !== undefined ? sampleAt(Math.round(p.logical)) : -1;
+  if (k >= 0 && k !== focus.sel) { focusSel = focus.spans[k].join() + focus.label; sendBridge('SMP:' + k); }
+});
+
+// ---------------- legend ----------------
+const legend = $('legend');
+let volOn = true;
+const signed = v => `<span class="${v < 0 ? 'dn' : 'up'}">${idPct(v)}</span>`;
+const change = i => i > 0 ? (data.candles[i].close / data.candles[i - 1].close - 1) * 100 : 0;
+const barDay = t => { const s = typeof t === 'string' ? t : new Date(t * 1000).toISOString().replace('T', ' ').slice(0, 16); return `${dayName(s)} ${showDay(s)}`; };
+function updateLegend(p) {
+  const on = p && p.point && p.logical !== undefined && p.logical !== null;
+  const i = on ? Math.max(0, Math.min(allTimes.length - 1, Math.round(p.logical))) : todayBar;
+  const c = data.candles[i];
+  const s = sunOn && data.sunSegs.find(s => i >= s.from && i <= s.to), m = moonOn && moonAt.find(m => m.i === i), ev = btOn && btByTime.get(allTimes[i]);
+  const row2 = [s && `Sun in ${s.sign}`, m && `${m.full ? 'Full Moon' : 'New Moon'} ${m.at.slice(11, 16)} WIB`, ev && ev.map(x => x.event).slice(0, 3).join(', ')].filter(Boolean).map(esc);
+  if (focusOn && focus) row2.push(`<span class="tl">Samples: ${esc(focus.label)}</span>`);
+  legend.innerHTML = `<b>${barDay(allTimes[i])}</b> ` + (c ? `O ${idPrice(c.open)} H ${idPrice(c.high)} L ${idPrice(c.low)} C ${idPrice(c.close)} ${signed(change(i))}` +
+      (volOn && data.volumes[i].value ? ` <span class="mu">Vol ${idVol(data.volumes[i].value)}</span>` : '') : `<span class="mu">no candle yet${barsAhead(i)}</span>`) +
+    `<br><span class="mu">${row2.join(' · ')}</span>`;
+}
+chart.subscribeCrosshairMove(p => { updateLegend(p); hoverTip(p); });
+
+// ---------------- indicators ----------------
+// One row of switches; the sample in each button looks like the thing on the chart. The choice is remembered in this
+// browser (localStorage 'cg.ind.*', 'cg.denoise.n'). "Swing" and "Denoised" never show together: Denoised merges N
+// candles into one and keeps only the swings that survive. Vibrational Dates listens and refills its swing dates.
+const SAMPLE = {
+  sun: '<rect x="1" y="4" width="14" height="8" rx="2" fill="var(--gold_soft)" stroke="var(--accent)"/>',
+  moon: '<circle cx="8" cy="8" r="5.5" fill="var(--bg)" stroke="var(--ink)"/><path d="M8 2.5a5.5 5.5 0 0 1 0 11z" fill="var(--ink)"/>',
+  swing: '<path d="M2.500 2.500h8L6.500 7.500z" fill="var(--accent)"/><path d="M5.500 14h8l-4-5z" fill="var(--accent2)"/>',
+  mother: '<circle cx="8" cy="8" r="6" fill="none" stroke="var(--ink)" stroke-width="1.3"/><path d="M8 7.200v4M8 4.600v.6" stroke="var(--ink)" stroke-width="1.5"/>',
+  btnext: '<path d="M8 0v16" stroke="var(--event)" stroke-width="1.5" stroke-dasharray="2 2"/><path d="M8 4l3.500 4-3.500 4-3.500-4z" fill="var(--event)"/>',
+  focus: '<rect x="4" y="1" width="8" height="14" fill="var(--accent2)" opacity=".45"/>',
+  tg: '<path d="M5 1v14" stroke="var(--accent)" stroke-width="2"/><path d="M11 1v14" stroke="var(--accent2)" stroke-width="1.5" stroke-dasharray="3 2.500"/>',
+  vol: '<path d="M3 15V9h2.500v6zM7 15V4h2.500v11zM11 15V7h2.500v8z" fill="var(--muted)"/>' };
 let swingOn = false, dswingOn = false, motherOn = false;
 const clampN = v => Math.min(data.denoiseMax, Math.max(1, Math.round(+v) || 1));
 let denoiseN = 1;
 const motherSet = new Set(data.mother);
 function applySwings() {
   const pts = swingOn ? data.swings['1'] : dswingOn ? data.swings[String(denoiseN)] : [];
-  const out = [];
-  for (const [i, k] of pts) {
-    const t = data.candles[i].time, hi = k === 'SH';
-    const pos = hi ? 'aboveBar' : 'belowBar';
-    // below a bar markers stack downwards, above a bar upwards: put ⓘ on the outside
-    const sym = { time: t, position: pos, color: hi ? THEME.accent : '#2196f3', shape: 'circle', size: 0, text: hi ? '^' : 'v' };
-    const info = { time: t, position: pos, color: THEME.ink, shape: 'circle', size: 0, text: 'ⓘ' };
-    out.push(sym);
-    if (motherOn && motherSet.has(i)) out.push(info);
+  const at = new Map(pts), out = [];
+  const bars = motherOn ? [...new Set([...at.keys(), ...data.mother])].sort((a, b) => a - b) : at.keys();
+  for (const i of bars) {
+    const t = data.candles[i].time, k = at.get(i), hi = k !== 'SL';
+    // markers above a bar stack upwards, below it downwards: ⓘ goes on the outside
+    if (k) out.push({ time: t, position: hi ? 'aboveBar' : 'belowBar', color: hi ? THEME.accent : THEME.accent2, shape: 'circle', size: 0, text: hi ? '▼' : '▲' });
+    if (motherOn && motherSet.has(i)) out.push({ time: t, position: hi ? 'aboveBar' : 'belowBar', color: THEME.ink, shape: 'circle', size: 0, text: 'ⓘ' });
   }
   candle.setMarkers(out);
 }
 const INDICATORS = [
-  { id: 'sun', name: 'Sun in Sign', def: true, apply: on => {
-    sunOn = on;
-    chart.applyOptions({ timeScale: { minimumHeight: on && data.sunSegs.length ? 48 : 0 } });
-    drawSun();
-  } },
-  { id: 'moon', name: 'Moon Phase', def: true, apply: on => { moonOn = on; moon.setMarkers(on ? data.moonMarkers : []); } },
-  { id: 'swing', name: 'Swing ^ v', def: true, excl: 'dswing', apply: on => { swingOn = on; applySwings(); } },
-  { id: 'dswing', name: 'Denoised Swing', def: false, excl: 'swing', apply: on => { dswingOn = on; applySwings(); } },
-  { id: 'mother', name: 'Mother Candle Swing', def: true, apply: on => { motherOn = on; applySwings(); } },
-  { id: 'btnext', name: 'Event Backtest', def: true, apply: on => { btOn = on; drawBt(); } },
-  { id: 'focus', name: 'Rincian Backtest', def: true, apply: on => { focusOn = on; redrawFocus(); } },
-  { id: 'tg', name: 'Top 5 Time Geometry', def: true, apply: on => { tgOn = on; redrawTg(); } },
-  { id: 'vol', name: 'Volume', def: true, apply: on => { volOn = on; vol.applyOptions({ visible: on }); } },
+  { id: 'sun', name: 'Sun in sign', tip: 'Which sign the Sun is in, with its sectors', def: true, apply: on => { sunOn = on; } },
+  { id: 'moon', name: 'Moon phase', tip: 'New and full moons', def: true, apply: on => { moonOn = on; } },
+  { id: 'swing', name: 'Swing', tip: 'Swing highs and lows', def: true, excl: 'dswing', apply: on => { swingOn = on; applySwings(); } },
+  { id: 'dswing', name: 'Denoised', tip: 'Only swings that survive merging every N candles into one', def: false, excl: 'swing', join: true, apply: on => { dswingOn = on; applySwings(); } },
+  { id: 'mother', name: 'Mother candle', tip: 'Bars whose next bar sits inside them', def: true, apply: on => { motherOn = on; applySwings(); } },
+  { id: 'btnext', name: 'Next events', tip: 'Future dates of events that often come with a swing', def: true, apply: on => { btOn = on; } },
+  { id: 'focus', name: 'Backtest samples', tip: 'Every time the selected event happened', def: true, apply: on => { focusOn = on; } },
+  { id: 'tg', name: 'Top 5 dates', tip: 'The five strongest Vibrational Dates', def: true, apply: on => { tgOn = on; } },
+  { id: 'vol', name: 'Volume', tip: 'Traded volume per bar', def: true, apply: on => { volOn = on; vol.applyOptions({ visible: on }); } },
 ];
 const store = {
   get: k => { try { return localStorage.getItem(k); } catch (e) { return null; } },
   set: (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} },
 };
 denoiseN = clampN(store.get('cg.denoise.n') || 1);
-const list = document.getElementById('indList');
-const setters = {};
+const list = $('inds'), setters = {};
 INDICATORS.forEach(ind => {
-  const btn = document.createElement('button');
-  btn.type = 'button';
-  btn.className = 'ind-row';
-  list.appendChild(btn);
-  let opt = null;
-  if (ind.id === 'dswing') {
-    opt = document.createElement('label');
-    opt.className = 'ind-opt';
-    opt.innerHTML = `Candle <input type="number" min="1" max="${data.denoiseMax}" step="1" value="${denoiseN}" ` +
-                    `title="Jumlah candle yang digabung jadi 1 (1–${data.denoiseMax})">`;
-    list.appendChild(opt);
-    const inp = opt.querySelector('input');
-    inp.addEventListener('change', () => {
-      denoiseN = clampN(inp.value); inp.value = denoiseN;
-      store.set('cg.denoise.n', String(denoiseN));
-      applySwings();
-    });
-  }
-  if (ind.id === 'btnext') {
-    opt = document.createElement('label');
-    opt.className = 'ind-opt';
-    opt.innerHTML = `Swing ≥ <input type="number" min="0" max="100" step="1" value="${btMin}" ` +
-                    `title="Event dengan % swing minimal ini yang ditandai ◆ (0–100)"> %`;
-    list.appendChild(opt);
-    const inp = opt.querySelector('input');
-    inp.addEventListener('change', () => {
-      btMin = clampPct(inp.value); inp.value = btMin;
-      buildBt(); drawBt(); updateLegend();
-      sendBtMin(btMin);
-    });
-  }
+  const cell = ind.join ? list.lastElementChild : list.appendChild(document.createElement('span'));
+  cell.classList.add('in1');
+  cell.insertAdjacentHTML('beforeend', `<button type="button" id="i-${ind.id}" title="${ind.tip}">` +
+    (ind.join ? '' : `<svg viewBox="0 0 16 16" aria-hidden="true">${SAMPLE[ind.id]}</svg>`) + `${ind.name}</button>` +
+    (ind.id === 'dswing' ? `<input type="number" data-opt="dswing" min="1" max="${data.denoiseMax}" step="1" value="${denoiseN}" aria-label="Candles merged into one" title="Candles merged into one (1 to ${data.denoiseMax})">` : '') +
+    (ind.id === 'btnext' ? `<span class="mu">≥</span><input type="number" data-opt="btnext" min="0" max="100" step="1" value="${btMin}" aria-label="Minimum % swing"><span class="mu">%</span>` : ''));
+  const btn = $('i-' + ind.id);
   const set = on => {
-    btn.classList.toggle('off', !on);
-    if (opt) opt.classList.toggle('off', !on);
     btn.setAttribute('aria-pressed', String(on));
-    btn.title = (on ? 'Sembunyikan ' : 'Tampilkan ') + ind.name;
-    btn.innerHTML = (on ? EYE : EYE_OFF) + `<span class="nm">${ind.name}</span>`;
+    cell.classList.toggle('on', !!cell.querySelector('[aria-pressed="true"]'));
     store.set('cg.ind.' + ind.id, on ? '1' : '0');
     if (on && ind.excl && setters[ind.excl] && setters[ind.excl].isOn()) setters[ind.excl].set(false);
     ind.apply(on);
-    updateLegend();
+    updateLegend(); layout();
   };
-  setters[ind.id] = { set, isOn: () => !btn.classList.contains('off') };
-  btn.addEventListener('click', () => set(btn.classList.contains('off')));
+  setters[ind.id] = { set, isOn: () => btn.getAttribute('aria-pressed') === 'true' };
+  btn.addEventListener('click', () => set(!setters[ind.id].isOn()));
+});
+list.addEventListener('change', e => {
+  const inp = e.target, id = inp.dataset.opt;
+  if (id === 'dswing') { inp.value = denoiseN = clampN(inp.value); store.set('cg.denoise.n', String(denoiseN)); setters.dswing.set(true); }
+  if (id === 'btnext') { inp.value = btMin = clampPct(inp.value); buildBt(); layout(); updateLegend(); sendBtMin(btMin); }
 });
 INDICATORS.forEach(ind => {
   const saved = store.get('cg.ind.' + ind.id);
@@ -673,69 +712,74 @@ if (logOn) rightScale.applyOptions({ mode: LightweightCharts.PriceScaleMode.Loga
 // Intraday buttons (only for a ticker with a TradingView symbol) make ChronoGaze fetch those candles.
 // Daily, weekly (Sunday-Saturday) or monthly (1st to month end) candles, merged by ChronoGaze
 // (shared/timeframe.py). Intraday data also gets a button for its own timeframe.
-const placeTf = () => {
-  const right = chart.priceScale('right').width() + 8, room = box.clientWidth - right - tfbar.offsetWidth - 24;
-  // never cut off at the left: on a very narrow chart the buttons reach over the price scale
-  tfbar.style.right = Math.max(2, Math.min(right, box.clientWidth - tfbar.offsetWidth - 4)) + 'px';
-  // the legend wraps beside the buttons, or goes under them when the chart is narrow
-  legend.style.maxWidth = (room > 230 ? room : box.clientWidth - right - 12) + 'px';
-  legend.style.top = room > 230 ? '8px' : (tfbar.offsetHeight + 10) + 'px';
-  sizeFrame();
-  redrawTg();
-};
-new ResizeObserver(() => requestAnimationFrame(placeTf)).observe(el);
-ts.subscribeVisibleLogicalRangeChange(() => requestAnimationFrame(placeTf));
-const TF_BTNS = (data.tfNative && data.tfNative !== 'D' ? [['', data.tfNative, 'Timeframe data asli (' + data.tfNative + ')']] : [])
-  .concat(Object.entries(data.tfIntraday || {}).map(([k, t]) => [k, t, t + ' dari TradingView; klik lagi untuk memperbarui']))
-  .concat([['D', 'D', 'Daily: 1 candle per hari'], ['W', 'W', 'Weekly: 1 candle per minggu (Minggu–Sabtu)'],
-           ['M', '1MO', 'Monthly: 1 candle per bulan (tanggal 1 – akhir bulan)']]);
+const TF_BTNS = (data.tfNative && data.tfNative !== 'D' ? [['', data.tfNative, 'The timeframe of the data (' + data.tfNative + ')']] : [])
+  .concat(Object.entries(data.tfIntraday || {}).map(([k, t]) => [k, t, t + ' candles from TradingView; click again to refresh']))
+  .concat([['D', 'D', 'Daily'], ['W', 'W', 'Weekly: Sunday to Saturday'],
+           ['M', '1MO', 'Monthly: the 1st to the end of the month']]);
 tfbar.innerHTML = TF_BTNS.map(([k, t, tip]) =>
   `<button type="button" data-tf="${k}" class="${(data.tf || '') === k ? 'on' : ''}" title="${esc(tip)}" ` +
-  `aria-pressed="${(data.tf || '') === k}">${esc(t)}</button>`).join('') +
-  '<button type="button" id="fold"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 15l6-6 6 6"/></svg> <span></span></button>';
+  `aria-pressed="${(data.tf || '') === k}">${esc(t)}</button>`).join('');
 tfbar.addEventListener('click', e => {
   const b = e.target.closest('button');
-  if (b && b.id === 'fold') { setFold(!folded); return; }
   if (!b || (b.classList.contains('on') && !(data.tfIntraday || {})[b.dataset.tf])) return;   // intraday: refresh
   tfbar.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
   sendBridge('TF:' + b.dataset.tf);
 });
 
-// ---------------- folded chart ----------------
-// "Hide chart" leaves one bar with the ticker, its price and the timeframes, so the tool below moves up. The page
-// changes the height of its frame, so nothing is calculated again; the choice is remembered in this browser.
+$('pxbtn').addEventListener('click', () => sendBridge('PX'));
+
+// ---------------- height of the chart ----------------
+// The page gives this frame its height through --ch on its root element: the grip and "Hide chart" set it there. The
+// height is remembered in this browser ('cg.ch', px; nothing = the page's own), and so is a hidden chart.
 let folded = false;
+const MIN_H = 240;
+let page = null;
+try { page = window.parent.document.documentElement; } catch (e) {}
+const maxH = () => Math.max(MIN_H, (window.parent.innerHeight || 800) - 220);
 function sizeFrame() {
-  // narrow screens: the ticker sits under the timeframe buttons, so the bar has two rows
-  wrap.style.setProperty('--bar', Math.max(44, legend.offsetTop + legend.offsetHeight + 8) + 'px');
-  // set on the page, not on the frame: Streamlit reuses frames for other tools, which would inherit the height
-  try {
-    const page = window.parent.document.documentElement.style;
-    if (folded) page.setProperty('--cg-chart-h', wrap.offsetHeight + 'px'); else page.removeProperty('--cg-chart-h');
-  } catch (e) {}
+  if (!page) return;
+  const own = +store.get('cg.ch') || 0;
+  let h = own ? Math.min(maxH(), Math.max(MIN_H, own)) : 0;
+  if (folded) h = $('head').offsetHeight + 4;
+  if (!pick.hidden) h = Math.max(h || wrap.clientHeight, 470);     // room for the ticker list
+  if (h) page.style.setProperty('--ch', h + 'px'); else page.style.removeProperty('--ch');
 }
+function setHeight(h) { store.set('cg.ch', h ? String(Math.round(Math.min(maxH(), Math.max(MIN_H, h)))) : ''); sizeFrame(); }
+const grip = $('grip');
+grip.addEventListener('pointerdown', e => {
+  const off = wrap.clientHeight - e.clientY;
+  const move = m => setHeight(m.clientY + off);
+  grip.setPointerCapture(e.pointerId);
+  grip.addEventListener('pointermove', move);
+  grip.addEventListener('lostpointercapture', () => grip.removeEventListener('pointermove', move), { once: true });
+});
+grip.addEventListener('dblclick', () => setHeight(0));
+grip.addEventListener('keydown', e => {
+  const d = { ArrowUp: -20, ArrowDown: 20 }[e.key];
+  if (d) { e.preventDefault(); setHeight(wrap.clientHeight + d); }
+});
 function setFold(on) {
   folded = on;
   wrap.classList.toggle('folded', on);
-  const b = document.getElementById('fold');
-  b.querySelector('span').textContent = on ? 'Show chart' : 'Hide chart';
-  b.title = on ? 'Show chart' : 'Hide chart';
-  b.setAttribute('aria-label', b.title);
-  b.setAttribute('aria-expanded', String(!on));
+  $('fold').textContent = on ? 'Show chart' : 'Hide chart';
+  $('fold').setAttribute('aria-expanded', String(!on));
   store.set('cg.chart.fold', on ? '1' : '0');
-  placeTf();
+  sizeFrame();
 }
+$('fold').addEventListener('click', () => setFold(!folded));
 
 // ---------------- ticker search ----------------
 // The ticker label opens it. Type a code or a name; Enter opens the first (or the marked) result. The choice goes to
 // ChronoGaze through the bridge, which loads the file and knows its market.
-const sym = document.getElementById('sym'), pick = document.getElementById('pick'), q = document.getElementById('q'),
-      cats = document.getElementById('cats'), res = document.getElementById('res');
+const sym = $('sym'), pick = $('pick'), q = $('q'), cats = $('cats'), res = $('res');
 const CATS = ['All', 'Stocks', 'Index', 'Commodities', 'Forex', 'Crypto'], MAX_ROWS = 50;
 let cat = 'All', hits = [], act = 0;
 sym.querySelector('span').textContent = data.title;
-document.getElementById('upl-tag').hidden = !data.uploaded;      // the market the user chose for the file
-document.getElementById('upl-tag').textContent = 'uploaded · ' + data.uploaded;
+$('upl-tag').hidden = !data.uploaded;                 // the market the user chose for the file
+$('upl-tag').textContent = 'uploaded · ' + data.uploaded;
+const known = data.uploaded ? null : data.tickers.find(t => t[0] === data.ticker);
+$('nm').textContent = [known && known[1], !data.uploaded && data.market].filter(Boolean).join(', ');
+$('px').innerHTML = `<b>${idPrice(data.candles[todayBar].close)}</b>${signed(change(todayBar))}`;
 function searchTickers(text) {
   const s = text.trim().toLowerCase();
   const bare = c => c.replace(/^\^/, '');                    // "jkse" finds ^JKSE
@@ -769,10 +813,6 @@ function openPick(on) {
   if (on === !pick.hidden) return;
   pick.hidden = !on;
   sym.setAttribute('aria-expanded', String(on));
-  wrap.classList.toggle('picking', on);
-  const top = legend.offsetTop + sym.offsetHeight + 6;
-  pick.style.top = top + 'px';
-  pick.style.maxHeight = `calc(100% - ${top + 8}px)`;
   sizeFrame();
   if (on) { q.value = ''; drawHits(); q.focus(); }
 }
@@ -793,7 +833,7 @@ sym.addEventListener('click', () => openPick(pick.hidden));
 q.addEventListener('input', drawHits);
 res.addEventListener('mousemove', e => { const r = e.target.closest('.row'); if (r && +r.dataset.i !== act) mark(+r.dataset.i); });
 res.addEventListener('click', e => { const r = e.target.closest('.row'); if (r) choose(+r.dataset.i); });
-document.getElementById('upl').addEventListener('click', () => { openPick(false); sendBridge('UPLOAD'); });
+$('upl').addEventListener('click', () => { openPick(false); sendBridge('UPLOAD'); });
 pick.addEventListener('keydown', e => {
   if (e.key === 'Escape') { openPick(false); sym.focus(); }
   else if (e.target !== q) return;
@@ -807,15 +847,27 @@ document.addEventListener('pointerdown', e => { if (!pick.contains(e.target) && 
 try { window.parent.document.addEventListener('pointerdown', () => { if (pick.isConnected) openPick(false); }, true); } catch (e) {}
 setFold(store.get('cg.chart.fold') === '1');
 
-// Start zoomed on the most recent ~150 bars plus the next few weeks.
-const n = data.candles.length;
-const ahead = Math.min(25, data.moonSeries.filter(x => !byTime.has(JSON.stringify(x.time))).length);
-// ...and far enough right to show the first ◆ backtest event mark.
-const firstBt = btTimes.length ? allTimes.indexOf(btTimes[0]) - n + 12 : 0;
-if (n > 150) ts.setVisibleLogicalRange({ from: n - 150, to: n + Math.max(5, ahead, firstBt) });
-else ts.fitContent();
-scrollFocus();   // redrawn chart (e.g. D / W / M): stay at the clicked row
+// ---------------- first view ----------------
+// The recent candles and the empty bars up to the last Top 5 date.
+let touched = false;
+for (const ev of ['pointerdown', 'wheel', 'touchstart']) el.addEventListener(ev, () => { touched = true; }, { capture: true, passive: true });
+function homeView() {
+  const n = data.candles.length, wide = plotW(), total = Math.max(30, wide / (wide > 700 ? 8.5 : 7));
+  const last = Math.max(0, ...tgLines.map(l => l.i - n + 1));
+  const ahead = Math.min(allTimes.length - n, Math.max(5, Math.min(Math.round(total * .4), last + 5)));
+  if (n > total) ts.setVisibleLogicalRange({ from: n + ahead - total, to: n + ahead });
+  else ts.fitContent();
+}
+loadTop5();
+loadFocus();
+for (const f of [redrawTg, redrawFocus, redrawLanes]) ts.subscribeVisibleLogicalRangeChange(f);
+ts.subscribeSizeChange(layout);
+new ResizeObserver(layout).observe(el);
+homeView();
+scrollFocus();                                        // redrawn chart (e.g. D / W / M): stay at the clicked row
 applyPct();
 syncScaleButtons();
-redrawSun();
+updateLegend();
+layout();
+document.fonts && document.fonts.ready.then(redrawTg);
 </script>

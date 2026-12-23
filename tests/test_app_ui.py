@@ -1,5 +1,7 @@
 """The whole app, run headless with Streamlit's AppTest. No network, and nothing written to db/."""
+import json
 import math
+import re
 from pathlib import Path
 
 import pandas as pd
@@ -154,6 +156,46 @@ def test_nothing_moves_the_chart_on_the_page(app):
     assert place() == first and loaded(at) == ("BBCA", "ihsg")
     go(at, "seeker")
     assert place() == first
+
+
+def tables(at):
+    """{key: what the browser gets} of every table on the page (shared/table.py)."""
+    found = {}
+    for e in at.get("bidi_component"):
+        d = json.loads(e.proto.json) if e.proto.json else {}
+        if "cols" in d:
+            found[re.search(r"tbl_(\w+)", e.proto.id)[1]] = d
+    return found
+
+
+def names(tab):
+    return [c["n"] for c in tab["cols"]]
+
+
+def state_sent(at):
+    """What the page under the chart last told the chart."""
+    page = [e.proto.srcdoc for e in at.get("iframe") if "'cg.focus'" in e.proto.srcdoc and "ChronoGaze main chart" not in e.proto.srcdoc][-1]
+    return json.loads(json.loads(re.search(r"setItem\('cg\.focus', (\".*\")\)", page)[1]))
+
+
+def test_price_data_opens_under_the_chart(app):
+    at = send(app().run(), "PX")
+    assert not at.exception
+    prices, df = tables(at)["prices"], at.session_state["df"]
+    assert names(prices) == ["Date", "Open", "High", "Low", "Close", "Volume"]
+    assert len(prices["rows"]) == len(df)                       # every bar, the newest first
+    assert prices["rows"][0][0][0] == f"{df['Date'].iloc[-1]:%d/%m/%y}" and prices["rows"][0][4][1] == df["Close"].iloc[-1]
+    assert has_chart(at)
+    go(at, "combo")
+    assert "prices" not in tables(at)
+
+
+def test_the_limit_of_next_events_does_not_reload_the_chart(app):
+    at = app().run()
+    first = chart_page(at)
+    assert state_sent(at)["min"] == 70
+    send(at, "BTMIN:62.5")
+    assert chart_page(at) == first and state_sent(at)["min"] == 62.5
 
 
 def test_status_line(app):

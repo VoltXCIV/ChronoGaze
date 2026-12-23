@@ -53,7 +53,7 @@ from shared.trend_update import (RETRY_MINUTES as TREND_RETRY, SCHEDULE as TREND
                                  update_trends as trend_update_run)
 from shared.tickers import DEFAULT_TICKER, find_ticker, ticker_list
 from shared.version import version_label
-from shared import sky, workspace
+from shared import sky, table, workspace
 from shared.theme import APP_CSS, CSS_VARS, FONT_LINK, TOKENS, page_css
 from shared.swing_detector import (TAG_SWING_HIGH, TAG_SWING_LOW, denoised_swings, mother_candle_mask,
                                    swing_moves, tag_bars)
@@ -333,6 +333,7 @@ def inject_before_first_script(html: str, payload: dict, name: str = "CHRONOGAZE
 LWC_URL = "https://unpkg.com/lightweight-charts@4.2.0/dist/lightweight-charts.standalone.production.js"
 CHART_HEIGHT = 640
 CHART_PAGE = ROOT / "modules" / "chart" / "chart.html"
+CHART_LINES = ROOT / "modules" / "chart" / "lines.js"
 
 st.set_page_config(page_title="ChronoGaze", page_icon=str(ROOT / "assets" / "logo-icon.png"), layout="wide")
 st.markdown(APP_CSS, unsafe_allow_html=True)
@@ -570,12 +571,13 @@ def bt_next_min() -> float:
 def backtest_next_marks(name: str) -> list[dict]:
     """Next dates of every event of this data's last backtest (enough samples), for the
     chart, which keeps those at or above its own % input:
-    [{"date": "YYYY-MM-DD", "time": "HH:MM", "event": ..., "pct": 94.7}, ...]."""
+    [{"date": "YYYY-MM-DD", "time": "HH:MM", "event", "kind", "pct": 94.7, "samples", "high", "low"}, ...]."""
     bt = st.session_state.get("backtest")
     if not bt or bt["name"] != name or bt.get("next") is None:
         return []
     return [{"date": r.date.strftime("%Y-%m-%d"), "time": r.time.strftime("%H:%M"),
-             "event": r.event, "pct": round(float(r.pct_swing), 1)} for r in visible_events(bt["next"]).itertuples()]
+             "event": r.event, "kind": r.kind, "pct": round(float(r.pct_swing), 1), "samples": int(r.samples),
+             "high": round(float(r.pct_high)), "low": round(float(r.pct_low))} for r in visible_events(bt["next"]).itertuples()]
 
 
 def strong_event_dates(summary: pd.DataFrame, min_samples: int) -> pd.DataFrame:
@@ -641,26 +643,29 @@ def render_chart(df: pd.DataFrame, title: str) -> None:
          "uploaded": MARKETS[st.session_state["market"]] if st.session_state.get("uploaded") else "",
          "swings": swings, "mother": mother.nonzero()[0].tolist(), "denoiseMax": DENOISE_MAX,
          "moonSeries": moon_series, "moonMarkers": moon_markers,
-         "sunSegs": sun_segs, "sunInfo": sun_info, "btNext": backtest_next_marks(st.session_state["name"]) if is_daily(df) else [], "btNextMin": bt_next_min(),
+         "sunSegs": sun_segs, "sunInfo": sun_info, "market": MARKETS[market], "today": f"{now_wib():%Y-%m-%d}",
          "tf": tf or ("D" if native == "D" else ""), "tfNative": native,
          "tfIntraday": INTRADAY if tv_symbol(st.session_state["name"]) else {}}
     ).replace("</", "<\\/")
     html = (CHART_PAGE.read_text(encoding="utf-8")
             .replace("__PAYLOAD__", payload)
-            .replace("__HEIGHT__", str(CHART_HEIGHT))
+            .replace("__LINES__", CHART_LINES.read_text(encoding="utf-8"))
             .replace("__FONTS__", FONT_LINK)
             .replace("__THEME__", CSS_VARS)
             .replace("__LWC_URL__", LWC_URL))
     components.html(html, height=CHART_HEIGHT)       # the workspace gives the frame its real height
 
 
-def send_chart_focus(focus: dict | None) -> None:
-    """Tell the chart above which candles to highlight: {"label", "spans": [[first, last] ...], "sel": index
-    of the clicked detail row or None}; None clears it.
+def send_chart_state(focus: dict | None = None) -> None:
+    """Tell the chart what the page under it shows. focus = {"label", "spans": [[first, last] ...], "notes": [text ...],
+    "sel": index of the clicked row or None}: the candles to mark; None marks nothing. The next dates of the backtest's
+    events, their % limit and the open page always go along.
 
-    It travels through sessionStorage ('cg.focus', this browser tab only), so the chart keeps its zoom and
-    is not sent again. A changed "sel" makes the chart scroll to that span."""
-    payload = json.dumps({"title": chart_name(), **(focus or {"spans": []})}).replace("</", "<\\/")
+    It travels through sessionStorage ('cg.focus', this browser tab only), so the chart keeps its zoom and is not sent
+    again. A changed "sel" makes the chart scroll to that span."""
+    marks = backtest_next_marks(st.session_state["name"]) if is_daily(st.session_state["df"]) else []
+    payload = json.dumps({"title": chart_name(), "view": st.session_state.get("nav_sel"), "next": marks, "min": bt_next_min(),
+                          **(focus or {"spans": []})}).replace("</", "<\\/")
     components.html(f"<script>try {{ sessionStorage.setItem('cg.focus', {json.dumps(payload)}); }} catch (e) {{}}</script>",
                     height=0)
     global focus_sent
@@ -1015,7 +1020,7 @@ def show_backtest_report(result: dict, run_id: int, name: str, df: pd.DataFrame)
         with tab:
             picks.append(show_sign_section(result, body, run_id, pip))
     pick = next((p for tab, p in zip(tabs, picks) if tab.open), None)
-    send_chart_focus(chart_focus(pick, m, df) if pick else None)
+    send_chart_state(chart_focus(pick, m, df) if pick else None)
 
 
 def chart_focus(pick: tuple[str, pd.DataFrame, int | None], meta: dict, df: pd.DataFrame) -> dict:
@@ -1345,18 +1350,18 @@ def render_combo() -> None:
         if intraday:
             st.info("Pencarian otomatis hanya untuk timeframe **Daily** ke atas. Di data intraday setiap rentang hampir "
                     "pasti memuat swing, jadi tidak ada yang bisa dibedakan dari kebetulan.")
-            send_chart_focus(None)
+            send_chart_state(None)
             return
         render_combo_search(df, name, bars, dict(kinds=list(used), target=target, orb=float(orb), phase_days=float(phase_days),
                                                  window=window, min_samples=min_samples), start, end, period, tf, ukey, unit)
         return
     if len(names) < 2:
         st.info("Pilih minimal 2 kejadian.")
-        send_chart_focus(None)
+        send_chart_state(None)
         return
     if end <= start:
         st.error("Tanggal akhir harus setelah tanggal mulai.")
-        send_chart_focus(None)
+        send_chart_state(None)
         return
     label = " + ".join(names)
     periods, components = combo_periods(tuple(names), float(orb), float(phase_days))
@@ -1366,7 +1371,7 @@ def render_combo() -> None:
         why = ("tidak pernah aktif bersamaan" if periods.empty else "tidak pernah aktif bersamaan di rentang data ini")
         st.warning(f"**{label}** {why}." + ("" if periods.empty else " Coba perbesar orb atau rentang data."))
         combo_next(periods)
-        send_chart_focus(None)
+        send_chart_state(None)
         return
     days = ((inside["end"] - inside["start"]) / pd.Timedelta(days=1)).mean()
     found = f"**{label}** terjadi **{len(inside)} kali** di rentang data ini, rata-rata {idn(days, '{:.1f}')} hari per kejadian."
@@ -1383,7 +1388,7 @@ def render_combo() -> None:
                 result = combo_backtest.evaluate_combo(bars(), periods, components, start, end, window, tf, min_samples)
         except Exception as exc:
             st.error(f"Backtest gagal: {exc}")
-            send_chart_focus(None)
+            send_chart_state(None)
             return
         st.session_state["combo"] = {"settings": settings, "result": result}
         st.session_state.setdefault("combo_tried", set()).add(settings)
@@ -1396,7 +1401,7 @@ def render_combo() -> None:
     combo_next(periods)
     if rows is None:   # not run yet: show where the combination happened
         rows = inside.assign(bar_start=inside["start"] - tf + pd.Timedelta(1, "ns"), bar_end=inside["end"])
-    send_chart_focus(chart_focus((label, rows, sel), meta, df) if len(rows) else None)
+    send_chart_state(chart_focus((label, rows, sel), meta, df) if len(rows) else None)
 
 
 def render_combo_search(df: pd.DataFrame, name: str, bars, opts: dict, start, end, period: int, tf: pd.Timedelta,
@@ -1407,7 +1412,7 @@ def render_combo_search(df: pd.DataFrame, name: str, bars, opts: dict, start, en
     st.session_state["combo_kept"]["combo_three"] = three
     if not opts["kinds"] or end <= start:
         st.info("Pilih minimal satu jenis kejadian." if not opts["kinds"] else "Tanggal akhir harus setelah tanggal mulai.")
-        send_chart_focus(None)
+        send_chart_state(None)
         return
     st.caption("Semua pasangan diuji di 70% data terlama. Yang bagus lalu dites di 30% data terbaru, yang tidak ikut "
                "dipakai untuk memilih.")
@@ -1421,19 +1426,19 @@ def render_combo_search(df: pd.DataFrame, name: str, bars, opts: dict, start, en
         except Exception as exc:
             bar.empty()
             st.error(f"Pencarian gagal: {exc}")
-            send_chart_focus(None)
+            send_chart_state(None)
             return
         bar.empty()
         st.session_state["combo_search"] = {"settings": settings, "found": found}
     done = st.session_state.get("combo_search")
     if not done or done["settings"] != settings:
-        send_chart_focus(None)
+        send_chart_state(None)
         return
     m, table = done["found"]["meta"], done["found"]["table"]
     st.divider()
     if not m["tried"]:
         st.warning("Tidak ada kombinasi dengan sampel cukup. Turunkan minimal sampel atau perbesar rentang data.")
-        send_chart_focus(None)
+        send_chart_state(None)
         return
     luck = (f"{idn(m['tried'], '{:,}')} pasangan diuji, **{m['candidates']} terlihat bagus**. Dari kebetulan saja biasanya "
             f"muncul {m['chance_mean']:.0f} (rentang wajar {m['chance_low']:.0f}–{m['chance_high']:.0f}).")
@@ -1454,7 +1459,7 @@ def render_combo_search(df: pd.DataFrame, name: str, bars, opts: dict, start, en
     st.caption(note + "Kejadian yang aktif kurang dari 5 kali di rentang data (mis. Pluto in Capricorn) tidak ikut, "
                "karena hanya menandai satu masa tertentu.")
     if table.empty:
-        send_chart_focus(None)
+        send_chart_state(None)
         return
     shown = table.head(COMBO_ROWS)
     change = m["target"] == "change"
@@ -1477,7 +1482,7 @@ def render_combo_search(df: pd.DataFrame, name: str, bars, opts: dict, start, en
                        .to_csv(index=False).encode("utf-8"), file_name=f"kombinasi_{name}.csv", mime="text/csv", key="combo_csv")
     cells = ev.selection.cells
     if not cells or int(cells[0][0]) >= len(shown):
-        send_chart_focus(None)
+        send_chart_state(None)
         return
     names = shown["names"].iloc[int(cells[0][0])]
     label = " + ".join(names)
@@ -1490,7 +1495,7 @@ def render_combo_search(df: pd.DataFrame, name: str, bars, opts: dict, start, en
     result = st.session_state["combo_one"]["result"]
     rows, sel = show_combo_report(result, label, name, unit, one, searched=True)
     combo_next(combo_periods(tuple(names), opts["orb"], opts["phase_days"])[0])
-    send_chart_focus(chart_focus((label, rows, sel), result["meta"], df) if len(rows) else None)
+    send_chart_state(chart_focus((label, rows, sel), result["meta"], df) if len(rows) else None)
 
 
 def show_combo_report(result: dict, label: str, name: str, unit: str, settings: tuple,
@@ -2940,6 +2945,7 @@ def market_dialog(row: dict) -> None:
 
 
 def _nav_select(view: str) -> None:
+    st.session_state["show_prices"] = False
     st.session_state["nav_sel"] = view
 
 
@@ -2947,6 +2953,7 @@ def _nav_group(group: str) -> None:
     """A group opens the page last used in it, its first one the first time."""
     views = [view for _, view in dict(NAV_GROUPS)[group]]
     last = st.session_state.get("nav_last", {}).get(group)
+    st.session_state["show_prices"] = False
     st.session_state["nav_sel"] = last if last in views else views[0]
 
 
@@ -2997,11 +3004,15 @@ def on_bridge() -> None:
 
 def handle_message(text: str) -> None:
     """What the chart and the Calendar wrote into the bridge input as "message|nonce":
-    LOAD:<ticker> and UPLOAD (the chart's ticker label), TF:<timeframe> and BTMIN:<percent> (chart), or a stock code
+    LOAD:<ticker> and UPLOAD (the chart's ticker label), TF:<timeframe>, BTMIN:<percent>, PX (price table) and
+    SMP:<n> (a sample clicked on the chart, row n of the open table), or a stock code
     (an Emiten chip in the Calendar: download that stock's full daily history or update it, load it and open
     Event Backtest). Anything else is ignored."""
     import re
     message = text.split("|")[0].strip()
+    if message == "PX":
+        st.session_state["show_prices"] = not st.session_state.get("show_prices")
+        return
     if message == "UPLOAD":
         st.session_state["dialog"] = "upload"
         return
@@ -3065,7 +3076,7 @@ with st.container(key="cg_load"):        # always there, so a loader or a messag
         # the administrator changed the BEI holidays: chart and calculations start again without them
         show_loaded(st.session_state["raw_df"], st.session_state["name"], st.session_state["market"])
 
-st.markdown(workspace.WORK_CSS, unsafe_allow_html=True)
+st.markdown(workspace.WORK_CSS + table.TABLE_CSS, unsafe_allow_html=True)
 nav, nav_view, nav_view_label = top_nav()
 offstage = workspace.hidden()        # scripts and the bridge: needed by the browser, never seen
 with offstage, st.container(key="cg_bridge"):
@@ -3102,16 +3113,18 @@ def first_pick() -> None:
 
 
 def price_table(df: pd.DataFrame) -> None:
-    with st.expander("Lihat data tabel"):
-        prices = {c: "{:,.2f}" for c in ("Open", "High", "Low", "Close")}
-        # pandas Styler stops at 262,144 cells, so long (intraday) data shows its newest bars only
-        shown = df.drop(columns="Tag").iloc[::-1].head(TABLE_MAX_ROWS)
-        if len(df) > TABLE_MAX_ROWS:
-            st.caption(f"Menampilkan {idn(TABLE_MAX_ROWS, '{:,}')} bar terbaru dari {idn(len(df), '{:,}')} bar.")
-        st.dataframe(idn_styler(shown, {**prices, "Volume": "{:,.0f}"}),
-                     use_container_width=True, hide_index=True,
-                     column_config={"Date": st.column_config.DatetimeColumn(
-                         format="DD/MM/YY" if is_daily(df) else "DD/MM/YY HH:mm")})
+    """Every bar of the chart, newest first (the chart's "Price data" button)."""
+    shown = df.iloc[::-1]
+    clock = not is_daily(df)
+    with st.container(key="cg_act_px"):
+        if st.button(f"Back to {nav_view_label}", key="px_back", type="tertiary", icon=":material/arrow_back:"):
+            st.session_state["show_prices"] = False
+            st.rerun()
+    rows = [[(_dmy(d, clock), int(d.timestamp())), *((idn(p, "{:,.2f}"), p) for p in ohlc), (idn(v, "{:,.0f}"), v)]
+            for d, *ohlc, v in zip(shown["Date"], shown["Open"], shown["High"], shown["Low"], shown["Close"], shown["Volume"])]
+    with workspace.pane("px"):
+        table.table("prices", [table.col("Date"), *(table.col(c, "num") for c in ("Open", "High", "Low", "Close", "Volume"))], rows,
+                    title=f"Price data, {idn(len(df), '{:,}')} bars", csv=f"{chart_name()} prices")
 
 
 def render_dates() -> None:
@@ -3163,6 +3176,10 @@ def render_page(view: str) -> None:
             st.markdown(workspace.night(sky.full_sky(), f"{nav_view_label} is coming soon", "This tool is still being built."),
                         unsafe_allow_html=True)
         return
+    if st.session_state.get("show_prices") and show_chart and "df" in st.session_state:
+        with workspace.under():
+            price_table(st.session_state["df"])
+        return
     with workspace.under():      # pages that still use one panel
         match view:
             case "userlog": render_user_log()
@@ -3177,8 +3194,6 @@ def render_page(view: str) -> None:
                 st.markdown("#### Universe Backtest · ticker dan Tag yang dipengaruhi event astro")
                 show_universe()
             case _: render_astronomy(view)
-        if show_chart and "df" in st.session_state:
-            price_table(st.session_state["df"])
 
 
 with workspace.work():
@@ -3199,4 +3214,4 @@ with offstage:
         # swing indicator in the chart) still updates the lines.
         components.html(time_geometry_html(), height=0)
     if "df" in st.session_state and not focus_sent:   # no report on this page: nothing to highlight
-        send_chart_focus(None)
+        send_chart_state(None)

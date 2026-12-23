@@ -13,15 +13,13 @@ from pathlib import Path
 
 import streamlit as st
 
-from shared.theme import GOLD_SOFT, RAISED, TOKENS
+from shared.theme import GOLD_SOFT, PANEL, RAISED, THIN, TOKENS
 
 ROOT = Path(__file__).resolve().parent.parent
 SIDE_WIDTH = 392                 # px
 NARROW = 1000                    # px: one column below this
 _PARTS = ".st-key-cg_chart,.st-key-cg_under,.st-key-cg_side,.st-key-cg_tool"
 _WRAP = '[data-testid="stLayoutWrapper"],[data-testid="stVerticalBlock"]'
-THIN = "#3A3E5C"                 # hairlines inside the workspace
-PANEL = "#1F2135"                # the side panel, between page and card
 
 WORK_CSS = f"""<style>
 /* ---- page: no scrolling of its own on a laptop, every panel scrolls by itself ---- */
@@ -39,8 +37,8 @@ WORK_CSS = f"""<style>
 .st-key-cg_work :is({_WRAP}):not({_PARTS}):has(:is({_PARTS})) {{ display:contents !important; }}
 :is({_PARTS}) {{ height:100% !important; align-self:stretch; }}
 .st-key-cg_chart {{ grid-area:1/1; z-index:1; min-width:0; overflow:hidden; gap:0; }}
-.st-key-cg_under {{ grid-area:2/1; overflow:auto; min-width:0; min-height:0; background:{TOKENS["bg"]}; border-top:1px solid {THIN}; }}
-.st-key-cg_side {{ grid-area:1/2/3/3; overflow:auto; min-width:0; min-height:0; background:{PANEL}; border-left:1px solid {THIN}; }}
+.st-key-cg_under {{ grid-area:2/1; position:relative; overflow:auto; min-width:0; min-height:0; background:{TOKENS["bg"]}; border-top:1px solid {THIN}; }}
+.st-key-cg_side {{ grid-area:1/2/3/3; position:relative; overflow:auto; min-width:0; min-height:0; background:{PANEL}; border-left:1px solid {THIN}; }}
 .st-key-cg_tool {{ grid-area:1/1/3/3; min-width:0; min-height:0; overflow:hidden; }}
 .st-key-cg_work:not(:has(.st-key-cg_side)) .st-key-cg_under {{ grid-column:1/3; }}
 .st-key-cg_work:not(:has(.st-key-cg_side)) .st-key-cg_chart {{ grid-column:1/3; }}
@@ -51,6 +49,14 @@ WORK_CSS = f"""<style>
 :is(.st-key-cg_chart, .st-key-cg_tool) iframe {{ display:block; }}
 :is(.st-key-cg_under, .st-key-cg_side) {{ gap:0; flex-wrap:nowrap; scrollbar-color:{TOKENS["line"]} transparent; }}
 :is(.st-key-cg_under, .st-key-cg_side) > * {{ flex:none; }}
+/* a panel with a pane: only the pane scrolls */
+:is(.st-key-cg_under, .st-key-cg_side):has(> * > [class*="st-key-cg_pane_"]) {{ overflow:hidden; }}
+:is(.st-key-cg_under, .st-key-cg_side) > :has(> [class*="st-key-cg_pane_"]) {{ flex:1 1 0; min-height:0; }}
+[class*="st-key-cg_pane_"] {{ height:100%; overflow:auto; gap:0; flex-wrap:nowrap; scrollbar-color:{TOKENS["line"]} transparent; }}
+[class*="st-key-cg_pane_"] > * {{ flex:none; }}
+/* a button on the heading line of the table below it, left of its CSV button */
+.st-key-cg_work :has(> [class*="st-key-cg_act_"]) {{ position:absolute; right:78px; top:3px; z-index:3; width:auto; }}
+[class*="st-key-cg_act_"] button {{ min-height:0; padding:4px 8px; }} [class*="st-key-cg_act_"] button p {{ font-size:13px; }}
 
 /* ---- menu ---- */
 .st-key-cg_head {{ position:relative; display:grid !important; grid-template-columns:82px minmax(0,1fr); grid-template-rows:47px 38px; gap:0;
@@ -134,6 +140,11 @@ def side():
 def tool():
     """One HTML page as wide as the workspace; it leaves the chart's corner free itself."""
     return st.container(key="cg_tool")
+
+
+def pane(name: str):
+    """The part of a panel that scrolls, under tabs or a heading that stay in place."""
+    return st.container(key=f"cg_pane_{name}")
 
 
 def hidden():

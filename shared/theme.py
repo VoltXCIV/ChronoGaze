@@ -19,16 +19,19 @@ TOKENS = {
     "ink": "#EDEDF2",
     "muted": "#ABADBD",
     "on_accent": "#2A1D00",  # text on gold
+    "event": "#C79BFF",      # coming backtest events
 }
 RAISED = "#30334E"           # a surface on a card
 GOLD_SOFT, TEAL_SOFT = "#453A26", "#27424F"   # tinted backgrounds for gold and teal text
+THIN = "#3A3E5C"             # hairlines inside the workspace
+PANEL = "#1F2135"            # the side panel, between page and card
 
 FONT_URL = "https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap"
 FONT_LINK = f'<link rel="stylesheet" href="{FONT_URL}">'
 
 SCROLLBAR = f"scrollbar-color:{TOKENS['line']} transparent;"
 CSS_VARS = (":root{color-scheme:dark;" + SCROLLBAR + "".join(f"--{k}:{v};" for k, v in TOKENS.items())
-            + f"--hover:{RAISED};"
+            + f"--hover:{RAISED};--gold_soft:{GOLD_SOFT};--teal_soft:{TEAL_SOFT};--thin:{THIN};--panel:{PANEL};"
             '--sans:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif;'
             '--mono:"IBM Plex Mono",ui-monospace,Consolas,monospace;}')
 
