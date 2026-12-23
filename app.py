@@ -52,6 +52,7 @@ from shared.trend_update import (RETRY_MINUTES as TREND_RETRY, SCHEDULE as TREND
                                  progress as trend_progress, read_trends as read_tag_trends,
                                  update_trends as trend_update_run)
 from shared.version import version_label
+from shared.theme import APP_CSS, CSS_VARS, FONT_LINK, TOKENS, page_css
 from shared.swing_detector import (TAG_SWING_HIGH, TAG_SWING_LOW, denoised_swings, mother_candle_mask,
                                    swing_moves, tag_bars)
 
@@ -116,7 +117,7 @@ section.panel:has(#planets), section.panel:has(#timeInfo) { display:none !import
 # __SWINGS__ is replaced by the JSON from seeker_swing_payload() (or null).
 SEEKER_SWING_JS = r"""
 <style>
-.sg-hi{color:#c99400;font-weight:700}.sg-lo{color:#2196f3;font-weight:700}
+.sg-hi{color:var(--accent);font-weight:700}.sg-lo{color:#2196f3;font-weight:700}
 .sg-none{color:var(--muted)}td.sg-col{font-family:var(--sans);white-space:nowrap}
 </style>
 <script>
@@ -232,6 +233,7 @@ def proven_events() -> dict:
 
 def astronomy_view(html: str, page: str, css: str) -> str:
     """Add view CSS and the view's scripts; `page` is calendar, seeker, retrograde or calculator."""
+    html = html.replace("<style>", page_css("astronomy") + "\n<style>", 1)
     extra = f"<script>{ASTRO_PATCH_DATES}</script>"
     if page == "seeker":
         data = json.dumps(seeker_swing_payload()).replace("</", "<\\/")
@@ -313,7 +315,7 @@ def time_geometry_payload(df: pd.DataFrame, name: str, market: str, last_n: int)
 def time_geometry_html() -> str:
     """The Calculator page with the IHSG holidays, the backtest weights and, when data is
     loaded, the chart's swings injected."""
-    html = TIME_GEOMETRY_PAGE.read_text(encoding="utf-8")
+    html = TIME_GEOMETRY_PAGE.read_text(encoding="utf-8").replace("<style>", page_css("time_geometry") + "\n<style>", 1)
     # IHSG holidays come from db/ihsg_holidays.csv; the page has no holiday input.
     html = inject_before_first_script(html, load_ihsg_holidays(), "CHRONOGAZE_HOLIDAYS")
     weights = st.session_state.get("tg_weights")
@@ -335,6 +337,7 @@ CHART_HEIGHT = 640
 CHART_PAGE = ROOT / "modules" / "chart" / "chart.html"
 
 st.set_page_config(page_title="ChronoGaze Chart", layout="wide")
+st.markdown(APP_CSS, unsafe_allow_html=True)
 
 
 @st.cache_resource
@@ -386,7 +389,7 @@ def to_chart_records(df: pd.DataFrame) -> tuple[list[dict], list[dict]]:
         volumes.append({
             "time": t,
             "value": float(v),
-            "color": "rgba(38,166,154,0.5)" if c >= o else "rgba(239,83,80,0.5)",
+            "color": TOKENS["up" if c >= o else "down"] + "80",   # half transparent
         })
 
     return candles, volumes
@@ -551,7 +554,7 @@ def moon_records(df: pd.DataFrame, tf: str = "D", weekend=None) -> tuple[list[di
             moon_at.setdefault(at, []).append(row)
     series = [{"time": d, "value": 0} for d in bar_dates if d in moon_at]
     series += [{"time": d, "value": 0} if d in moon_at else {"time": d} for d in future_dates]
-    markers = [{"time": d, "position": "inBar", "color": "#d1d4dc", "shape": "circle", "size": 0,
+    markers = [{"time": d, "position": "inBar", "color": TOKENS["ink"], "shape": "circle", "size": 0,
                 "text": " ".join(EMOJI[r["Phase"]] for r in moon_at[d]),
                 "id": f"{moon_at[d][-1]['Phase']}|{moon_at[d][-1]['Local']}"}
                for d in sorted(moon_at)]
@@ -633,7 +636,7 @@ def render_chart(df: pd.DataFrame, title: str) -> None:
         moon_series = [{"time": int(t)} for t in future.values.astype("datetime64[s]").astype("int64")]
     sun_segs, sun_info = sun_sign_records(df, tf or "D", weekend)
     payload = json.dumps(
-        {"candles": candles, "volumes": volumes, "title": title,
+        {"candles": candles, "volumes": volumes, "title": title, "theme": TOKENS,
          "swings": swings, "mother": mother.nonzero()[0].tolist(), "denoiseMax": DENOISE_MAX,
          "moonSeries": moon_series, "moonMarkers": moon_markers,
          "sunSegs": sun_segs, "sunInfo": sun_info, "btNext": backtest_next_marks(st.session_state["name"]) if is_daily(df) else [], "btNextMin": bt_next_min(),
@@ -643,6 +646,8 @@ def render_chart(df: pd.DataFrame, title: str) -> None:
     html = (CHART_PAGE.read_text(encoding="utf-8")
             .replace("__PAYLOAD__", payload)
             .replace("__HEIGHT__", str(CHART_HEIGHT))
+            .replace("__FONTS__", FONT_LINK)
+            .replace("__THEME__", CSS_VARS)
             .replace("__LWC_URL__", LWC_URL))
     components.html(html, height=CHART_HEIGHT + 4)
 
@@ -934,19 +939,18 @@ def event_table(view: pd.DataFrame, max_height: int = 420) -> None:
         body.append("<tr>" + "".join(cells) + "</tr>")
     height = min(max_height, 62 + 33 * len(view))
     html = f"""<style>
-    :root{{--bg:#0E1117;--head:#1A1D26;--line:rgba(250,250,250,.10);--ink:#FAFAFA;--muted:rgba(250,250,250,.6);
-           --hover:rgba(250,250,250,.05);--pos:#5FD38D;--neg:#FF7B7B;--accent:#FF4B4B}}
-    html,body{{margin:0;background:var(--bg);color:var(--ink);font:14px "Source Sans Pro","Source Sans 3",system-ui,sans-serif}}
+    {CSS_VARS}
+    html,body{{margin:0;background:var(--bg);color:var(--ink);font:14px var(--sans)}}
     .wrap{{height:{height - 2}px;overflow:auto;border:1px solid var(--line);border-radius:8px}}
     table{{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}}
-    th{{position:sticky;top:0;background:var(--head);color:var(--muted);font-weight:600;font-size:13px;line-height:1.2;
+    th{{position:sticky;top:0;background:var(--card);color:var(--muted);font-weight:600;font-size:13px;line-height:1.2;
         padding:7px 8px;border-bottom:1px solid var(--line);cursor:pointer;user-select:none;vertical-align:bottom;white-space:nowrap}}
     th:hover{{color:var(--ink)}}
     th.txt{{text-align:left}} th.num{{text-align:right}}
     th .ar{{font-size:10px;margin-left:3px;color:var(--accent)}}
     td{{padding:6px 8px;border-bottom:1px solid var(--line);white-space:nowrap}}
-    td.num{{text-align:right}} td.ok{{text-align:center;color:var(--pos)}}
-    td.pos{{color:var(--pos)}} td.neg{{color:var(--neg)}}
+    td.num{{text-align:right}} td.ok{{text-align:center;color:var(--up)}}
+    td.pos{{color:var(--up)}} td.neg{{color:var(--down)}}
     tr:hover td{{background:var(--hover)}}
     </style>
     <div class="wrap"><table><thead><tr>{head}</tr></thead><tbody>{''.join(body)}</tbody></table></div>
@@ -2626,7 +2630,7 @@ def update_message(name: str, res) -> tuple[str, str]:
 
 LOADER_HTML = """<style>
 .cg-loader { position:fixed; inset:0; z-index:999999; display:flex; flex-direction:column; align-items:center;
-  justify-content:center; gap:22px; background:rgba(14,17,23,.55); backdrop-filter:blur(2px); }
+  justify-content:center; gap:22px; background:rgba(24,26,40,.6); backdrop-filter:blur(2px); }
 /* 3.4s loop: five coins fall one by one, each its own way, then the stack slides away as one */
 .cg-coins { position:relative; width:220px; height:150px; overflow:hidden; }
 .cg-stack { position:absolute; inset:0; animation:cg-slide 3.4s ease-in-out infinite; }

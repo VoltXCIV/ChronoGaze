@@ -1,0 +1,21 @@
+# Colours: the same as TOKENS in shared/theme.py (tests/test_theme.py checks it). Always dark.
+[theme]
+base = "dark"
+primaryColor = "#FCB315"
+backgroundColor = "#181A28"
+secondaryBackgroundColor = "#262940"
+textColor = "#EDEDF2"
+borderColor = "#4F5476"
+linkColor = "#61BCC1"
+greenColor = "#6CC08E"
+redColor = "#F07A88"
+baseRadius = "8px"
+font = "IBM Plex Sans:https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&display=swap, sans-serif"
+codeFont = "IBM Plex Mono:https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&display=swap, monospace"
+
+[theme.sidebar]
+backgroundColor = "#262940"
+secondaryBackgroundColor = "#181A28"
+
+[client]
+toolbarMode = "minimal"      # no Deploy button, no light/dark choice
