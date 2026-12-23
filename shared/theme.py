@@ -33,12 +33,8 @@ CSS_VARS = (":root{color-scheme:dark;" + SCROLLBAR + "".join(f"--{k}:{v};" for k
             '--mono:"IBM Plex Mono",ui-monospace,Consolas,monospace;}')
 
 APP_CSS = f"""<style>
-[data-testid="stMain"] [data-testid="stMainBlockContainer"] {{ padding-top:4rem; }}   /* just below Streamlit's 60px header */
 /* elements that only carry CSS take no room */
 [data-testid="stElementContainer"]:has(> .stMarkdown style) {{ position:absolute; }}
-/* the chart folds itself by setting --cg-chart-h on the page (modules/chart/chart.html) */
-.st-key-cg_chart [data-testid="stElementContainer"] {{ height:auto !important; flex:none !important; }}
-.st-key-cg_chart iframe {{ display:block; height:var(--cg-chart-h, 644px) !important; }}
 [data-testid="stBaseButton-primary"], [data-testid="stBaseButton-primaryFormSubmit"],
 [data-testid="stBaseButton-primary"]:is(:hover, :focus, :active),
 [data-testid="stBaseButton-primaryFormSubmit"]:is(:hover, :focus, :active) {{ color:{TOKENS["on_accent"]}; }}

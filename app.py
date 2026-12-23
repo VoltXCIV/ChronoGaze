@@ -53,7 +53,8 @@ from shared.trend_update import (RETRY_MINUTES as TREND_RETRY, SCHEDULE as TREND
                                  update_trends as trend_update_run)
 from shared.tickers import DEFAULT_TICKER, find_ticker, ticker_list
 from shared.version import version_label
-from shared.theme import APP_CSS, CSS_VARS, FONT_LINK, RAISED, TOKENS, page_css
+from shared import sky, workspace
+from shared.theme import APP_CSS, CSS_VARS, FONT_LINK, TOKENS, page_css
 from shared.swing_detector import (TAG_SWING_HIGH, TAG_SWING_LOW, denoised_swings, mother_candle_mask,
                                    swing_moves, tag_bars)
 
@@ -333,7 +334,7 @@ LWC_URL = "https://unpkg.com/lightweight-charts@4.2.0/dist/lightweight-charts.st
 CHART_HEIGHT = 640
 CHART_PAGE = ROOT / "modules" / "chart" / "chart.html"
 
-st.set_page_config(page_title="ChronoGaze Chart", layout="wide")
+st.set_page_config(page_title="ChronoGaze", page_icon=str(ROOT / "assets" / "logo-icon.png"), layout="wide")
 st.markdown(APP_CSS, unsafe_allow_html=True)
 
 
@@ -650,7 +651,7 @@ def render_chart(df: pd.DataFrame, title: str) -> None:
             .replace("__FONTS__", FONT_LINK)
             .replace("__THEME__", CSS_VARS)
             .replace("__LWC_URL__", LWC_URL))
-    components.html(html, height=CHART_HEIGHT + 4)
+    components.html(html, height=CHART_HEIGHT)       # the workspace gives the frame its real height
 
 
 def send_chart_focus(focus: dict | None) -> None:
@@ -2597,14 +2598,14 @@ def render_holidays() -> None:
 
 
 # ---------------------------------------------------------------- navigation
-# Sidebar navigation: a small heading per tool with its views below it, always open. The view keys are fixed (access
-# rules, the bridge and old links use them); the names are what the user reads.
+# Two rows above the chart: the groups, then the pages of the open group. The view keys are fixed (access rules, the
+# bridge and old links use them); the names are what the user reads.
 NAV_TIME_GEOMETRY, NAV_ASTRONOMY = TOOLS[0][0], TOOLS[1][0]
 TG_VIEWS = [("Vibrational Dates", "tg"), ("Weight Backtest", "tg_backtest")]
 NAV_GROUPS = [
     (NAV_TIME_GEOMETRY, TG_VIEWS),
     (NAV_ASTRONOMY, [(label, view) for label, view, _, _ in ASTRO_VIEWS if view_allowed(view)]),
-    ("More", [("Gann · Soon", "gann"), ("BaZi · Soon", "bazi")]),      # not built yet
+    ("More", [("Gann", "gann"), ("BaZi", "bazi")]),      # not built yet
 ]
 COMING_SOON = {"gann", "bazi"}
 if is_admin(auth_user):
@@ -2938,59 +2939,69 @@ def market_dialog(row: dict) -> None:
     st.rerun()
 
 
-NAV_CSS = f"""<style>
-.st-key-navtree {{ gap:2px; }}
-.cg-navhead {{ color:{TOKENS["muted"]}; font-size:12px; font-weight:600; margin:14px 0 20px 10px; }}   /* 16px of it only undoes Streamlit's own negative margin */
-.st-key-navtree button {{ justify-content:flex-start; border:none; border-left:3px solid transparent; border-radius:6px;
-  min-height:0; padding:6px 10px; color:{TOKENS["ink"]}; background:transparent; }}
-.st-key-navtree button > div {{ justify-content:flex-start; width:100%; }}
-.st-key-navtree button p {{ font-size:14px; }}
-.st-key-navtree button:hover {{ background:{RAISED}; color:{TOKENS["ink"]}; }}
-.st-key-navtree button[kind="secondary"] {{ background:{RAISED}; border-left-color:{TOKENS["accent"]}; color:{TOKENS["accent"]}; }}
-.st-key-navtree :is(.st-key-navc_gann, .st-key-navc_bazi) button {{ color:{TOKENS["muted"]}; }}
-</style>"""
-# On a phone the sidebar covers the page: close it once a menu item is chosen.
-CLOSE_SIDEBAR_JS = """<script>
-const page = window.parent, doc = page.document;
-if (!doc.cgCloseSidebar) {
-  doc.cgCloseSidebar = true;
-  doc.addEventListener('click', e => {
-    // the page's own timer: this script's frame may be gone by the time of the click
-    if (page.innerWidth < 768 && e.target.closest('[class*="st-key-navc_"] button'))
-      page.setTimeout(() => doc.querySelector('[data-testid="stSidebarCollapseButton"] button')?.click(), 60);
-  });
-}
-</script>"""
-
-
 def _nav_select(view: str) -> None:
     st.session_state["nav_sel"] = view
 
 
-def nav_tree() -> tuple[str, str, str]:
-    """The menu. Returns (tool, view key, view name) of the chosen page."""
-    st.markdown(NAV_CSS, unsafe_allow_html=True)
-    views = {view: (tool, label) for tool, items in NAV_GROUPS for label, view in items}
+def _nav_group(group: str) -> None:
+    """A group opens the page last used in it, its first one the first time."""
+    views = [view for _, view in dict(NAV_GROUPS)[group]]
+    last = st.session_state.get("nav_last", {}).get(group)
+    st.session_state["nav_sel"] = last if last in views else views[0]
+
+
+def top_nav() -> tuple[str, str, str]:
+    """The menu. Returns (group, view key, view name) of the open page."""
+    views = {view: (group, label) for group, items in NAV_GROUPS for label, view in items}
     sel = st.session_state.setdefault("nav_sel", "tg")
     if sel not in views:
         sel = st.session_state["nav_sel"] = "tg"
-    with st.container(key="navtree"):
-        for tool, items in NAV_GROUPS:
-            st.markdown(f'<div class="cg-navhead">{tool}</div>', unsafe_allow_html=True)
-            for label, view in items:
-                st.button(label, key=f"navc_{view}", width="stretch",
-                          type="secondary" if sel == view else "tertiary", on_click=_nav_select, args=(view,))
-    components.html(CLOSE_SIDEBAR_JS, height=0)
-    return views[sel][0], sel, views[sel][1]
+    group, name = views[sel]
+    st.session_state.setdefault("nav_last", {})[group] = sel
+    with st.container(key="cg_head"):
+        st.markdown(f'<div class="cg-logo"><img src="{workspace.picture("logo-small.webp")}" alt=""></div>{sky.strip_sky()}',
+                    unsafe_allow_html=True)
+        with st.container(key="cg_groups", horizontal=True):
+            st.markdown('<div class="cg-brand">ChronoGaze</div>', unsafe_allow_html=True, width="content")
+            for i, (label, _) in enumerate(NAV_GROUPS):
+                st.button(label, key=f"navg_{i}", type="primary" if label == group else "secondary",
+                          on_click=_nav_group, args=(label,))
+            with st.popover(auth_user, icon=":material/person:"):
+                st.button("Log out", key="logout", on_click=logout, type="tertiary")
+        with st.container(key="cg_pages", horizontal=True):
+            for label, view in dict(NAV_GROUPS)[group]:
+                st.button(label, key=f"navc_{view}", type="primary" if view == sel else "secondary",
+                          on_click=_nav_select, args=(view,))
+    return group, sel, name
+
+
+def status_line() -> None:
+    """How fresh the data is and which days are skipped, below the workspace."""
+    parts = []
+    if "df" in st.session_state:
+        df = st.session_state["df"]
+        parts.append(f"Data to {_dmy(df['Date'].iloc[-1], not is_daily(df))}")
+    parts.append(f"Next update {next_slot(now_wib().replace(tzinfo=None), DB_SCHEDULE):%H:%M} WIB")
+    if "df" in st.session_state and has_bei_holidays(st.session_state["name"], st.session_state["market"]):
+        parts.append("BEI holidays skipped")
+    parts.append(version_label())
+    st.markdown('<div class="cg-stat">' + "".join(f"<span>{html_escape(p)}</span>" for p in parts) + "</div>",
+                unsafe_allow_html=True)
 
 
 def on_bridge() -> None:
-    """Callback of the hidden bridge input, into which the chart and the Calendar write "message|nonce":
+    """Callback of the hidden bridge input. The message is handled by the run that follows, in its fixed place on the
+    page: what a callback draws (a loader) would push every element down and make the chart load again."""
+    st.session_state["bridge_message"] = str(st.session_state.get("cg_bridge_in", ""))
+
+
+def handle_message(text: str) -> None:
+    """What the chart and the Calendar wrote into the bridge input as "message|nonce":
     LOAD:<ticker> and UPLOAD (the chart's ticker label), TF:<timeframe> and BTMIN:<percent> (chart), or a stock code
     (an Emiten chip in the Calendar: download that stock's full daily history or update it, load it and open
     Event Backtest). Anything else is ignored."""
     import re
-    message = str(st.session_state.get("cg_bridge_in", "")).split("|")[0].strip()
+    message = text.split("|")[0].strip()
     if message == "UPLOAD":
         st.session_state["dialog"] = "upload"
         return
@@ -3034,9 +3045,6 @@ def on_bridge() -> None:
         st.session_state["nav_sel"] = "backtest"
 
 
-BRIDGE_CSS = "<style>.st-key-cg_bridge { display:none !important; }</style>"
-
-
 # Data loaded before the market choice existed: make the user load it again
 # rather than guess its market.
 if "df" in st.session_state and "market" not in st.session_state:
@@ -3045,21 +3053,23 @@ if "df" in st.session_state and "market" not in st.session_state:
 with st.container(key="cg_busy"):
     st.markdown(BUSY_HTML, unsafe_allow_html=True)
 
-# First page after signing in: IDX Composite. Once per session, so a failure is not tried again on every click.
-if "df" not in st.session_state and not st.session_state.get("first_load"):
-    st.session_state["first_load"] = True
-    choose_ticker(find_ticker(tickers(), DEFAULT_TICKER))
+with st.container(key="cg_load"):        # always there, so a loader or a message never moves what comes after it
+    if message := st.session_state.pop("bridge_message", None):
+        handle_message(message)
+    # First page after signing in: IDX Composite. Once per session, so a failure is not tried again on every click.
+    if "df" not in st.session_state and not st.session_state.get("first_load"):
+        st.session_state["first_load"] = True
+        choose_ticker(find_ticker(tickers(), DEFAULT_TICKER))
+    if ("df" in st.session_state and "raw_df" in st.session_state and st.session_state.get("holidays_seen") != holidays_version()
+            and has_bei_holidays(st.session_state["name"], st.session_state["market"])):
+        # the administrator changed the BEI holidays: chart and calculations start again without them
+        show_loaded(st.session_state["raw_df"], st.session_state["name"], st.session_state["market"])
 
-with st.sidebar:
-    st.markdown(BRIDGE_CSS, unsafe_allow_html=True)
-    lc, rc = st.columns([3, 2], vertical_alignment="center")
-    lc.caption(f"👤 {auth_user}")
-    rc.button("Logout", key="logout", on_click=logout, type="tertiary")
-    with st.container(key="cg_bridge"):
-        st.text_input("bridge", key="cg_bridge_in", on_change=on_bridge,
-                      label_visibility="collapsed")
-    nav, nav_view, nav_view_label = nav_tree()
-    st.caption(f"ChronoGaze {version_label()}")
+st.markdown(workspace.WORK_CSS, unsafe_allow_html=True)
+nav, nav_view, nav_view_label = top_nav()
+offstage = workspace.hidden()        # scripts and the bridge: needed by the browser, never seen
+with offstage, st.container(key="cg_bridge"):
+    st.text_input("bridge", key="cg_bridge_in", on_change=on_bridge, label_visibility="collapsed")
 
 if st.session_state.get("logged_view") != nav_view:   # one row per menu change, not per rerun
     st.session_state["logged_view"] = nav_view
@@ -3068,8 +3078,11 @@ if st.session_state.get("logged_view") != nav_view:   # one row per menu change,
 # ---------------------------------------------------------------- main
 focus_sent = False   # set when a backtest report told the chart what to highlight
 show_chart = nav_view not in CHARTLESS_VIEWS
-if "error" in st.session_state:
-    st.error(st.session_state["error"])
+with st.container(key="cg_msgs"):
+    if "error" in st.session_state:
+        st.error(st.session_state["error"])
+    if show_chart and (note := st.session_state.get("tf_note")):
+        st.caption(note)
 if notice := st.session_state.pop("notice", None):
     st.toast(notice, icon="⚠️", duration="long")
 match st.session_state.get("dialog"):
@@ -3077,29 +3090,18 @@ match st.session_state.get("dialog"):
         upload_dialog()
     case ("market", ticker) if row := find_ticker(tickers(), ticker):
         market_dialog(row)
-if not show_chart:
-    pass
-elif "df" not in st.session_state:
+
+
+def first_pick() -> None:
+    """No data at all (the first load failed): offer the tickers here, since there is no chart to pick one from."""
     st.title("ChronoGaze")
     st.write("Choose a ticker to start.")
     st.selectbox("Ticker", tickers(), index=None, key="first_pick", placeholder="Search code or name",
                  format_func=lambda r: f"{r['id']} · {r['name']}" if r["name"] else r["id"],
-                 on_change=lambda: choose_ticker(st.session_state["first_pick"]))
-else:
-    if ("raw_df" in st.session_state and st.session_state.get("holidays_seen") != holidays_version()
-            and has_bei_holidays(st.session_state["name"], st.session_state["market"])):
-        # the administrator changed the BEI holidays: chart and calculations start again without them
-        show_loaded(st.session_state["raw_df"], st.session_state["name"], st.session_state["market"])
-    df = st.session_state["df"]
-    with st.container(key="cg_chart"):
-        render_chart(df, chart_name())
-    if note := st.session_state.get("tf_note"):
-        st.caption(note)
-    if not (nav == NAV_TIME_GEOMETRY and nav_view == "tg") and view_allowed("tg"):
-        # The chart's Top 5 lines come from the Calculator (localStorage 'cg.tg.top5'). Off its own
-        # page the Calculator runs hidden, so a new score (new data, backtest weights, another
-        # swing indicator in the chart) still updates the lines.
-        components.html(time_geometry_html(), height=0)
+                 on_change=lambda: st.session_state.update(bridge_message=f"LOAD:{st.session_state['first_pick']['id']}"))
+
+
+def price_table(df: pd.DataFrame) -> None:
     with st.expander("Lihat data tabel"):
         prices = {c: "{:,.2f}" for c in ("Open", "High", "Low", "Close")}
         # pandas Styler stops at 262,144 cells, so long (intraday) data shows its newest bars only
@@ -3111,30 +3113,9 @@ else:
                      column_config={"Date": st.column_config.DatetimeColumn(
                          format="DD/MM/YY" if is_daily(df) else "DD/MM/YY HH:mm")})
 
-# ---------------------------------------------------------------- chosen tool
-if show_chart:
-    st.divider()
-page = TIME_GEOMETRY_PAGE if nav == NAV_TIME_GEOMETRY else ASTRONOMY_PAGE
-st.subheader(nav_view_label.removesuffix(" · Soon"))
-if not view_allowed(nav_view):   # reached without the menu (edited state, old link, role just changed)
-    log_activity("Akses ditolak", nav_view)
-    st.session_state["nav_sel"] = "tg"
-    st.error("⛔ Anda tidak punya akses ke halaman ini.")
-elif nav_view == "userlog":
-    render_user_log()
-elif nav_view == "accounts":
-    render_manage_account()
-elif nav_view == "database":
-    render_database()
-elif nav_view == "holidays":
-    render_holidays()
-elif nav_view in COMING_SOON:
-    st.info("This tool is not ready yet. It will open here when it is.")
-elif nav_view == "tg_backtest":
-    render_tg_backtest()
-elif not page.exists():
-    st.error(f"File tidak ditemukan: `{page}`")
-elif page == TIME_GEOMETRY_PAGE:
+
+def render_dates() -> None:
+    """Vibrational Dates: the Time Geometry page with the chart's swings filled in."""
     weights = st.session_state.get("tg_weights")
     if weights and st.session_state.pop("tg_weights_notice", False):
         unit = weights.get("unit", "hari")
@@ -3159,20 +3140,63 @@ elif page == TIME_GEOMETRY_PAGE:
                    "ulang setiap kali data di-load atau indikator swing diubah. Jarak dihitung per candle data "
                    "ini; " + future + (" Format waktu: DD-MM-YY HH:mm." if payload["intraday"] else ""))
     components.html(html, height=TOOL_HEIGHT, scrolling=True)
-else:
-    _, view, height, css = next(v for v in ASTRO_VIEWS if v[1] == nav_view)
-    if view == "backtest":
-        render_backtest()
-    elif view == "combo":
-        render_combo()
-    elif view == "universe":
-        st.markdown("#### Universe Backtest · ticker dan Tag yang dipengaruhi event astro")
-        show_universe()
-    else:
-        html = page.read_text(encoding="utf-8")
-        with loading("Memuat halaman…", delay=0.6):
-            view_html = astronomy_view(html, view, css)
-        components.html(view_html, height=height, scrolling=True)
 
-if "df" in st.session_state and not focus_sent:   # no report on this page: nothing to highlight
-    send_chart_focus(None)
+
+def render_astronomy(view: str) -> None:
+    _, _, height, css = next(v for v in ASTRO_VIEWS if v[1] == view)
+    html = ASTRONOMY_PAGE.read_text(encoding="utf-8")
+    with loading("Memuat halaman…", delay=0.6):
+        view_html = astronomy_view(html, view, css)
+    components.html(view_html, height=height, scrolling=True)
+
+
+def render_page(view: str) -> None:
+    """The panels of the open page."""
+    if not view_allowed(view):   # reached without the menu (edited state, old link, role just changed)
+        log_activity("Akses ditolak", view)
+        st.session_state["nav_sel"] = "tg"
+        with workspace.under():
+            st.error("⛔ Anda tidak punya akses ke halaman ini.")
+        return
+    if view in COMING_SOON:
+        with workspace.under():
+            st.markdown(workspace.night(sky.full_sky(), f"{nav_view_label} is coming soon", "This tool is still being built."),
+                        unsafe_allow_html=True)
+        return
+    with workspace.under():      # pages that still use one panel
+        match view:
+            case "userlog": render_user_log()
+            case "accounts": render_manage_account()
+            case "database": render_database()
+            case "holidays": render_holidays()
+            case "tg": render_dates()
+            case "tg_backtest": render_tg_backtest()
+            case "backtest": render_backtest()
+            case "combo": render_combo()
+            case "universe":
+                st.markdown("#### Universe Backtest · ticker dan Tag yang dipengaruhi event astro")
+                show_universe()
+            case _: render_astronomy(view)
+        if show_chart and "df" in st.session_state:
+            price_table(st.session_state["df"])
+
+
+with workspace.work():
+    if show_chart and "df" in st.session_state:
+        with workspace.chart():
+            render_chart(st.session_state["df"], chart_name())
+    if show_chart and "df" not in st.session_state:
+        with workspace.under():
+            first_pick()
+    else:
+        render_page(nav_view)
+status_line()
+
+with offstage:
+    if show_chart and "df" in st.session_state and nav_view != "tg" and view_allowed("tg"):
+        # The chart's Top 5 lines come from the Calculator (localStorage 'cg.tg.top5'). Off its own
+        # page the Calculator runs hidden, so a new score (new data, backtest weights, another
+        # swing indicator in the chart) still updates the lines.
+        components.html(time_geometry_html(), height=0)
+    if "df" in st.session_state and not focus_sent:   # no report on this page: nothing to highlight
+        send_chart_focus(None)

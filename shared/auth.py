@@ -36,7 +36,8 @@ import time
 from pathlib import Path
 
 from shared.activity_log import STATE_DIR, log_event, now_wib
-from shared.version import version_label
+from shared.sky import full_sky
+from shared.theme import TOKENS
 
 USERS_PATH = Path(__file__).resolve().parent.parent / "db" / "users.json"
 ITERATIONS = 260_000
@@ -330,10 +331,20 @@ def update_account(old: str, new: str, password: str | None = None, users_path: 
     return new
 
 
-LOGIN_CSS = """<style>
-[data-testid="stSidebar"], [data-testid="stSidebarCollapsedControl"], [data-testid="stHeader"], [data-testid="stToolbar"] { display: none; }
-[data-testid="stMain"] [data-testid="stMainBlockContainer"] { max-width: 380px; padding-top: 18vh; }
-.st-key-cg_dev_in { display: none !important; }
+LOGIN_CSS = f"""<style>
+[data-testid="stSidebar"], [data-testid="stSidebarCollapsedControl"], [data-testid="stHeader"], [data-testid="stToolbar"] {{ display:none; }}
+[data-testid="stMain"] {{ background:radial-gradient(120% 90% at 50% 45%, {TOKENS["card"]}, {TOKENS["bg"]} 62%); }}
+[data-testid="stMain"] [data-testid="stMainBlockContainer"] {{ position:relative; max-width:360px; padding:max(24px, calc(50dvh - 310px)) 20px 24px; }}
+[data-testid="stMainBlockContainer"] > [data-testid="stVerticalBlock"] {{ gap:0; }}
+[data-testid="stElementContainer"]:has(> .stMarkdown style) {{ position:absolute; }}
+.cg-sky {{ position:fixed; inset:0; width:100vw; height:100dvh; pointer-events:none; }}
+.cg-login {{ position:relative; text-align:center; padding-bottom:18px; }}
+.cg-login img {{ display:block; margin:0 auto 6px; width:210px; height:210px; }}
+.cg-login h1 {{ font-size:26px; font-weight:600; line-height:1.3; padding:0; margin:0; color:{TOKENS["accent"]}; }}
+[data-testid="stForm"] {{ position:relative; background:{TOKENS["card"]}; border-color:{TOKENS["line"]}; border-radius:8px; padding:18px; }}
+[data-testid="stForm"] label p {{ color:{TOKENS["muted"]}; }}
+[data-testid="stForm"] [data-baseweb="input"], [data-testid="stForm"] [data-baseweb="input"] * {{ background-color:{TOKENS["bg"]}; }}
+.st-key-cg_dev_in {{ display:none !important; }}
 </style>"""
 
 
@@ -349,17 +360,17 @@ def require_login() -> str:
         return user
 
     import streamlit.components.v1 as components
+    from shared.workspace import picture
 
     st.markdown(LOGIN_CSS, unsafe_allow_html=True)
     components.html(DEVICE_JS, height=0)
-    st.markdown("<h2 style='text-align:center;margin-bottom:0'>ChronoGaze</h2>"
-                f"<p style='text-align:center;opacity:.6;font-size:.85rem;margin:0 0 1rem'>{version_label()}</p>",
-                unsafe_allow_html=True)
+    st.markdown(f'{full_sky()}<div class="cg-login"><img src="{picture("logo-dial.webp")}" '
+                'alt="ChronoGaze logo: a telescope in front of a clock"><h1>ChronoGaze</h1></div>', unsafe_allow_html=True)
     with st.form("login", border=True):
         username = st.text_input("Username", autocomplete="username")
         password = st.text_input("Password", type="password", autocomplete="current-password")
         form_token = st.text_input("device", key="cg_dev_in", label_visibility="collapsed")
-        submitted = st.form_submit_button("Login", type="primary", width="stretch")
+        submitted = st.form_submit_button("Log in", type="primary", width="stretch")
 
     if submitted:
         name = username.strip()

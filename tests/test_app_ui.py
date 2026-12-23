@@ -10,9 +10,11 @@ from streamlit.testing.v1 import AppTest
 from shared import activity_log, auth, backtest, csv_loader, price_update, tg_backtest
 
 ROOT = Path(__file__).resolve().parent.parent
-MENU = ["Vibrational Dates", "Weight Backtest", "Calendar", "Aspect Seeker", "Retrograde", "Event Backtest",
-        "Combo Backtest", "Universe Backtest", "Sky Calculator", "Gann · Soon", "BaZi · Soon",
-        "User Log", "Accounts", "Database", "Holidays"]
+MENU = {"Time Geometry": {"tg": "Vibrational Dates", "tg_backtest": "Weight Backtest"},
+        "Astronomy": {"calendar": "Calendar", "seeker": "Aspect Seeker", "retrograde": "Retrograde", "backtest": "Event Backtest",
+                      "combo": "Combo Backtest", "universe": "Universe Backtest", "calculator": "Sky Calculator"},
+        "More": {"gann": "Gann", "bazi": "BaZi"},
+        "Administrator": {"userlog": "User Log", "accounts": "Accounts", "database": "Database", "holidays": "Holidays"}}
 
 
 @pytest.fixture
@@ -44,8 +46,19 @@ def app(monkeypatch, tmp_path):
     return make
 
 
-def nav(at):
-    return [b.label for b in at.button if (b.key or "").startswith("navc_")]
+def groups(at):
+    return [b.label for b in at.button if (b.key or "").startswith("navg_")]
+
+
+def pages(at):
+    return {b.key[5:]: b.label for b in at.button if (b.key or "").startswith("navc_")}
+
+
+def go(at, view):
+    """Open a page the way a user does: its group in the first row, then the page in the second."""
+    group = next(i for i, name in enumerate(groups(at)) if view in MENU[name])
+    click(at, f"navg_{group}")
+    return click(at, f"navc_{view}")
 
 
 def click(at, key):
@@ -61,30 +74,115 @@ def loaded(at):
     return at.session_state["name"], at.session_state["market"]
 
 
+def chart_page(at):
+    return next((e.proto.srcdoc for e in at.get("iframe") if "ChronoGaze main chart" in e.proto.srcdoc), None)
+
+
 def has_chart(at):
-    return any("ChronoGaze main chart" in e.proto.srcdoc for e in at.get("iframe"))
+    return chart_page(at) is not None
+
+
+def blocks(at, key):
+    """Containers of the page with this key (they become the CSS class st-key-<key>)."""
+    found = []
+
+    def walk(block):
+        for child in getattr(block, "children", {}).values():
+            if key in str(getattr(child.proto, "id", "")).split("-"):
+                found.append(child)
+            walk(child)
+    walk(at.main)
+    return found
+
+
+def test_login_page_shows_only_the_form(app):
+    at = app()
+    del at.session_state["auth_user"]
+    at.run()
+    assert not at.exception and not groups(at)
+    assert [t.label for t in at.text_input if t.key != "cg_dev_in"] == ["Username", "Password"]
+    assert [b.label for b in at.button] == ["Log in"]
+    assert any('class="cg-sky' in m.value and 'class="cg-login"' in m.value for m in at.markdown)
 
 
 def test_menu_names(app):
     at = app().run()
     assert not at.exception
-    assert nav(at) == MENU
+    assert groups(at) == list(MENU)
+    for i, name in enumerate(MENU):
+        click(at, f"navg_{i}")
+        assert not at.exception, name
+        assert pages(at) == MENU[name]
 
 
 def test_user_role_has_no_calendar_and_no_admin(app):
     at = app(auth.ROLE_USER).run()
     assert not at.exception
-    assert nav(at) == [n for n in MENU[:11] if n != "Calendar"]
+    assert groups(at) == list(MENU)[:3]
+    click(at, "navg_1")
+    assert pages(at) == {k: v for k, v in MENU["Astronomy"].items() if k != "calendar"}
+
+
+def test_a_group_reopens_the_page_last_used_in_it(app):
+    at = go(app().run(), "combo")
+    click(at, "navg_0")
+    assert at.session_state["nav_sel"] == "tg"
+    click(at, "navg_1")
+    assert at.session_state["nav_sel"] == "combo"
+
+
+def test_chart_is_the_same_frame_on_every_page(app):
+    at = app().run()
+    first = chart_page(at)
+    for view in [v for g in ("Time Geometry", "Astronomy") for v in MENU[g]]:
+        go(at, view)
+        assert not at.exception, view
+        assert chart_page(at) == first, view
+
+
+def test_nothing_moves_the_chart_on_the_page(app):
+    """Streamlit keeps a frame alive by its place in the page. A loader or a message must not change that place, or
+    the chart loads again and loses its zoom."""
+    at = app().run()
+
+    def place():
+        return [getattr(b, "key", None) or type(b).__name__ for b in at.main.children.values()]
+    first = place()
+    at.run()
+    assert place() == first                                     # the first run also showed a loader
+    send(at, "LOAD:BBCA")
+    assert place() == first and loaded(at) == ("BBCA", "ihsg")
+    go(at, "seeker")
+    assert place() == first
+
+
+def test_status_line(app):
+    at = app().run()
+    line = next(m.value for m in at.markdown if 'class="cg-stat"' in m.value)
+    assert "Data to " in line and "Next update " in line and "BEI holidays skipped" in line
+    line = next(m.value for m in send(at, "LOAD:EURUSD=X").markdown if 'class="cg-stat"' in m.value)
+    assert "BEI holidays" not in line
+
+
+def test_sky_only_where_there_is_no_data(app):
+    """Stars are dots: next to candles or in a table they would read as data."""
+    at = app().run()
+
+    def skies():
+        return [m.value for m in at.markdown if '<svg class="cg-sky' in m.value]
+    assert len(skies()) == 1 and "cg-strip" in skies()[0]        # only the quiet end of the menu rows
+    go(at, "gann")
+    assert any('class="cg-night"' in m for m in skies())
 
 
 def test_admin_and_soon_pages_have_no_chart(app):
     at = app().run()
     assert has_chart(at)
     for view in ("userlog", "accounts", "database", "holidays", "gann", "bazi"):
-        click(at, f"navc_{view}")
+        go(at, view)
         assert not at.exception, view
         assert not has_chart(at), view
-    click(at, "navc_tg")
+    go(at, "tg")
     assert has_chart(at)
 
 
