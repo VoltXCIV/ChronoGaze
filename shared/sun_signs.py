@@ -108,8 +108,9 @@ def sun_sign_segments(bar_times: list[pd.Timestamp], ingress: pd.DataFrame) -> l
     local = pd.to_datetime(ingress["Local"]).reset_index(drop=True)
     signs = ingress["Sign"].tolist()
     segs: list[dict] = []
-    for i, t in enumerate(bar_times):
-        k = int(local.searchsorted(t, side="right")) - 1   # last ingress <= t
+    # last ingress <= t, for all bars at once
+    at = local.searchsorted(pd.DatetimeIndex(bar_times), side="right") - 1 if len(bar_times) else []
+    for i, k in enumerate(int(x) for x in at):
         if k < 0:
             continue
         if segs and segs[-1]["_k"] == k:

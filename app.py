@@ -31,7 +31,8 @@ from shared.csv_loader import load_ohlc_csv
 from shared.ephemeris import DB_PATH as EPHEMERIS_DB, load_ephemeris
 from shared.candle_calendar import (PATTERN_DAYS as CANDLE_PATTERN_DAYS, future_candles, future_count, is_intraday,
                                     timeline as candle_timeline)
-from shared.market_holidays import load_ihsg_holidays, trades_on_weekends
+from shared.market_holidays import (holidays_version, load_ihsg_holidays, parse_dates, save_ihsg_holidays, trades_on_weekends,
+                                    trading_bars)
 from shared import instruments
 from shared.candle_calendar import market_days as market_days_of
 from shared.timeframe import TIMEFRAMES, future_period_dates, period_start, resample_ohlc
@@ -277,11 +278,18 @@ def load_buttons() -> str | None:
 DENOISE_MAX = 30
 
 
+@st.cache_resource(max_entries=12, show_spinner=False)
+def _swing_sets(high: bytes, low: bytes) -> dict[int, list[tuple[int, str]]]:
+    """Kept per price series: long intraday data takes seconds, and every click needs it several times.
+    The result is shared, so callers must not change it."""
+    h, lo = np.frombuffer(high), np.frombuffer(low)
+    regular = denoised_swings(h, lo, 1)
+    return {p: denoised_swings(h, lo, p, regular) for p in range(1, DENOISE_MAX + 1)}
+
+
 def swing_sets(df: pd.DataFrame) -> dict[int, list[tuple[int, str]]]:
     """Denoised swings for every period; period 1 is the regular Swing indicator."""
-    high = df["High"].to_numpy(dtype=float)
-    low = df["Low"].to_numpy(dtype=float)
-    return {p: denoised_swings(high, low, p) for p in range(1, DENOISE_MAX + 1)}
+    return _swing_sets(df["High"].to_numpy(dtype=float).tobytes(), df["Low"].to_numpy(dtype=float).tobytes())
 
 
 def time_geometry_payload(df: pd.DataFrame, name: str, market: str, last_n: int) -> dict:
@@ -347,7 +355,7 @@ auth_user = require_login()   # stops here with the login page until signed in
 # Role "User": fewer features. Read on every run, so a role change applies at the next click.
 LIMITED = role_of(auth_user) == ROLE_USER
 USER_HIDDEN_VIEWS = {"calendar"}                         # not in a User's menu, and refused if reached anyway
-ADMIN_VIEWS = {"userlog", "accounts", "database"}
+ADMIN_VIEWS = {"userlog", "accounts", "database", "holidays"}
 
 
 def visible_events(df: pd.DataFrame | None) -> pd.DataFrame | None:
@@ -459,6 +467,13 @@ def tv_symbol(name: str) -> str | None:
     return ticker_symbols(tag_db_mtime()).get(f"{name}.csv")
 
 
+def has_bei_holidays(name: str, market: str) -> bool:
+    """Whether BEI holidays apply: an Indonesian ticker (by its Tag DB symbol; a file without one by the
+    Load button used)."""
+    symbol = tv_symbol(name)
+    return symbol.startswith("IDX:") if symbol else market == "ihsg"
+
+
 def market_weekends(df: pd.DataFrame, name: str, market: str) -> bool:
     """Whether the market trades on Saturday or Sunday now."""
     return bool(market_days(df, name, market) & {5, 6})
@@ -468,7 +483,7 @@ def future_bar_dates(df: pd.DataFrame, tf: str = "D", weekend=None) -> list[str]
     """Empty bars after daily, weekly or monthly data, so future moons and signs have somewhere to sit.
 
     Daily: on the market's current trading days (`weekend`: a set of weekdays, or a bool; by default
-    read from the data). Weekly: every Sunday. Monthly: every 1st.
+    read from the data), without the BEI holidays for an Indonesian ticker. Weekly: every Sunday. Monthly: every 1st.
     """
     last = df["Date"].iloc[-1]
     end = max(pd.Timestamp.today().normalize(), last) + pd.Timedelta(days=MOON_FUTURE_DAYS)
@@ -476,7 +491,9 @@ def future_bar_dates(df: pd.DataFrame, tf: str = "D", weekend=None) -> list[str]
         return [d.strftime("%Y-%m-%d") for d in future_period_dates(last, end, tf)]
     days = market_days_of(weekend) if weekend is not None else instruments.trading_days("", None, df["Date"])
     future = pd.date_range(last + pd.Timedelta(days=1), end, freq="D")
-    return future[future.day_of_week.isin(list(days))].strftime("%Y-%m-%d").tolist()
+    closed = (set(load_ihsg_holidays())
+              if has_bei_holidays(st.session_state.get("name", ""), st.session_state.get("market", "")) else set())
+    return [d for d in future[future.day_of_week.isin(list(days))].strftime("%Y-%m-%d") if d not in closed]
 
 
 @st.cache_data
@@ -2176,6 +2193,8 @@ def run_astro_tested(entries: list[dict]) -> None:
                 if not is_daily(data):
                     skipped.append(ticker)
                     continue
+                if e.get("symbol", "").startswith("IDX:"):
+                    data = trading_bars(data)
                 if is_idx_stock(e.get("symbol", "")):
                     data = traded_bars(data)
                 rows += astro_tested.backtest_ticker(data, ticker, e.get("symbol", ""), tested_at, eph=eph)
@@ -2508,6 +2527,77 @@ def render_database() -> None:
         render_db_download()
 
 
+def _traded_days(dates: list[str]) -> list[str]:
+    """Those of `dates` on which IDX Composite moved: the exchange was open."""
+    path = DATA_DIR / "^JKSE.csv"
+    if not path.exists():
+        return []
+    df = load_ohlc_csv(path)
+    return sorted(set(df.loc[df["High"] != df["Low"], "Date"].dt.strftime("%Y-%m-%d")) & set(dates))
+
+
+def _dmy_full(day: str) -> str:
+    return f"{day[8:10]}-{day[5:7]}-{day[:4]}"
+
+
+def render_holidays() -> None:
+    """Administrator view: the BEI holidays (db/ihsg_holidays.csv). See shared/market_holidays.py."""
+    if not is_admin(auth_user):
+        st.error("Menu ini hanya untuk administrator.")
+        return
+    st.caption("Khusus saham Indonesia dan IHSG. Tanggal di daftar ini tidak tampil di chart dan tidak ikut dihitung di "
+               "backtest, Time Geometry, dan trend. Data harga asli tidak diubah: kalau tanggalnya dihapus dari daftar, "
+               "bar-nya muncul lagi. Sabtu dan Minggu tidak perlu diisi.")
+    saved = load_ihsg_holidays()
+    if msg := st.session_state.pop("holidays_msg", None):
+        st.success(msg)
+        st.session_state.pop("holidays_text", None)      # saved: start with an empty box
+    with st.form("holidays_add"):
+        text = st.text_area("Tambah tanggal libur (DD-MM-YYYY)", key="holidays_text", height=180,
+                            placeholder="Contoh:\n01-01-2027\n29-01-2027\n17-02-2027",
+                            help="Satu tanggal per baris, atau dipisah koma / spasi. Bisa ditempel langsung dari daftar.")
+        force = st.checkbox("Tetap simpan walaupun ada transaksi di tanggal itu", key="holidays_force")
+        if st.form_submit_button("💾 Simpan", type="primary"):
+            days, weekend, bad = parse_dates(text)
+            traded = [] if force else _traded_days(days)
+            new = [d for d in days if d not in saved]
+            if bad:
+                st.error(f"Belum disimpan. Tanggal ini tidak terbaca (format DD-MM-YYYY): {', '.join(bad[:20])}")
+            elif traded:
+                st.error("Belum disimpan. Di tanggal ini IHSG ada transaksinya, jadi kemungkinan salah ketik: "
+                         f"**{', '.join(map(_dmy_full, traded[:20]))}**. Kalau memang benar, centang "
+                         "**Tetap simpan** lalu simpan lagi.")
+            elif not days and not weekend:
+                st.warning("Belum ada tanggal yang diisi.")
+            else:
+                save_ihsg_holidays([*saved, *new])
+                log_activity("Libur bursa", f"tambah {len(new)}: {', '.join(map(_dmy_full, new[:10]))}")
+                st.session_state["holidays_msg"] = (
+                    f"{len(new)} tanggal ditambahkan."
+                    + (f" {len(days) - len(new)} sudah ada di daftar." if len(days) > len(new) else "")
+                    + (f" {len(weekend)} dilewati karena Sabtu/Minggu: {', '.join(weekend[:10])}." if weekend else ""))
+                st.rerun()
+    if not saved:
+        st.info("Daftar libur masih kosong.")
+        return
+    years = sorted({d[:4] for d in saved}, reverse=True)
+    year = st.selectbox("Tahun", ["Semua", *years], index=1, key="holidays_year")
+    shown = [d for d in saved if year in ("Semua", d[:4])]
+    st.caption(f"{len(shown)} tanggal" + (f" dari {len(saved)} di semua tahun" if len(shown) < len(saved) else ""))
+    names = ("Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu", "Minggu")
+    table = pd.DataFrame({"Hapus": False, "Tanggal": [_dmy_full(d) for d in shown],
+                          "Hari": [names[pd.Timestamp(d).day_of_week] for d in shown]})
+    edited = st.data_editor(table, hide_index=True, width="stretch", disabled=["Tanggal", "Hari"],
+                            key=f"holidays_ed_{year}_{holidays_version()}")
+    gone = [d for d, x in zip(shown, edited["Hapus"]) if x]
+    if st.button(f"🗑️ Hapus {len(gone)} tanggal dari daftar" if gone else "🗑️ Hapus yang dicentang",
+                 disabled=not gone, key="holidays_del"):
+        save_ihsg_holidays([d for d in load_ihsg_holidays() if d not in gone])
+        log_activity("Libur bursa", f"hapus {len(gone)}: {', '.join(map(_dmy_full, gone[:10]))}")
+        st.session_state["holidays_msg"] = f"{len(gone)} tanggal dihapus dari daftar."
+        st.rerun()
+
+
 # ---------------------------------------------------------------- navigation
 # Sidebar navigation: a tree with one folder per tool and its views below it.
 # Only the chosen view is drawn below the chart.
@@ -2523,7 +2613,7 @@ COMING_SOON = {"gann", "bazi"}
 if is_admin(auth_user):
     NAV_GROUPS.append(("admin", "🛡️ Administrator", [   # administrator only
         ("📜 User Log", "userlog"), ("👥 Manage Account", "accounts"),
-        ("🗄️ Database", "database")]))
+        ("🗄️ Database", "database"), ("📅 Libur Bursa", "holidays")]))
 
 
 def update_message(name: str, res) -> tuple[str, str]:
@@ -2688,6 +2778,8 @@ def show_timeframe(base: pd.DataFrame, name: str, market: str, tf: str) -> bool:
             st.session_state["tf_note"] = f"❌ Timeframe {INTRADAY[tf]} tidak bisa dibuka: {exc}."
             return False
         df = tag_bars(got.df)
+        if has_bei_holidays(name, market):
+            df = trading_bars(df)
         note = (f"🕒 {INTRADAY[tf]} dari TradingView **{got.symbol}**"
                 + (" (harga spot/CFD, bisa sedikit berbeda dari chart harian yang memakai futures)" if got.alternative else "")
                 + f" · {idn(len(df), '{:,}')} candle, {_dmy(df['Date'].iloc[0], True)} – {_dmy(df['Date'].iloc[-1], True)} WIB"
@@ -2704,7 +2796,11 @@ def show_timeframe(base: pd.DataFrame, name: str, market: str, tf: str) -> bool:
 
 
 def show_loaded(tagged: pd.DataFrame, name: str, market: str) -> None:
-    """Newly loaded data at the timeframe that was picked before, or as loaded when it has none."""
+    """Newly loaded data at the timeframe that was picked before, or as loaded when it has none. An
+    Indonesian ticker is shown and calculated without its bars on BEI holidays."""
+    st.session_state.update(raw_df=tagged, holidays_seen=holidays_version())
+    if has_bei_holidays(name, market):
+        tagged = trading_bars(tagged)
     if not show_timeframe(tagged, name, market, active_tf()):
         reason = st.session_state["tf_note"]
         show_timeframe(tagged, name, market, "")
@@ -2964,6 +3060,10 @@ if "df" not in st.session_state:
     st.write("Buka **📂 Load Data** di sidebar kiri, pilih file CSV, lalu klik "
              "**Load Saham IHSG** untuk emiten BEI atau **Load Komoditas Global** untuk emas, forex, crypto.")
 else:
+    if ("raw_df" in st.session_state and st.session_state.get("holidays_seen") != holidays_version()
+            and has_bei_holidays(st.session_state["name"], st.session_state["market"])):
+        # the administrator changed the BEI holidays: chart and calculations start again without them
+        show_loaded(st.session_state["raw_df"], st.session_state["name"], st.session_state["market"])
     df = st.session_state["df"]
     render_chart(df, chart_name())
     if note := st.session_state.get("tf_note"):
@@ -2998,6 +3098,8 @@ elif nav_view == "accounts":
     render_manage_account()
 elif nav_view == "database":
     render_database()
+elif nav_view == "holidays":
+    render_holidays()
 elif nav_view in COMING_SOON:
     st.markdown('<div style="display:flex;align-items:center;justify-content:center;min-height:420px">'
                 '<span style="font-size:64px;font-weight:700;letter-spacing:.02em;opacity:.75">Coming Soon</span>'
