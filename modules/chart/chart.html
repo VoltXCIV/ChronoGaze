@@ -97,7 +97,7 @@ __FONTS__
   .lane .e { position:absolute; top:5px; width:8px; height:8px; margin-left:-4px; background:var(--event); transform:rotate(45deg); pointer-events:auto; }
   .lane .nx { position:absolute; right:0; top:0; bottom:0; padding:0 6px; background:var(--bg); color:var(--event); font-size:11.5px; line-height:17px; pointer-events:auto; }
   .lane button.nx:hover { text-decoration:underline; }
-  #legend { position:absolute; left:10px; top:4px; z-index:3; max-width:calc(100% - 80px); pointer-events:none; font-size:12.5px; font-variant-numeric:tabular-nums;
+  #legend { position:absolute; left:4px; top:2px; padding:2px 6px; border-radius:4px; background:color-mix(in srgb, var(--bg) 78%, transparent); z-index:3; max-width:calc(100% - 80px); pointer-events:none; font-size:12.5px; font-variant-numeric:tabular-nums;
             text-shadow:0 0 3px var(--bg), 0 0 3px var(--bg), 0 0 6px var(--bg); }
   #legend b { font-weight:600; }
   .mu { color:var(--muted); } .up { color:var(--up); } .dn { color:var(--down); } .au { color:var(--accent); } .tl { color:var(--accent2); } .ev { color:var(--event); }
@@ -298,12 +298,22 @@ function candleOf(s) {
   while (lo < hi) { const m = (lo + hi) >> 1; if (data.candles[m].time <= v) lo = m + 1; else hi = m; }
   return Math.max(0, lo - 1);
 }
+// Aspect Seeker and Retrograde send moments of the sky, not candles, and also ones still to come (future: true):
+// from the first bar at or after the start to the last bar that has begun by the end; null when no bar is near
+function periodOf(s) {
+  const a = s[0].slice(0, 16), b = s[1].slice(0, 16), from = tgBarOf(a), one = a === b;
+  if (from < 0 || (from === 0 && tgBarOf(b) <= 0)) return null;
+  let to = one ? from : tgBarOf(b);
+  if (to < 0) to = allTimes.length - 1;
+  else if (!one && !PERIOD_TF && (INTRADAY ? allTimes[to] > Date.parse(b.replace(' ', 'T') + 'Z') / 1000 : allTimes[to] > b.slice(0, 10))) to--;
+  return { from, to: Math.max(from, to) };
+}
 function loadFocus() {
   let v = null;
   try { v = JSON.parse(sessionStorage.getItem('cg.focus') || 'null'); } catch (e) {}
   if (!v || v.title !== data.title) v = { spans: [], next: [] };
   focus = v.spans.length ? v : null;
-  focusSegs = focus ? focus.spans.map(s => s && { from: candleOf(s[0]), to: candleOf(s[1]) }) : [];
+  focusSegs = focus ? focus.spans.map(s => s && (focus.future ? periodOf(s) : { from: candleOf(s[0]), to: candleOf(s[1]) })) : [];
   loadBt(v.next || [], v.min);
   loadCursor(v.view);
 }

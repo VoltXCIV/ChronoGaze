@@ -72,104 +72,14 @@ TOOL_HEIGHT = 1100
 TABLE_MAX_ROWS = 20_000      # rows of the data table under the chart (Styler limit)
 TIME_GEOMETRY_PAGE = TOOLS[0][1]
 ASTRONOMY_PAGE = TOOLS[1][1]
-# Small scripts added to the Astronomy page (the page file itself is unchanged).
+# Scripts added to the Astronomy page: the date fields on every view, the rest on the view they are for.
 ASTRO_PATCH_DATES = (ASTRONOMY_PAGE.parent / "patch_dates.js").read_text(encoding="utf-8")
 ASTRO_PATCH_MOON_SECTORS = (ASTRONOMY_PAGE.parent / "patch_moon_sectors.js").read_text(encoding="utf-8")
 ASTRO_PATCH_RETROGRADE = (ASTRONOMY_PAGE.parent / "patch_retrograde.js").read_text(encoding="utf-8")
 ASTRO_PATCH_ASPECT_CALENDAR = (ASTRONOMY_PAGE.parent / "patch_aspect_calendar.js").read_text(encoding="utf-8")
-# Seeker: call the two pickers "Planet A" / "Planet B" instead of "Point A" / "Point B".
-SEEKER_LABELS_JS = ("<script>[['skA','Planet A'],['skB','Planet B']].forEach(([id,t])=>{"
-                    "const l=document.querySelector('label[for='+id+']');if(l)l.textContent=t;});</script>")
-
-# The Astronomy page is shown once per sub-tab, each time trimmed by CSS to one job.
-# The calculations still run in full; only what is displayed changes.
-_ASTRO_COMMON_CSS = """
-[hidden] { display:none !important; }  /* the artifact wrapper used to supply this */
-.side, footer { display:none !important; }
-.shell { grid-template-columns:1fr !important; }
-"""
-ASTRO_VIEWS = [
-    ("Calendar", "calendar", 1100, _ASTRO_COMMON_CSS + """
-#page-calculator, #page-seeker { display:none !important; }
-"""),
-    ("Aspect Seeker", "seeker", 900, _ASTRO_COMMON_CSS),
-    ("Retrograde", "retrograde", 900, _ASTRO_COMMON_CSS + """
-#page-calculator, #page-seeker { display:none !important; }
-"""),
-    ("Event Backtest", "backtest", 0, ""),   # native Streamlit, see render_backtest()
-    ("Combo Backtest", "combo", 0, ""),   # native, see render_combo()
-    ("Universe Backtest", "universe", 0, ""),     # native: the administrator's last Universe Backtest
-    ("Sky Calculator", "calculator", 1100, _ASTRO_COMMON_CSS + """
-#page-calculator > header, .hero,
-section.panel:has(#planets), section.panel:has(#timeInfo) { display:none !important; }
-.grid2 { grid-template-columns:1fr !important; }
-/* natal chart: keep only the Aspects table (and the minor-aspects toggle) */
-#horo > .sec-head, #horo .field:has(#hsys), #transitBtn, #horo .horo-grid,
-#horo > div:has(#placements), #transitWrap, #horoNote { display:none !important; }
-#horo::before { content:"Aspects"; font-family:var(--serif); font-size:26px; line-height:1.15; }
-/* order: moon phases, upcoming events, input, aspects */
-#page-calculator > .grid2 { order:1; }
-#page-calculator > section.panel:has(#events) { order:2; }
-#page-calculator > #ctl { order:3; position:static; }
-#page-calculator > #horo { order:4; }
-"""),
-]
-
-
-# Seeker: extra column telling whether a swing formed within ±1 calendar day of
-# each exact aspect date, and the move from that swing to the next one.
-# __SWINGS__ is replaced by the JSON from seeker_swing_payload() (or null).
-SEEKER_SWING_JS = r"""
-<style>
-.sg-hi{color:var(--accent);font-weight:700}.sg-lo{color:#2196f3;font-weight:700}
-.sg-none{color:var(--muted)}td.sg-col{font-family:var(--sans);white-space:nowrap}
-</style>
-<script>
-(function(){
-const SG = __SWINGS__;
-const MON = {Jan:0,Feb:1,Mar:2,Apr:3,May:4,Jun:5,Jul:6,Aug:7,Sep:8,Oct:9,Nov:10,Dec:11};
-const MNAME = Object.keys(MON);
-const tbl = document.getElementById('seekResults');
-const iso = (y,m,d) => new Date(Date.UTC(y,m,d)).toISOString().slice(0,10);
-const num = (x,dg) => x.toLocaleString('id-ID',{maximumFractionDigits:dg});
-const short = s => { const p=s.split('-'); return +p[2]+' '+MNAME[+p[1]-1]; };
-function describe(e){
-  const hi = e.type==='SH';
-  const head = `<span class="${hi?'sg-hi':'sg-lo'}">${hi?'^':'v'}</span> ${short(e.date)}`;
-  if(e.next_price==null) return head+` · <span class="sg-none">swing ${hi?'low':'high'} berikutnya belum terbentuk</span>`;
-  const sign = e.change>=0?'+':'−';
-  return head+` <b>${sign}${num(Math.abs(e.pct),2)}%</b> (${sign}${num(Math.abs(e.change),2)}) · ${e.bars} bar`;
-}
-function cellFor(y,m,d){
-  if(!SG) return '<span class="sg-none">No Data</span>';
-  const lo = iso(y,m,d-1), hi = iso(y,m,d+1);
-  const hits = SG.moves.filter(e => e.date>=lo && e.date<=hi);
-  if(hits.length) return hits.map(describe).join('<br>');
-  const covered = lo>=SG.first && hi<=SG.known_until;
-  return `<span class="sg-none">${covered?'No Effect':'No Data'}</span>`;
-}
-function decorate(){
-  const head = tbl.querySelector('thead tr');
-  if(!head || head.querySelector('.sg-col')) return;
-  // placed right after Date and Time so it is visible without scrolling sideways
-  head.cells[1].insertAdjacentHTML('afterend',
-    `<th class="l sg-col">Swing ±1 hari${SG?' · '+SG.name:''}</th>`);
-  tbl.querySelectorAll('tbody tr').forEach(tr => {
-    if(tr.cells.length < 2) return;   // "no aspect found" message row
-    const m = tr.cells[0].textContent.match(/(\d{1,2}) ([A-Z][a-z]{2}) (\d{4})/);
-    const html = m && (m[2] in MON) ? cellFor(+m[3], MON[m[2]], +m[1]) : '—';
-    tr.cells[1].insertAdjacentHTML('afterend', `<td class="l sg-col">${html}</td>`);
-  });
-  // column order: ... Swing | Planet A | Aspect | Planet B ... (the page puts Aspect first)
-  tbl.querySelectorAll('tr').forEach(tr => {
-    if(tr.cells.length > 4) tr.insertBefore(tr.cells[4], tr.cells[3]);
-  });
-}
-new MutationObserver(decorate).observe(tbl, {childList:true});
-decorate();
-})();
-</script>
-"""
+# Name and view of the pages of the Astronomy group, in the order of the menu.
+ASTRO_VIEWS = [("Calendar", "calendar"), ("Aspect Seeker", "seeker"), ("Retrograde", "retrograde"), ("Event Backtest", "backtest"),
+               ("Combo Backtest", "combo"), ("Universe Backtest", "universe"), ("Sky Calculator", "calculator")]
 
 
 def seeker_swing_payload() -> dict | None:
@@ -235,33 +145,41 @@ def proven_events() -> dict:
         return {}
 
 
-def astronomy_view(html: str, page: str, css: str) -> str:
-    """Add view CSS and the view's scripts; `page` is calendar, seeker, retrograde or calculator."""
-    html = html.replace("<style>", page_css("astronomy") + "\n<style>", 1)
-    extra = f"<script>{ASTRO_PATCH_DATES}</script>"
+def bei_closed() -> list[str]:
+    """BEI holidays for the Calendar, when they apply to the loaded data."""
+    if "df" not in st.session_state or not has_bei_holidays(st.session_state["name"], st.session_state["market"]):
+        return []
+    return [pd.Timestamp(d).strftime("%Y-%m-%d") for d in load_ihsg_holidays()]
+
+
+def retro_payload() -> dict | None:
+    """How the loaded data moved in the retrogrades of Mercury and Venus, from its last Event Backtest."""
+    bt = st.session_state.get("backtest")
+    if not bt or bt["name"] != st.session_state.get("name") or bt["result"]["retro"].empty:
+        return None
+    return {"name": bt["name"], "rows": retro_figures(bt["result"]["retro"], report_pip(bt["name"]))}
+
+
+def astronomy_view(page: str) -> str:
+    """The Astronomy page file as one view: calendar, seeker, retrograde or calculator, with the data it needs."""
+    mtime = tag_db_mtime()
+    data, script = {}, ""
     if page == "seeker":
-        data = json.dumps(seeker_swing_payload()).replace("</", "<\\/")
-        extra += SEEKER_SWING_JS.replace("__SWINGS__", data) + SEEKER_LABELS_JS
+        data = {"SWINGS": seeker_swing_payload()}
     elif page == "retrograde":
-        extra += f"<script>{ASTRO_PATCH_RETROGRADE}</script>"
+        data, script = {"RETRO": retro_payload()}, ASTRO_PATCH_RETROGRADE
     elif page == "calendar":
-        rules = json.dumps(planet_sign_tags(tag_db_mtime())).replace("</", "<\\/")
-        stocks = json.dumps(idx_tags(tag_db_mtime())).replace("</", "<\\/")
-        trends = json.dumps(stock_trends(tag_db_mtime())).replace("</", "<\\/")
-        moon = json.dumps(moon_sign_tags(tag_db_mtime())).replace("</", "<\\/")
-        sun = json.dumps(sun_sign_tags(tag_db_mtime())).replace("</", "<\\/")
-        proven = json.dumps(proven_events()).replace("</", "<\\/")
-        extra += f"<script>window.CHRONOGAZE_MOON_SIGNS={moon};window.CHRONOGAZE_SUN_SIGNS={sun};window.CHRONOGAZE_PROVEN={proven};"
-        extra += f"window.CHRONOGAZE_PLANET_SIGNS={rules};window.CHRONOGAZE_IDX={stocks};window.CHRONOGAZE_TRENDS={trends};{ASTRO_PATCH_ASPECT_CALENDAR}</script>"
-    elif not LIMITED:   # a User's Calculator has no Moon in Sign / favoured sectors box
-        sectors = json.dumps(moon_sign_tags(tag_db_mtime())).replace("</", "<\\/")
-        extra += f"<script>window.CHRONOGAZE_SECTORS={sectors};{ASTRO_PATCH_MOON_SECTORS}</script>"
-    if page in ("retrograde", "calendar"):   # own page, built by the patch; nothing to switch to
-        return html.replace("<style>", f"<style>{css}</style>\n<style>", 1) + extra
-    open_page = (f"<script>document.querySelector('.navbtn[data-page=\"{page}\"]').click();"
-                 + ("document.getElementById('skGo').click();" if page == "seeker" else "")
-                 + "window.scrollTo(0,0);</script>")
-    return html.replace("<style>", f"<style>{css}</style>\n<style>", 1) + extra + open_page
+        data = {"PLANET_SIGNS": planet_sign_tags(mtime), "MOON_SIGNS": moon_sign_tags(mtime), "SUN_SIGNS": sun_sign_tags(mtime),
+                "IDX": idx_tags(mtime), "TRENDS": stock_trends(mtime), "PROVEN": proven_events(), "CLOSED": bei_closed()}
+        script = ASTRO_PATCH_ASPECT_CALENDAR
+    elif not LIMITED:   # a User's Sky Calculator has no favoured sectors
+        data, script = {"SECTORS": moon_sign_tags(mtime)}, ASTRO_PATCH_MOON_SECTORS
+    given = f'window.CG_VIEW="{page}";' + "".join(f"window.CHRONOGAZE_{k}={json.dumps(v)};".replace("</", "<\\/") for k, v in data.items())
+    html = ASTRONOMY_PAGE.read_text(encoding="utf-8")
+    html = html.replace("<style>", f"{page_css('astronomy')}<script>{given}</script>\n<style>", 1)
+    return html + f"<script>{ASTRO_PATCH_DATES}</script>" + (f"<script>{script}</script>" if script else "")
+
+
 # Number of most recent swing highs (and, separately, swing lows) sent to Time Geometry.
 TG_LAST_N = 10
 # Time Geometry has two calendars: IHSG skips BEI holidays, Global does not.
@@ -2586,7 +2504,7 @@ NAV_TIME_GEOMETRY, NAV_ASTRONOMY = TOOLS[0][0], TOOLS[1][0]
 TG_VIEWS = [("Vibrational Dates", "tg"), ("Weight Backtest", "tg_backtest")]
 NAV_GROUPS = [
     (NAV_TIME_GEOMETRY, TG_VIEWS),
-    (NAV_ASTRONOMY, [(label, view) for label, view, _, _ in ASTRO_VIEWS if view_allowed(view)]),
+    (NAV_ASTRONOMY, [(label, view) for label, view in ASTRO_VIEWS if view_allowed(view)]),
     ("More", [("Gann", "gann"), ("BaZi", "bazi")]),      # not built yet
 ]
 COMING_SOON = {"gann", "bazi"}
@@ -3113,11 +3031,11 @@ def render_dates() -> None:
 
 
 def render_astronomy(view: str) -> None:
-    _, _, height, css = next(v for v in ASTRO_VIEWS if v[1] == view)
-    html = ASTRONOMY_PAGE.read_text(encoding="utf-8")
-    with loading("Memuat halaman…", delay=0.6):
-        view_html = astronomy_view(html, view, css)
-    components.html(view_html, height=height, scrolling=True)
+    """Calendar, Aspect Seeker, Retrograde or Sky Calculator: one HTML page that draws both panels itself."""
+    with loading("Loading…", delay=0.6):
+        html = astronomy_view(view)
+    with workspace.tool():
+        components.html(html, height=TOOL_HEIGHT)
 
 
 def render_page(view: str) -> None:
@@ -3140,13 +3058,15 @@ def render_page(view: str) -> None:
     if page := {"tg": render_dates, "tg_backtest": render_tg_backtest, "backtest": render_backtest, "combo": render_combo, "universe": show_universe}.get(view):   # pages that fill both panels
         page()
         return
+    if view not in ADMIN_VIEWS:
+        render_astronomy(view)
+        return
     with workspace.under():      # pages that still use one panel
         match view:
             case "userlog": render_user_log()
             case "accounts": render_manage_account()
             case "database": render_database()
             case "holidays": render_holidays()
-            case _: render_astronomy(view)
 
 
 with workspace.work():

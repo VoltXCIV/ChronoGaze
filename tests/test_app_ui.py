@@ -572,3 +572,39 @@ def test_weight_page_without_enough_swings(app):
     assert not at.exception and "Press Run backtest" in words(at)
     click(at, "tgbt_go")
     assert not at.exception and "left out in this test" in words(at)
+
+
+# ---------------- Astronomy pages ----------------
+def tool_page(at):
+    """The HTML page that draws both panels itself."""
+    frames = [e.proto.srcdoc for box in blocks(at, "cg_tool") for e in box.children.values() if e.type == "iframe"]
+    return frames[0] if len(frames) == 1 else None
+
+
+def test_astronomy_pages_fill_the_workspace(app):
+    at = app().run()
+    for view in ("calendar", "seeker", "retrograde", "calculator"):
+        go(at, view)
+        assert not at.exception, view
+        page = tool_page(at)
+        assert has_chart(at) and page and f'window.CG_VIEW="{view}"' in page, view
+        assert not blocks(at, "cg_under") and not blocks(at, "cg_side"), view
+
+
+def test_seeker_and_calendar_get_the_data_they_show(app):
+    at = go(app().run(), "seeker")
+    swings = json.loads(re.search(r"window\.CHRONOGAZE_SWINGS=(\{.*?\});", tool_page(at))[1])
+    assert swings["name"] == at.session_state["name"] and swings["moves"]
+    page = tool_page(go(at, "calendar"))
+    closed = json.loads(re.search(r"window\.CHRONOGAZE_CLOSED=(\[.*?\]);", page)[1])
+    assert "2026-08-17" in closed                               # IDX Composite: BEI holidays apply
+
+
+def test_retrograde_page_without_a_backtest(app):
+    assert "window.CHRONOGAZE_RETRO=null;" in tool_page(go(app().run(), "retrograde"))
+
+
+def test_retrograde_page_shows_the_backtest_of_the_loaded_data(app):
+    at = go(app(backtests=True).run(), "retrograde")
+    figures = json.loads(re.search(r"window\.CHRONOGAZE_RETRO=(\{.*?\});", tool_page(at))[1])
+    assert figures["name"] == at.session_state["name"] and [r[0].split()[0] for r in figures["rows"]] == ["Mercury", "Venus"]

@@ -46,7 +46,7 @@ APP_CSS = f"""<style>
 
 _PAGE_COLORS = {
     "astronomy": {
-        "bg": TOKENS["bg"], "surface": TOKENS["card"], "surface2": RAISED, "line": TOKENS["line"],
+        "bg": TOKENS["bg"], "surface": TOKENS["card"], "surface2": RAISED, "line": TOKENS["line"], "thin": THIN, "panel": PANEL,
         "ink": TOKENS["ink"], "muted": TOKENS["muted"], "accent": TOKENS["accent"], "accent-soft": GOLD_SOFT,
         "sun": TOKENS["accent"], "moon": "#C9D1E6", "good": TOKENS["up"], "warn": "#E59A5C", "retro": TOKENS["down"],
         "sky": "#12131F", "sky-ring": "#3A3E5C", "sky-ink": "#B9BCD0", "below": "#1D1F30", "wheel": "#1D1F30",

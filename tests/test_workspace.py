@@ -52,3 +52,35 @@ def test_vibrational_dates_page_fills_the_workspace_and_keeps_every_input():
 def test_tool_page_leaves_the_corner_of_the_chart_free():
     css = page_css("time_geometry")
     assert re.search(r"body\.ws ?\{[^}]*var\(--ch", css) and f"{workspace.SIDE_WIDTH}px" in css
+
+
+ASTRONOMY = ROOT / "modules" / "astronomy"
+ASTRO_FILES = {"index.html": "calculator seeker", "patch_aspect_calendar.js": "calendar", "patch_retrograde.js": "retrograde"}
+
+
+def test_every_astronomy_page_fills_both_panels():
+    for name, views in ASTRO_FILES.items():
+        page = (ASTRONOMY / name).read_text(encoding="utf-8")
+        for view in views.split():
+            assert re.search(rf'class="ws-under" data-page="{view}"', page), view
+            assert re.search(rf'class="ws-side" data-page="{view}"', page), view
+    assert re.search(r'<body class="ws"', (ASTRONOMY / "index.html").read_text(encoding="utf-8"))
+
+
+def test_astronomy_pages_keep_every_input_and_result():
+    kept = {"index.html": {"city", "lat", "lon", "tz", "dt", "now", "live", "gps", "status", "minorBtn", "aspects", "orbNote", "phases", "moonExtra",
+                           "events", "skStart", "skEnd", "skA", "skAsp", "skB", "skOrb", "skGo", "seekMsg", "seekResults", "seekNote"},
+            "patch_aspect_calendar.js": {"acDate", "acDateBtn", "acDateTxt", "acMonth", "acMonthBtn", "acMonthTxt", "acCal", "acTz"},
+            "patch_retrograde.js": {"rtStart", "rtEnd", "rtMsg", "rtResults"}}
+    for name, ids in kept.items():
+        found = re.findall(r'\bid="([\w-]+)"', (ASTRONOMY / name).read_text(encoding="utf-8"))
+        assert len(found) == len(set(found)), name
+        assert ids - set(found) == set(), name
+
+
+def test_a_day_or_period_chosen_on_an_astronomy_page_shows_on_the_chart():
+    page, calendar, retro = ((ASTRONOMY / n).read_text(encoding="utf-8") for n in ASTRO_FILES)
+    chart = (ROOT / "modules" / "chart" / "chart.html").read_text(encoding="utf-8")
+    assert "'cg.focus'" in page and "CG.mark(" in page and "CG.mark(" in retro
+    assert "'cg.cursor'" in calendar
+    assert ".future" in chart                                   # periods after the last candle have a place too

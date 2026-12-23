@@ -1,4 +1,4 @@
-// ChronoGaze patch: under "Upcoming moon phases", show the zodiac sign the
+// ChronoGaze: under the Moon phases of the Sky Calculator, the zodiac sign the
 // Moon is in now and the sign it enters next, with the sectors each boosts.
 // A period runs from the moment the Moon enters a sign (its tropical ecliptic
 // longitude crosses a multiple of 30°) to the moment it leaves, about 2.5
@@ -13,20 +13,8 @@
   const DAY = 864e5;
   const pad = n => String(n).padStart(2, '0');
 
-  const box = document.createElement('ul');
-  box.className = 'sg-moonsec';
-  phases.insertAdjacentElement('afterend', box);
-  const css = document.createElement('style');
-  css.textContent = `
-    .sg-moonsec{list-style:none;margin:0;padding:12px 14px;border-radius:8px;background:var(--surface2);display:grid;gap:12px;font-size:13.5px}
-    .sg-moonsec li{display:grid;gap:6px}
-    .sg-moonsec .hd{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:baseline}
-    .sg-moonsec .p{font-family:var(--mono);font-size:12px;color:var(--muted);white-space:nowrap}
-    .sg-moonsec b{color:var(--accent);font-weight:600}
-    .sg-moonsec .chips{display:flex;flex-wrap:wrap;gap:6px}
-    .sg-moonsec .chips span{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:3px 9px;font-size:12px;font-weight:600}
-    .sg-moonsec .none{color:var(--muted)}`;
-  document.head.appendChild(css);
+  const box = document.getElementById('sectors');
+  box.hidden = false;
 
   const tz = () => parseFloat(document.getElementById('tz').value) || 0;
   function selectedMoment() {
@@ -46,7 +34,7 @@
   function crossing(deg, t1, t2) {
     const f = t => ((moonLon(t) - deg + 540) % 360) - 180;
     const hit = A.Search(f, A.MakeTime(t1), A.MakeTime(t2), { dt_tolerance_seconds: 1 });
-    if (!hit) throw new Error('perpindahan rasi tidak ditemukan');
+    if (!hit) throw new Error('no change of sign found');
     return hit.date;
   }
 
@@ -59,17 +47,15 @@
       const end = crossing(((s + 1) % 12) * 30, t, new Date(t.getTime() + 3 * DAY));
       const after = crossing(((s + 2) % 12) * 30, new Date(end.getTime() + 60e3), new Date(end.getTime() + 3 * DAY));
       const tags = sign => (SECTORS[sign] || '').split(';').map(x => x.trim()).filter(Boolean);
-      const line = (from, to, sign, lead) => {
+      const line = (sign, when, cls) => {
         const t = tags(sign);
-        return `<li><div class="hd"><span>${lead} <b>${sign}</b> — favoured sectors:</span>` +
-          `<span class="p">${fmt(from)} – ${fmt(to)}</span></div>` +
-          (t.length ? `<div class="chips">${t.map(x => `<span>${x}</span>`).join('')}</div>`
-                    : '<div class="none">No sectors listed for this sign.</div>') + '</li>';
+        return `<div style="margin-bottom:10px"><b>Moon in ${sign}</b> <span class="mu sm">${when}</span>` +
+          (t.length ? `<div class="chips" style="margin-top:5px">${t.map(x => `<span class="chip ${cls}">${x}</span>`).join('')}</div>` : '<div class="mu">No sectors listed for this sign.</div>') + '</div>';
       };
-      box.innerHTML = line(start, end, SIGNS[s], 'The Moon is in') +
-                      line(end, after, SIGNS[(s + 1) % 12], 'Next, the Moon enters');
+      box.innerHTML = '<h3>Favoured sectors</h3>' + line(SIGNS[s], `from ${fmt(start)} until ${fmt(end)}`, 'on') +
+        line(SIGNS[(s + 1) % 12], `next, from ${fmt(end)} until ${fmt(after)}`, '');
     } catch (e) {
-      box.innerHTML = `<li>Gagal menghitung posisi bulan: ${e.message}</li>`;
+      box.innerHTML = `<p class="err">The Moon's position could not be calculated: ${e.message}</p>`;
     }
   }
   new MutationObserver(render).observe(phases, { childList: true });
