@@ -1,4 +1,5 @@
-<!-- ChronoGaze main chart. app.py fills in __PAYLOAD__, __LWC_URL__, __LINES__ (lines.js), __OSCILLATORS__ (reversal.js, oscillators.js), __FONTS__ and __THEME__.
+<!-- ChronoGaze main chart. app.py fills in __PAYLOAD__, __LWC_URL__, __LINES__ (lines.js), __MA__ (ma.js and ma_backtest.js), __OSCILLATORS__ (reversal.js,
+     oscillators.js), __FONTS__ and __THEME__.
      The page gives the frame its height (--ch); this file changes it when the user drags the grip or hides the chart. -->
 <div id="wrap">
   <header id="head">
@@ -29,6 +30,13 @@
     <div id="tip" role="tooltip" hidden></div>
   </div>
   <div id="grip" role="separator" aria-orientation="horizontal" tabindex="0" aria-label="Height of the chart" title="Drag to resize the chart; double-click for the normal height"></div>
+  <div id="ma" role="dialog" aria-label="Moving averages" hidden>
+    <div id="ma-rows"></div>
+    <button type="button" id="ma-add">Add a line</button>
+    <div id="ma-bt"><button type="button" id="ma-run" title="Tries many settings on this ticker and draws the one that called its turns best">Backtest: find the best setting</button>
+      <select id="ma-size" aria-label="Size of the reversals" title="How big a reversal has to be"></select></div>
+    <div id="ma-res" aria-live="polite"></div>
+  </div>
   <div id="oset" role="dialog" aria-label="Oscillator settings" hidden></div>
   <div id="pick" role="dialog" aria-label="Choose a ticker" hidden>
     <input id="q" type="text" placeholder="Search code or name" autocomplete="off" spellcheck="false"
@@ -121,6 +129,26 @@ __FONTS__
           background:linear-gradient(var(--line), var(--line)) center/44px 2px no-repeat; }
   #grip:hover { background-color:var(--hover); }
   .folded :is(#inds, #box, #grip) { visibility:hidden; }
+  #ma { position:absolute; z-index:8; width:300px; max-width:calc(100% - 16px); max-height:calc(100% - 90px); box-sizing:border-box; overflow-y:auto;
+        padding:6px; background:var(--card); border:1px solid var(--line); border-radius:8px; box-shadow:0 10px 30px rgba(0,0,0,.5); }
+  .ma1 { display:flex; align-items:center; gap:6px; padding:3px 4px; }
+  .ma1 input[type="checkbox"] { width:16px; height:16px; margin:0; accent-color:var(--accent); }
+  .ma1 input[type="color"] { width:26px; height:24px; padding:0; border:0; background:none; cursor:pointer; }
+  .ma1 select, .ma1 input[type="number"] { height:26px; box-sizing:border-box; padding:0 4px 0 6px; background:var(--bg); border:1px solid var(--line); border-radius:4px; color:var(--ink); font:inherit; color-scheme:dark; }
+  .ma1 input[type="number"] { width:64px; }
+  .ma1 small { flex:1; min-width:0; color:var(--muted); font-size:11px; }
+  .ma1 .del { width:26px; height:26px; border-radius:4px; color:var(--muted); font-size:16px; line-height:1; } .ma1 .del:hover { background:var(--hover); color:var(--ink); }
+  #ma-add { width:100%; margin-top:4px; padding:7px 8px; border-radius:4px; text-align:left; color:var(--accent2); font-weight:600; }
+  #ma-add:hover:enabled { background:var(--hover); } #ma-add:disabled { color:var(--muted); font-weight:400; cursor:default; }
+  #ma.wide { width:530px; }
+  #ma-bt { display:flex; gap:6px; margin-top:6px; padding:8px 4px 4px; border-top:1px solid var(--line); }
+  #ma-run { flex:1; padding:6px 8px; border-radius:4px; background:var(--accent); color:var(--on_accent); font-weight:600; } #ma-run:disabled { opacity:.6; cursor:default; }
+  #ma-size { padding:0 4px; background:var(--bg); border:1px solid var(--line); border-radius:4px; color:var(--ink); font:inherit; color-scheme:dark; }
+  #ma-res { padding:0 4px; } #ma-res p { margin:8px 0; } #ma-res small { display:block; color:var(--muted); font-size:11px; font-weight:400; }
+  #ma-res table { width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums; }
+  #ma-res th { padding:4px; text-align:left; vertical-align:bottom; color:var(--muted); font-size:11px; font-weight:400; } #ma-res td { padding:4px; border-top:1px solid var(--line); }
+  #ma-res tbody tr { cursor:pointer; } #ma-res tbody tr:hover { background:var(--hover); } #ma-res tr.on { background:var(--gold_soft); }
+  #ma-res td button { padding:0; white-space:nowrap; text-align:left; font-weight:600; } #ma-res tr.on button { color:var(--accent); }
   #oset { position:absolute; z-index:8; width:400px; max-width:calc(100% - 16px); box-sizing:border-box; overflow-y:auto; padding:10px 12px 12px;
           background:var(--card); border:1px solid var(--line); border-radius:8px; box-shadow:0 10px 30px rgba(0,0,0,.5); font-variant-numeric:tabular-nums; }
   #oset header { display:flex; align-items:center; justify-content:space-between; font-size:14px; font-weight:600; }
@@ -156,12 +184,13 @@ __FONTS__
   @media (max-width:860px) { #nm { display:none; } }
   @media (max-width:700px) { #head { flex-wrap:wrap; padding:6px 8px 3px; } #px { margin-right:auto; } #tfbar { order:9; margin:0; width:100%; } #tfbar button { flex:1; padding:5px 2px; }
     .q { padding:4px 5px; } #pick { top:46px; max-height:calc(100% - 54px); } #legend { font-size:11.5px; }
-    :is(#sym, .q, #tfbar button, .in1 button, #cats button, #oset :is(button, select, input[type="number"], label)) { min-height:40px; } #oset .x { width:40px; } .in1 input { height:30px; font-size:13px; } #scalebar button { min-height:30px; min-width:30px; }
+    :is(#sym, .q, #tfbar button, .in1 button, #cats button, #oset :is(button, select, input[type="number"], label), #ma-add, #ma-run, #ma-size, #ma-res td button, .ma1 :is(select, .del, input[type="number"], input[type="color"])) { min-height:40px; } .ma1 .del, #oset .x { width:40px; } .in1 input { height:30px; font-size:13px; } #scalebar button { min-height:30px; min-width:30px; }
     #head { padding:2px 8px 3px; gap:0 8px; } #sym i { display:none; } #res .row { padding:10px 8px; } #grip { height:16px; } }
 </style>
 <script src="__LWC_URL__"></script>
 <script>
 __LINES__
+__MA__
 __OSCILLATORS__
 const data = __PAYLOAD__;
 const THEME = data.theme;                           // shared/theme.py
@@ -222,6 +251,41 @@ const moon = chart.addLineSeries({
 });
 chart.priceScale('moon').applyOptions({ visible: false });
 moon.setData(data.moonSeries);
+
+// ---------------- moving averages ----------------
+// Averages of the closing price of the candles shown (on W a length of 20 is 20 weeks); ma.js calculates them. The lines
+// are kept in this browser ('cg.ma'). They do not take part in Auto: the price axis follows the candles alone.
+const maPlots = [];                                   // [{line, values, series}] of the lines switched on
+let maOn = false, maLines = [], pctBase;              // pctBase: Open that reads 0% on the axis, undefined until the first applyPct()
+const maName = l => `${l.kind} ${l.n}`;
+function buildMa() {
+  maPlots.splice(0).forEach(p => chart.removeSeries(p.series));
+  maMarks = new Map();
+  if (!maOn) return applySwings();
+  const close = data.candles.map(c => c.close);
+  for (const line of maLines) if (line.on) maPlots.push({ line, values: movingAverage(close, line.n, line.kind),
+    series: chart.addLineSeries({ color: line.color, lineWidth: 2, lastValueVisible: false, priceLineVisible: false,
+      crosshairMarkerVisible: false, autoscaleInfoProvider: () => null }) });
+  drawMa();
+  markMa();
+  applySwings();
+}
+// The reversal signals of the setting the backtest put on the chart ('cg.ma.bt', this ticker and timeframe only), as
+// arrows at the candles (applySwings draws them): grey when it turned out wrong. They go when the line is switched off or changed.
+let maPick = null, maStudied = null, maMarks = new Map();
+function markMa() {
+  const s = maPick && maPick.title === data.title ? maPick : null;
+  const plot = n => maPlots.find(p => p.line.kind === s.kind && p.line.n === n);
+  if (!s || !plot(s.slow) || (s.fast && !plot(s.fast))) return;
+  if (!maStudied || maStudied.size !== s.size) maStudied = maStudy(data.candles, s.size);
+  maMarks = new Map(maSignals(maStudied, s).map(g => [g.i, g]));
+}
+function drawMa() {                                   // in the units of the axis, like the candles
+  const k = pctBase ? 100 / pctBase : 1;
+  for (const p of maPlots) p.series.setData(data.candles.flatMap((c, i) => p.values[i] === null ? [] : [{ time: c.time, value: p.values[i] * k }]));
+}
+const maLegend = i => maPlots.map(({ line, values }) =>
+  `<span style="color:${line.color}">${maName(line)} ${values[i] == null ? '—' : idPrice(values[i])}</span>`).join(' &nbsp;');
 const pad = n => String(n).padStart(2, '0');
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const wib = s => s ? `${s.slice(8, 10)}/${s.slice(5, 7)}/${s.slice(2, 4)} ${s.slice(11, 16)}` : '…';   // 'YYYY-MM-DD HH:MM:SS'
@@ -406,6 +470,7 @@ function drawFocus() {
   // no sample on screen: offer the last one before it
   let prev = -1;
   if (focusOn && r && !visible) focusSegs.forEach((s, i) => { if (s && s.to < r.from && (prev < 0 || s.to > focusSegs[prev].to)) prev = i; });
+  $('prev').style.top = Math.max(46, legend.offsetHeight + 8) + 'px';
   $('prev').hidden = prev < 0;
   if (prev >= 0) { $('prev').dataset.i = prev; $('prev').textContent = '‹ Last sample ' + wib(focus.spans[prev][0]).slice(0, 8); }
   $('latest').hidden = !r || (r.to >= data.candles.length - 2 && r.from < data.candles.length - 1);
@@ -552,7 +617,6 @@ const divLines = {
 };
 candle.attachPrimitive(divLines);
 const oscsEl = $('oscs');
-let pctBase;                                          // Open that reads 0% on the axis; undefined until the first applyPct()
 let hoverBar = null, hoverX = null;                   // the bar and place of the crosshair
 const oscList = () => Object.values(OSC).filter(o => o.on);
 function oscH() {                                     // panels and lanes together leave at least half of the chart to the candles
@@ -724,7 +788,7 @@ function updateLegend(p) {
   if (focusOn && focus) row2.push(`<span class="tl">Samples: ${esc(focus.label)}</span>`);
   legend.innerHTML = `<b>${barDay(allTimes[i])}</b> ` + (c ? `O ${idPrice(c.open)} H ${idPrice(c.high)} L ${idPrice(c.low)} C ${idPrice(c.close)} ${signed(change(i))}` +
       (volOn && data.volumes[i].value ? ` <span class="mu">Vol ${idVol(data.volumes[i].value)}</span>` : '') : `<span class="mu">no candle yet${barsAhead(i)}</span>`) +
-    `<br><span class="mu">${row2.join(' · ')}</span>`;
+    `<br><span class="mu">${row2.join(' · ')}</span>` + (maPlots.length ? (row2.length ? '<br>' : '') + maLegend(i) : '');
 }
 chart.subscribeCrosshairMove(p => {
   updateLegend(p); hoverTip(p);
@@ -746,6 +810,7 @@ const SAMPLE = {
   btnext: '<path d="M8 0v16" stroke="var(--event)" stroke-width="1.5" stroke-dasharray="2 2"/><path d="M8 4l3.500 4-3.500 4-3.500-4z" fill="var(--event)"/>',
   focus: '<rect x="4" y="1" width="8" height="14" fill="var(--accent2)" opacity=".45"/>',
   tg: '<path d="M5 1v14" stroke="var(--accent)" stroke-width="2"/><path d="M11 1v14" stroke="var(--accent2)" stroke-width="1.5" stroke-dasharray="3 2.500"/>',
+  ma: '<path d="M1 12C5 12 6 4 15 3" fill="none" stroke="var(--ink)" stroke-width="1.7"/><path d="M1 14C7 14 9 9 15 8" fill="none" stroke="var(--muted)" stroke-width="1.7"/>',
   vol: '<path d="M3 15V9h2.500v6zM7 15V4h2.500v11zM11 15V7h2.500v8z" fill="var(--muted)"/>',
   stoch: '<path d="M1 4.500h14M1 11.500h14" stroke="var(--muted)" stroke-dasharray="2 2"/><path d="M1 12C4 12 4 3 7.500 3S11 13 15 6" fill="none" stroke="var(--accent2)" stroke-width="1.6"/>',
   srsi: '<path d="M1 4.500h14M1 11.500h14" stroke="var(--muted)" stroke-dasharray="2 2"/><path d="M1 3l3 10 3-10 3 10 3-10 2 6" fill="none" stroke="var(--accent)" stroke-width="1.5"/>' };
@@ -756,12 +821,15 @@ const motherSet = new Set(data.mother);
 function applySwings() {
   const pts = swingOn ? data.swings['1'] : dswingOn ? data.swings[String(denoiseN)] : [];
   const at = new Map(pts), out = [];
-  const bars = motherOn ? [...new Set([...at.keys(), ...data.mother])].sort((a, b) => a - b) : at.keys();
+  const bars = [...new Set([...at.keys(), ...(motherOn ? data.mother : []), ...maMarks.keys()])].sort((a, b) => a - b);
   for (const i of bars) {
     const t = data.candles[i].time, k = at.get(i), hi = k !== 'SL';
     // markers above a bar stack upwards, below it downwards: ⓘ goes on the outside
     if (k) out.push({ time: t, position: hi ? 'aboveBar' : 'belowBar', color: hi ? THEME.accent : THEME.accent2, shape: 'circle', size: 0, text: hi ? '▼' : '▲' });
     if (motherOn && motherSet.has(i)) out.push({ time: t, position: hi ? 'aboveBar' : 'belowBar', color: THEME.ink, shape: 'circle', size: 0, text: 'ⓘ' });
+    const g = maMarks.get(i);
+    if (g) out.push({ time: t, position: g.dir > 0 ? 'belowBar' : 'aboveBar', shape: g.dir > 0 ? 'arrowUp' : 'arrowDown', size: 1.5,
+      color: g.right === false ? THEME.muted : g.dir > 0 ? THEME.up : THEME.down });
   }
   candle.setMarkers(out);
 }
@@ -771,6 +839,7 @@ const INDICATORS = [
   { id: 'swing', name: 'Swing', tip: 'Swing highs and lows', def: true, excl: 'dswing', apply: on => { swingOn = on; applySwings(); } },
   { id: 'dswing', name: 'Denoised', tip: 'Only swings that survive merging every N candles into one', def: false, excl: 'swing', join: true, apply: on => { dswingOn = on; applySwings(); } },
   { id: 'mother', name: 'Mother candle', tip: 'Bars whose next bar sits inside them', def: true, apply: on => { motherOn = on; applySwings(); } },
+  { id: 'ma', name: 'Moving averages', tip: 'SMA, EMA and WMA of the closing price', def: false, apply: on => { maOn = on; buildMa(); } },
   { id: 'btnext', name: 'Next events', tip: 'Future dates of events that often come with a swing', def: true, apply: on => { btOn = on; } },
   { id: 'focus', name: 'Backtest samples', tip: 'Every time the selected event happened', def: true, apply: on => { focusOn = on; } },
   { id: 'tg', name: 'Top 5 dates', tip: 'The five strongest Vibrational Dates', def: true, apply: on => { tgOn = on; } },
@@ -779,6 +848,9 @@ const INDICATORS = [
   { id: 'srsi', name: 'Stoch RSI', tip: 'The Stochastic of the RSI: faster than the Stochastic of the price', def: false, apply: on => setOsc('srsi', on) },
 ];
 denoiseN = clampN(store.get('cg.denoise.n') || 1);
+maLines = readMaLines(store.get('cg.ma'), [['EMA', 20], ['SMA', 50], ['WMA', 100], ['SMA', 200]]
+  .map(([kind, n], i) => ({ on: true, kind, n, color: data.maColors[i] })));
+try { maPick = JSON.parse(store.get('cg.ma.bt')); } catch (e) {}
 const list = $('inds'), setters = {};
 INDICATORS.forEach(ind => {
   const cell = ind.join ? list.lastElementChild : list.appendChild(document.createElement('span'));
@@ -786,6 +858,8 @@ INDICATORS.forEach(ind => {
   cell.insertAdjacentHTML('beforeend', `<button type="button" id="i-${ind.id}" title="${ind.tip}">` +
     (ind.join ? '' : `<svg viewBox="0 0 16 16" aria-hidden="true">${SAMPLE[ind.id]}</svg>`) + `${ind.name}</button>` +
     (ind.id === 'dswing' ? `<input type="number" data-opt="dswing" min="1" max="${data.denoiseMax}" step="1" value="${denoiseN}" aria-label="Candles merged into one" title="Candles merged into one (1 to ${data.denoiseMax})">` : '') +
+    (ind.id === 'ma' ? '<button type="button" id="ma-open" aria-haspopup="dialog" aria-expanded="false" aria-label="Choose the moving averages" title="Choose type, length and colour">' +
+      '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.5"/></svg></button>' : '') +
     (ind.id === 'btnext' ? `<span class="mu">≥</span><input type="number" data-opt="btnext" min="0" max="100" step="1" value="${btMin}" aria-label="Minimum % swing"><span class="mu">%</span>` : '') +
     (OSC[ind.id] ? `<button type="button" data-osc="${ind.id}" aria-haspopup="dialog" aria-expanded="false" aria-label="Settings of ${ind.name}" title="Settings and backtest">` +
       '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.5"/></svg></button>' : ''));
@@ -813,6 +887,116 @@ INDICATORS.forEach(ind => {
   setters[ind.id].set(on);
 });
 
+// The list under the arrow of "Moving averages": type, length and colour of every line.
+// "Backtest" (ma_backtest.js) looks for the setting that called the turns of the candles shown best and draws it.
+const maBox = $('ma'), maRows = $('ma-rows'), maOpen = $('ma-open');
+function maChanged() {
+  store.set('cg.ma', JSON.stringify(maLines));
+  if (maOn) buildMa(); else setters.ma.set(true);     // a change is worth seeing
+  drawMaRows(); updateLegend(); layout();
+}
+function drawMaRows() {
+  maRows.innerHTML = maLines.map((l, i) => `<div class="ma1" data-i="${i}">` +
+    `<input type="checkbox" data-f="on" ${l.on ? 'checked' : ''} aria-label="Show ${maName(l)}">` +
+    `<input type="color" data-f="color" value="${l.color}" aria-label="Colour of ${maName(l)}">` +
+    `<select data-f="kind" aria-label="Type">${MA_KINDS.map(k => `<option${k === l.kind ? ' selected' : ''}>${k}</option>`).join('')}</select>` +
+    `<input type="number" data-f="n" min="1" max="${MA_MAX_N}" step="1" value="${l.n}" aria-label="Length in candles">` +
+    `<small>${l.n > data.candles.length ? `only ${data.candles.length} candles` : ''}</small>` +
+    `<button type="button" class="del" aria-label="Remove ${maName(l)}" title="Remove">×</button></div>`).join('');
+  $('ma-add').disabled = maLines.length >= MA_MAX_LINES;
+  $('ma-add').textContent = maLines.length >= MA_MAX_LINES ? `${MA_MAX_LINES} lines at most` : 'Add a line';
+}
+function openMa(on) {
+  if (on === !maBox.hidden) return;
+  maBox.hidden = !on;
+  maOpen.setAttribute('aria-expanded', String(on));
+  if (on) { drawMaRows(); placeMa(); } else sizeFrame();
+}
+const maRes = $('ma-res'), maRun = $('ma-run'), maSize = $('ma-size');
+let maFound = null;
+maSize.innerHTML = MABT_SIZES.map(([name, k]) => `<option value="${k}">${name} turns</option>`).join('');
+maSize.value = store.get('cg.ma.size') || MABT_SIZES[1][1];
+if (!maSize.value) maSize.value = MABT_SIZES[1][1];
+function runMaBacktest() {
+  maRun.disabled = true; maRun.textContent = 'Testing…';
+  setTimeout(() => {                                  // the button shows it first
+    maFound = maBacktest(data.candles, +maSize.value);
+    maRun.disabled = false; maRun.textContent = 'Backtest: find the best setting';
+    maBox.classList.add('wide');
+    if (maFound.rows.length) useMaSetting(maFound.rows[0]); else drawMaResult();
+    placeMa();
+    maBox.scrollTop = $('ma-bt').offsetTop;
+  }, 30);
+}
+// its lines go on the chart, the others are switched off but stay in the list
+function useMaSetting(s) {
+  maPick = { title: data.title, size: +maSize.value, kind: s.kind, fast: s.fast, slow: s.slow };
+  store.set('cg.ma.bt', JSON.stringify(maPick));
+  const want = [s.fast, s.slow].filter(Boolean), is = l => l.kind === s.kind && want.includes(l.n);
+  maLines = maLines.filter(l => !l.bt || is(l));      // lines of an earlier backtest make room
+  maLines.forEach(l => { l.on = false; });
+  for (const n of want) {
+    let l = maLines.find(l => l.kind === s.kind && l.n === n);
+    if (!l) {
+      if (maLines.length >= MA_MAX_LINES) maLines.splice(maLines.findLastIndex(l => !l.on), 1);
+      maLines.push(l = { kind: s.kind, n, bt: true, color: data.maColors.find(c => !maLines.some(l => l.color === c)) || data.maColors[0] });
+    }
+    l.on = true;
+  }
+  maChanged(); drawMaResult();
+}
+const MABT_SAYS = {
+  short: r => `Needs at least ${idNum(MABT_MIN_BARS, 0, 0)} candles; this chart has ${idNum(r.bars, 0, 0)}.`,
+  none: () => 'No setting gave enough signals. Try smaller turns, or a chart with more candles.',
+  few: r => `<b class="au">Too early to tell.</b> The best setting gave only ${r.rows[0].new.n} signals on the newest candles.`,
+  held: () => '<b class="up">Held up on the newest candles.</b> It was right clearly more often than usual there too. Luck does that for about 1 ticker in 20.',
+  chance: () => '<b class="dn">No better than chance.</b> On the newest candles the best setting was not right clearly more often than usual, so do not rely on it to call a turn.',
+};
+function drawMaResult() {
+  const r = maFound;
+  if (!r) return;
+  const p0 = x => idNum(x * 100, 0, 0) + '%', right = x => x.n ? `${p0(x.right)}<small>usual ${p0(x.usual)}, ${x.n} signals</small>` : '—';
+  const last = r.rows.length ? maSignals(maStudied, maPick).at(-1) : null;
+  maRes.innerHTML = `<p>${MABT_SAYS[r.verdict](r)}</p>` + (!r.rows.length ? '' :
+    '<table><thead><tr><th>Setting</th><th title="How often a signal was right on the candles used to choose">Right, older 70%</th>' +
+    '<th title="The same on candles the choice did not see">Right, newest 30%</th><th title="Turns that got a signal before they were confirmed">Turns caught</th></tr></thead><tbody>' +
+    r.rows.slice(0, 5).map((s, i) => `<tr data-s="${i}" class="${maPick.kind === s.kind && maPick.fast === s.fast && maPick.slow === s.slow ? 'on' : ''}">` +
+      `<td><button type="button" title="Draw this setting">${maSettingName(s)}</button></td><td>${right(s.old)}</td><td>${right(s.new)}</td>` +
+      `<td>${p0(s.caught)}<small>${idNum(s.lag, 0, 1)} candles after the turn</small></td></tr>`).join('') + '</tbody></table>' +
+    (last ? `<p>Last signal: <b class="${last.dir > 0 ? 'up' : 'dn'}">${last.dir > 0 ? 'up' : 'down'}</b>, ${barDay(data.candles[last.i].time)}, ${last.right === null ? 'not decided yet' : last.right ? 'right' : 'wrong'}.</p>` : '') +
+    `<p class="mu">${r.tried} settings tried. A turn is a move of about ${pct1(r.pct)}% back from a high or low; a cross after that is no signal, the turn is known by then. A signal is right when price then goes that far its way first. "Usual" is the same without a signal.</p>`);
+}
+function placeMa() {
+  const a = maOpen.getBoundingClientRect();
+  maBox.style.top = a.bottom + 4 + 'px';
+  maBox.style.left = Math.max(8, Math.min(wrap.clientWidth - maBox.offsetWidth - 8, a.right - maBox.offsetWidth)) + 'px';
+  sizeFrame();
+}
+maRun.addEventListener('click', runMaBacktest);
+maSize.addEventListener('change', () => { store.set('cg.ma.size', maSize.value); if (maFound) runMaBacktest(); });
+maRes.addEventListener('click', e => { const r = e.target.closest('[data-s]'); if (r) useMaSetting(maFound.rows[+r.dataset.s]); });
+maOpen.addEventListener('click', () => openMa(maBox.hidden));
+maRows.addEventListener('change', e => {
+  const f = e.target.dataset.f, i = +e.target.closest('.ma1').dataset.i;
+  maLines[i][f] = f === 'on' ? e.target.checked : f === 'n' ? maLength(e.target.value) : e.target.value;
+  maChanged();
+  const next = maRows.querySelector(`[data-i="${i}"] [data-f="${f}"]`);
+  if (next && document.activeElement === document.body) next.focus();      // the rows were drawn again
+});
+maRows.addEventListener('click', e => {
+  if (!e.target.closest('.del')) return;
+  maLines.splice(+e.target.closest('.ma1').dataset.i, 1);
+  maChanged();
+});
+$('ma-add').addEventListener('click', () => {
+  const free = data.maColors.find(c => !maLines.some(l => l.color === c)) || data.maColors[0];
+  maLines.push({ on: true, kind: 'SMA', n: 20, color: free });
+  maChanged();
+});
+maBox.addEventListener('keydown', e => { if (e.key === 'Escape') { openMa(false); maOpen.focus(); } });
+const maOutside = t => { if (!maBox.contains(t) && !maOpen.contains(t)) openMa(false); };
+document.addEventListener('pointerdown', e => maOutside(e.target), true);
+try { window.parent.document.addEventListener('pointerdown', () => { if (maBox.isConnected) openMa(false); }, true); } catch (e) {}
 // ---------------- settings and backtest of an oscillator ----------------
 // Opened by the arrow beside its switch. A change is kept for every ticker ('cg.osc.<id>'), unless a backtest result is in
 // use: those settings belong to one ticker and timeframe ('cg.osc.<id>@<title>') until the user goes back.
@@ -948,6 +1132,7 @@ function applyPct() {
   candle.setData(base === null ? data.candles : data.candles.map(c => ({
     time: c.time, open: c.open * k, high: c.high * k, low: c.low * k, close: c.close * k })));
   candle.applyOptions({ priceFormat: base === null ? PRICE_FMT : PCT_FMT });
+  drawMa();
   // price <-> percent: a manually set range would be in the wrong units
   if (switching) rightScale.applyOptions({ autoScale: true });
 }
@@ -1009,6 +1194,7 @@ function sizeFrame() {
   const own = +store.get('cg.ch') || 0;
   let h = own ? Math.min(maxH(), Math.max(MIN_H, own)) : 0;
   if (folded) h = $('head').offsetHeight + 4;
+  if (!maBox.hidden) h = Math.max(h || wrap.clientHeight, maFound ? 600 : 380);   // room for the moving averages
   if (!oset.hidden) h = Math.max(h || wrap.clientHeight, 560);     // room for the settings and the backtest
   if (!pick.hidden) h = Math.max(h || wrap.clientHeight, 470);     // room for the ticker list
   if (h) page.style.setProperty('--ch', h + 'px'); else page.style.removeProperty('--ch');

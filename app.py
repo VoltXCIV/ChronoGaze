@@ -55,8 +55,8 @@ from shared.trend_update import (RETRY_MINUTES as TREND_RETRY, SCHEDULE as TREND
                                  update_trends as trend_update_run)
 from shared.tickers import DEFAULT_TICKER, find_ticker, ticker_list
 from shared.version import version_label
-from shared import parts, sky, table, workspace
-from shared.theme import APP_CSS, CSS_VARS, FONT_LINK, TOKENS, page_css
+from shared.theme import APP_CSS, CSS_VARS, FONT_LINK, MA_COLORS, TOKENS, page_css
+from shared import fear_greed_page, parts, sky, table, workspace
 from shared.swing_detector import (TAG_SWING_HIGH, TAG_SWING_LOW, denoised_swings, mother_candle_mask,
                                    swing_moves, tag_bars)
 
@@ -254,6 +254,7 @@ LWC_URL = "https://unpkg.com/lightweight-charts@4.2.0/dist/lightweight-charts.st
 CHART_HEIGHT = 640
 CHART_PAGE = ROOT / "modules" / "chart" / "chart.html"
 CHART_LINES = ROOT / "modules" / "chart" / "lines.js"
+CHART_MA = [ROOT / "modules" / "chart" / name for name in ("ma.js", "ma_backtest.js")]
 CHART_OSC = [ROOT / "modules" / "chart" / f for f in ("reversal.js", "oscillators.js")]
 
 st.set_page_config(page_title="ChronoGaze", page_icon=str(ROOT / "assets" / "logo-icon.png"), layout="wide")
@@ -558,7 +559,7 @@ def render_chart(df: pd.DataFrame, title: str) -> None:
         moon_series = [{"time": int(t)} for t in future.values.astype("datetime64[s]").astype("int64")]
     sun_segs, sun_info = sun_sign_records(df, tf or "D", weekend)
     payload = json.dumps(
-        {"candles": candles, "volumes": volumes, "title": title, "theme": TOKENS,
+        {"candles": candles, "volumes": volumes, "title": title, "theme": TOKENS, "maColors": MA_COLORS,
          "tickers": [[r["id"], r["name"], r["cat"]] for r in tickers()], "ticker": st.session_state["name"],
          "uploaded": MARKETS[st.session_state["market"]] if st.session_state.get("uploaded") else "",
          "swings": swings, "mother": mother.nonzero()[0].tolist(), "denoiseMax": DENOISE_MAX,
@@ -570,6 +571,7 @@ def render_chart(df: pd.DataFrame, title: str) -> None:
     html = (CHART_PAGE.read_text(encoding="utf-8")
             .replace("__PAYLOAD__", payload)
             .replace("__LINES__", CHART_LINES.read_text(encoding="utf-8"))
+            .replace("__MA__", "\n".join(p.read_text(encoding="utf-8") for p in CHART_MA))
             .replace("__OSCILLATORS__", "\n".join(f.read_text(encoding="utf-8") for f in CHART_OSC))
             .replace("__FONTS__", FONT_LINK)
             .replace("__THEME__", CSS_VARS)
@@ -2555,13 +2557,14 @@ TG_VIEWS = [("Vibrational Dates", "tg"), ("Weight Backtest", "tg_backtest")]
 NAV_GROUPS = [
     (NAV_TIME_GEOMETRY, TG_VIEWS),
     (NAV_ASTRONOMY, [(label, view) for label, view in ASTRO_VIEWS if view_allowed(view)]),
+    ("Market", [("Fear & Greed", "feargreed")]),
     ("More", [("Gann", "gann"), ("BaZi", "bazi")]),      # not built yet
 ]
 COMING_SOON = {"gann", "bazi"}
 if is_admin(auth_user):
     NAV_GROUPS.append(("Administrator", [("User Log", "userlog"), ("Accounts", "accounts"),
                                          ("Database", "database"), ("Holidays", "holidays")]))
-CHARTLESS_VIEWS = ADMIN_VIEWS | COMING_SOON      # pages that are not about the loaded ticker
+CHARTLESS_VIEWS = ADMIN_VIEWS | COMING_SOON | {"feargreed"}      # pages that are not about the loaded ticker
 
 
 def update_prices(row: dict) -> None:
@@ -3100,6 +3103,9 @@ def render_page(view: str) -> None:
         with workspace.under():
             st.markdown(workspace.night(sky.full_sky(), f"{nav_view_label} is coming soon", "This tool is still being built."),
                         unsafe_allow_html=True)
+        return
+    if view == "feargreed":      # the whole market: it has a chart of its own
+        fear_greed_page.render(DATA_DIR, LWC_URL, loading)
         return
     if st.session_state.get("show_prices") and show_chart and "df" in st.session_state:
         with workspace.under():
