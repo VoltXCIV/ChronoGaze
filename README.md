@@ -44,14 +44,20 @@ tampil dan tidak dihitung untuk ticker Indonesia (`shared/market_holidays.py`). 
 Tombol timeframe di chart: **1M 5M 15M 1H 4H** (diambil dari TradingView saat diklik, jam WIB,
 `shared/intraday.py`) dan **D W 1MO** (dari file harian). Chart, Backtest, dan Vibrational Dates memakai timeframe yang
 sama. Bar intraday disimpan di `db/intraday/` dan bertambah setiap kali ticker itu dibuka lagi, dan otomatis setiap hari 16:40 WIB
-untuk ticker yang dipilih di menu admin Database → 🕒 Intraday (`shared/intraday_collect.py`).
+untuk ticker yang dipilih di menu admin Database → Intraday (`shared/intraday_collect.py`).
 
-## Supporting tools (tabs under the chart)
-- `modules/time_geometry/index.html` — Time Geometry Calculator
-- `modules/astronomy/index.html` — Nusantara Sky Calculator
-Each is a self-contained page; edit the HTML file and reload the app.
+## Screen layout
+Every page has the same three parts: the **chart**, a panel **under** it (lists and tables) and a panel on the **right**
+(form, summary, details of the clicked row). The administrator pages have no chart. Drag the line under the chart to change its
+height. Below 1000 px wide everything is one column.
+- `shared/workspace.py` — the grid, menu and status line; `shared/theme.py` — colours (palette J) and the style of the HTML pages;
+  `shared/parts.py` — headings, tabs, figures and notes inside the panels.
+- `shared/table.py` with `modules/table/` — the table with sorting, row choice and CSV used by all pages.
+- `modules/chart/chart.html` — the chart; `modules/time_geometry/index.html` — Vibrational Dates;
+  `modules/astronomy/index.html` — Calendar, Aspect Seeker, Retrograde and Sky Calculator.
+- All text of the app is English. Log rows keep their stored Indonesian names; `shared/english.py` translates them for display.
 
-## Database harga (menu Administrator › 🗄️ Database)
+## Database harga (menu Administrator › Database)
 Hanya untuk administrator. File harga ada di `data/` (OHLCV harian dari TradingView, `shared/tv_data.py`).
 - **Auto update** setiap hari pukul **12:10 dan 16:10 WIB** selama ChronoGaze berjalan
   (`shared/db_update.py`). Yang di-update: semua file di kolom `file_name` sheet **IDX Tag**
@@ -59,7 +65,7 @@ Hanya untuk administrator. File harga ada di `data/` (OHLCV harian dari TradingV
   Baris lama hanya diubah bila ada split/rights issue (`shared/tv_align.py`, salinan lama di `db/backup/realign/`). File yang tercatat tapi belum ada di-download penuh.
   Jadwal yang terlewat karena app mati tetap dijalankan bila app hidup lagi ≤3 jam setelahnya.
   Status run terakhir: `db/db_update_status.json`. Jalankan manual: `.venv\Scripts\python -m shared.db_update`.
-- **Download OHLCV**: unduh riwayat penuh simbol TradingView, disimpan sebagai `data/<KODE>.csv`.
+- **Download prices**: unduh riwayat penuh simbol TradingView, disimpan sebagai `data/<KODE>.csv`.
 - Simbol TradingView selain saham IDX diatur di kolom `tv_symbol` sheet *Other Tag*.
 - Kolom `file_name` dan sheet *Other Tag* diisi dari `data/DB Index.csv` oleh
   `.venv\Scripts\python -m shared.tag_db_files` (tutup Tag DB.xlsx di Excel dulu; backup di `db/backup/`).

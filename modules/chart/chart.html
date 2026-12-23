@@ -48,6 +48,7 @@ __FONTS__
   #head { flex:none; display:flex; align-items:center; gap:4px 12px; padding:7px 14px 3px; }
   #sym { display:inline-flex; align-items:center; gap:5px; margin-left:-6px; padding:3px 6px; border-radius:4px; font-size:15px; font-weight:600; white-space:nowrap; }
   #sym:hover, #sym[aria-expanded="true"] { background:var(--hover); }
+  #sym i { font-style:normal; white-space:pre; }
   #sym svg { width:14px; height:14px; fill:none; stroke:var(--accent); stroke-width:2.5; stroke-linecap:round; stroke-linejoin:round; }
   #nm { color:var(--muted); min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   #px { white-space:nowrap; font-variant-numeric:tabular-nums; } #px b { font-weight:600; margin-right:4px; }
@@ -132,7 +133,9 @@ __FONTS__
   #upl:hover { background:var(--hover); }
   @media (max-width:860px) { #nm { display:none; } }
   @media (max-width:700px) { #head { flex-wrap:wrap; padding:6px 8px 3px; } #px { margin-right:auto; } #tfbar { order:9; margin:0; width:100%; } #tfbar button { flex:1; padding:5px 2px; }
-    .q { padding:4px 5px; } #pick { top:70px; max-height:calc(100% - 78px); } #legend { font-size:11.5px; } }
+    .q { padding:4px 5px; } #pick { top:46px; max-height:calc(100% - 54px); } #legend { font-size:11.5px; }
+    :is(#sym, .q, #tfbar button, .in1 button, #cats button) { min-height:40px; } .in1 input { height:30px; font-size:13px; } #scalebar button { min-height:30px; min-width:30px; }
+    #head { padding:2px 8px 3px; gap:0 8px; } #sym i { display:none; } #res .row { padding:10px 8px; } #grip { height:16px; } }
 </style>
 <script src="__LWC_URL__"></script>
 <script>
@@ -784,7 +787,8 @@ $('fold').addEventListener('click', () => setFold(!folded));
 const sym = $('sym'), pick = $('pick'), q = $('q'), cats = $('cats'), res = $('res');
 const CATS = ['All', 'Stocks', 'Index', 'Commodities', 'Forex', 'Crypto'], MAX_ROWS = 50;
 let cat = 'All', hits = [], act = 0;
-sym.querySelector('span').textContent = data.title;
+const [name0, ...tf0] = data.title.split(' · ');       // "^JKSE · 1H"; a phone leaves out the timeframe, its button is lit below
+sym.querySelector('span').append(name0, Object.assign(document.createElement('i'), { textContent: tf0.map(t => ' · ' + t).join('') }));
 $('upl-tag').hidden = !data.uploaded;                 // the market the user chose for the file
 $('upl-tag').textContent = 'uploaded · ' + data.uploaded;
 const known = data.uploaded ? null : data.tickers.find(t => t[0] === data.ticker);

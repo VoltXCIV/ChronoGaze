@@ -84,3 +84,16 @@ def test_a_day_or_period_chosen_on_an_astronomy_page_shows_on_the_chart():
     assert "'cg.focus'" in page and "CG.mark(" in page and "CG.mark(" in retro
     assert "'cg.cursor'" in calendar
     assert ".future" in chart                                   # periods after the last candle have a place too
+
+
+def test_buttons_are_large_enough_to_touch_on_a_phone():
+    """Narrow screens: 40 px for menus, tabs, buttons and inputs, in the app, the HTML pages, the chart and the tables."""
+    from shared import theme, workspace
+    root = Path(__file__).resolve().parent.parent
+    phone = workspace.WORK_CSS.split(f"@media (max-width:{theme.NARROW}px)")[1]
+    assert "max-height:62dvh" in phone                          # the list scrolls, its details stay near below it
+    assert "min-height:40px" in phone and "grid-template-rows:var(--ch, 440px)" in phone
+    assert ".narrow :is(button, select, input" in theme.page_css("astronomy") and "min-height:40px" in theme.page_css("astronomy")
+    chart = (root / "modules/chart/chart.html").read_text(encoding="utf-8").split("@media (max-width:700px)")[1]
+    assert "min-height:40px" in chart
+    assert f"@media (max-width:{theme.NARROW}px)" in (root / "modules/table/table.css").read_text(encoding="utf-8")

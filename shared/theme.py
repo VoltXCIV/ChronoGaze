@@ -89,7 +89,9 @@ body.ws {{ margin:0; padding:0; height:100%; display:grid; overflow:hidden; back
 .narrow, .narrow body.ws {{ height:auto; }}
 .narrow body.ws {{ display:flex; flex-direction:column; }}
 .narrow .ws-side {{ border-left:0; border-top:1px solid {THIN}; }} .narrow .ws-under {{ order:2; }}
-.narrow :is(.ws-under, .ws-side, .ws-pane) {{ overflow:visible; flex:none; }}"""
+.narrow :is(.ws-under, .ws-side, .ws-pane) {{ overflow:visible; flex:none; }}
+.narrow :is(button, select, input:not([type="checkbox"])) {{ min-height:40px; }} .narrow label:has(> input[type="checkbox"]) {{ min-height:40px; box-sizing:border-box; }}
+.narrow :is(th button, .info) {{ min-height:0; }} .narrow th button {{ padding-block:8px; }}"""
 _WS_JS = f"""(function () {{
   let page = null; try {{ page = window.frameElement && parent.document; }} catch (e) {{}}
   const root = document.documentElement, frame = page && window.frameElement;
@@ -110,6 +112,7 @@ _WS_JS = f"""(function () {{
     seen.observe(document.body);
     const box = page && page.querySelector('.st-key-cg_chart');
     if (box) seen.observe(box);
+    setTimeout(() => document.querySelectorAll('.narrow .ws-tabs [aria-selected="true"]').forEach(b => {{ b.parentElement.scrollLeft = b.offsetLeft - 12; }}), 300);
     if (page) {{ parent.addEventListener('resize', fit); window.addEventListener('pagehide', () => parent.removeEventListener('resize', fit)); }}
   }});
 }})();"""

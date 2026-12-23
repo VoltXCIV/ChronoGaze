@@ -98,22 +98,32 @@ WORK_CSS = f"""<style>
 .cg-night .cg-sky {{ position:absolute; inset:0; width:100%; height:100%; pointer-events:none; }}
 .cg-night > :not(.cg-sky) {{ position:relative; }}
 .cg-night b {{ font-size:18px; font-weight:600; }} .cg-night span {{ color:{TOKENS["muted"]}; }}
-.st-key-cg_under:has(.cg-night) :is([data-testid="stElementContainer"], .stMarkdown, [data-testid="stMarkdownContainer"]) {{ height:100%; }}
+.st-key-cg_under:has(.cg-night) :is([data-testid="stElementContainer"], .stMarkdown, .stMarkdown > div, [data-testid="stMarkdownContainer"]) {{ height:100%; }}
 
 @media (min-width:{NARROW + 1}px) {{ [data-testid="stMain"] {{ overflow:hidden; }} }}
 /* ---- narrow screens: one column, the page scrolls ---- */
 @media (max-width:{NARROW}px) {{
   [data-testid="stMainBlockContainer"] > [data-testid="stVerticalBlock"] {{ height:auto; min-height:100dvh; }}
   [data-testid="stMainBlockContainer"] > [data-testid="stVerticalBlock"] > :has(> .st-key-cg_work) {{ flex:1 0 auto; }}
-  .st-key-cg_work {{ grid-template-columns:minmax(0,1fr); grid-template-rows:var(--ch, 400px) auto auto; height:auto; }}
+  .st-key-cg_work {{ grid-template-columns:minmax(0,1fr); grid-template-rows:var(--ch, 440px) auto auto; height:auto; }}
   :is(.st-key-cg_under, .st-key-cg_side, .st-key-cg_tool) {{ height:auto !important; }}
   .st-key-cg_work .st-key-cg_side {{ grid-area:3/1; border-left:0; border-top:1px solid {THIN}; }}
   .st-key-cg_work .st-key-cg_tool {{ grid-area:2/1; }}
   .st-key-cg_work:not(:has(.st-key-cg_chart)) .st-key-cg_side {{ grid-row:3; }}
   .st-key-cg_work .st-key-cg_under, .st-key-cg_work:not(:has(.st-key-cg_side)) :is(.st-key-cg_under, .st-key-cg_chart) {{ grid-column:1; }}
   .cg-strip {{ display:none; }} .cg-stat {{ flex-wrap:wrap; gap:2px 14px; }}
-  .st-key-cg_head {{ position:sticky; top:0; z-index:5; grid-template-columns:68px minmax(0,1fr); }}
-  .cg-logo {{ left:3px; top:11px; width:62px; height:62px; }}
+  .st-key-cg_head {{ position:sticky; top:0; z-index:5; grid-template-columns:68px minmax(0,1fr); grid-template-rows:47px 45px; }}
+  /* panels as high as what they hold; only a long list under the chart scrolls by itself */
+  :is(.st-key-cg_under, .st-key-cg_side) > :has(> [class*="st-key-cg_pane_"]) {{ flex:none; }}
+  .st-key-cg_work [class*="st-key-cg_pane_"] {{ height:auto; }}
+  .st-key-cg_under [class*="st-key-cg_pane_"] {{ max-height:62dvh; }}
+  .st-key-cg_work [data-testid="stHorizontalBlock"] {{ gap:8px 10px; }}
+  .st-key-cg_work [data-testid="stColumn"] {{ flex:1 1 135px; min-width:0; }}
+  .st-key-cg_row_head {{ display:none; }}
+  /* fingers: 40 px high */
+  :is(.st-key-cg_head, .st-key-cg_under, .st-key-cg_side) :is([data-testid^="stBaseButton"], [data-testid="stNumberInputContainer"]) {{ min-height:40px !important; }}
+  [class*="st-key-cg_pb_"] label:has(> input[type="checkbox"]) {{ min-height:40px; align-items:center; }}
+  .cg-logo {{ left:3px; top:15px; width:62px; height:62px; }}
 }}
 </style>"""
 

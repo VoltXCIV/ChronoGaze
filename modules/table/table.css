@@ -22,3 +22,4 @@
 .cgt .cg-ms > div { color:var(--muted); font-size:12px; line-height:1.35; }
 .cgt .cg-ms b { display:block; color:var(--ink); font-size:15px; font-weight:600; }
 .cgt .cg-au { color:var(--accent) !important; } .cgt .cg-up { color:var(--up) !important; } .cgt .cg-dn { color:var(--down) !important; }
+@media (max-width:1000px) { .cgt th { padding-block:10px; } .cgt td { padding-block:10px; } .cgt :is(.csv, label) { min-height:40px; } }
