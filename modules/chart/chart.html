@@ -34,6 +34,9 @@
     <div id="ma-rows"></div>
     <button type="button" id="ma-add">Add a line</button>
     <div id="ma-bt"><button type="button" id="ma-run" title="Tries many settings on this ticker and draws the one that called its turns best">Backtest: find the best setting</button>
+      <select id="ma-goal" aria-label="What to look for" title="What the best setting is best at"><option value="profit">Most profit</option><option value="turns">Turns called right</option></select>
+      <select id="ma-method" aria-label="What makes a signal" title="What makes a signal"><option value="cross">Crosses, 1 or 2 lines</option><option value="meet">Lines together, 2 to 5</option></select>
+      <select id="ma-hold" aria-label="Candles in a row past the line" title="How many candles in a row must stay past the line before the signal counts"></select>
       <select id="ma-size" aria-label="Size of the reversals" title="How big a reversal has to be"></select></div>
     <div id="ma-res" aria-live="polite"></div>
   </div>
@@ -141,14 +144,14 @@ __FONTS__
   #ma-add { width:100%; margin-top:4px; padding:7px 8px; border-radius:4px; text-align:left; color:var(--accent2); font-weight:600; }
   #ma-add:hover:enabled { background:var(--hover); } #ma-add:disabled { color:var(--muted); font-weight:400; cursor:default; }
   #ma.wide { width:530px; }
-  #ma-bt { display:flex; gap:6px; margin-top:6px; padding:8px 4px 4px; border-top:1px solid var(--line); }
-  #ma-run { flex:1; padding:6px 8px; border-radius:4px; background:var(--accent); color:var(--on_accent); font-weight:600; } #ma-run:disabled { opacity:.6; cursor:default; }
-  #ma-size { padding:0 4px; background:var(--bg); border:1px solid var(--line); border-radius:4px; color:var(--ink); font:inherit; color-scheme:dark; }
+  #ma-bt { display:flex; flex-wrap:wrap; gap:6px; margin-top:6px; padding:8px 4px 4px; border-top:1px solid var(--line); }
+  #ma-run { flex:1 0 100%; padding:6px 8px; border-radius:4px; background:var(--accent); color:var(--on_accent); font-weight:600; } #ma-run:disabled { opacity:.6; cursor:default; }
+  #ma-goal, #ma-method, #ma-hold, #ma-size { flex:1 1 40%; min-width:0; height:28px; padding:0 4px; background:var(--bg); border:1px solid var(--line); border-radius:4px; color:var(--ink); font:inherit; color-scheme:dark; }
   #ma-res { padding:0 4px; } #ma-res p { margin:8px 0; } #ma-res small { display:block; color:var(--muted); font-size:11px; font-weight:400; }
   #ma-res table { width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums; }
   #ma-res th { padding:4px; text-align:left; vertical-align:bottom; color:var(--muted); font-size:11px; font-weight:400; } #ma-res td { padding:4px; border-top:1px solid var(--line); }
-  #ma-res tbody tr { cursor:pointer; } #ma-res tbody tr:hover { background:var(--hover); } #ma-res tr.on { background:var(--gold_soft); }
-  #ma-res td button { padding:0; white-space:nowrap; text-align:left; font-weight:600; } #ma-res tr.on button { color:var(--accent); }
+  #ma-res tbody tr[data-s] { cursor:pointer; } #ma-res tr.hold { color:var(--muted); } #ma-res tbody tr[data-s]:hover { background:var(--hover); } #ma-res tr.on { background:var(--gold_soft); }
+  #ma-res td button { padding:0; text-align:left; font-weight:600; } #ma-res tr.on button { color:var(--accent); }
   #oset { position:absolute; z-index:8; width:400px; max-width:calc(100% - 16px); box-sizing:border-box; overflow-y:auto; padding:10px 12px 12px;
           background:var(--card); border:1px solid var(--line); border-radius:8px; box-shadow:0 10px 30px rgba(0,0,0,.5); font-variant-numeric:tabular-nums; }
   #oset header { display:flex; align-items:center; justify-content:space-between; font-size:14px; font-weight:600; }
@@ -184,7 +187,7 @@ __FONTS__
   @media (max-width:860px) { #nm { display:none; } }
   @media (max-width:700px) { #head { flex-wrap:wrap; padding:6px 8px 3px; } #px { margin-right:auto; } #tfbar { order:9; margin:0; width:100%; } #tfbar button { flex:1; padding:5px 2px; }
     .q { padding:4px 5px; } #pick { top:46px; max-height:calc(100% - 54px); } #legend { font-size:11.5px; }
-    :is(#sym, .q, #tfbar button, .in1 button, #cats button, #oset :is(button, select, input[type="number"], label), #ma-add, #ma-run, #ma-size, #ma-res td button, .ma1 :is(select, .del, input[type="number"], input[type="color"])) { min-height:40px; } .ma1 .del, #oset .x { width:40px; } .in1 input { height:30px; font-size:13px; } #scalebar button { min-height:30px; min-width:30px; }
+    :is(#sym, .q, #tfbar button, .in1 button, #cats button, #oset :is(button, select, input[type="number"], label), #ma-add, #ma-run, #ma-goal, #ma-method, #ma-hold, #ma-size, #ma-res td button, .ma1 :is(select, .del, input[type="number"], input[type="color"])) { min-height:40px; } .ma1 .del, #oset .x { width:40px; } .in1 input { height:30px; font-size:13px; } #scalebar button { min-height:30px; min-width:30px; }
     #head { padding:2px 8px 3px; gap:0 8px; } #sym i { display:none; } #res .row { padding:10px 8px; } #grip { height:16px; } }
 </style>
 <script src="__LWC_URL__"></script>
@@ -271,14 +274,22 @@ function buildMa() {
   applySwings();
 }
 // The reversal signals of the setting the backtest put on the chart ('cg.ma.bt', this ticker and timeframe only), as
-// arrows at the candles (applySwings draws them): grey when it turned out wrong. They go when the line is switched off or changed.
+// arrows at the candles (applySwings draws them): grey when it turned out wrong. Looking for profit: every buy and sell, the
+// sell with the result of the trade, grey after a loss. They go when the line is switched off or changed.
+const MA_COST = data.market === 'IHSG' ? 0.004 : 0.001;   // fees of one buy and sell: IDX broker fee and sales tax, or a spread
 let maPick = null, maStudied = null, maMarks = new Map();
 function markMa() {
-  const s = maPick && maPick.title === data.title ? maPick : null;
+  const s = maPick && maPick.lens && maPick.title === data.title ? maPick : null;
   const plot = n => maPlots.find(p => p.line.kind === s.kind && p.line.n === n);
-  if (!s || !plot(s.slow) || (s.fast && !plot(s.fast))) return;
+  if (!s || !s.lens.every(plot)) return;
   if (!maStudied || maStudied.size !== s.size) maStudied = maStudy(data.candles, s.size);
-  maMarks = new Map(maSignals(maStudied, s).map(g => [g.i, g]));
+  if (s.goal !== 'profit') { maMarks = new Map(maSignals(maStudied, s).map(g => [g.i, g])); return; }
+  for (const t of maTrades(maStudied, s, MA_COST)) {
+    maMarks.set(t.buy, { dir: 1 });
+    if (t.sell !== null) maMarks.set(t.sell, { dir: -1, right: t.profit > 0, text: (t.profit < 0 ? '−' : '+') + idNum(Math.abs(t.profit * 100), 0, 0) + '%' });
+  }
+  const { next } = maNow(maStudied, s, MA_COST);
+  if (next) maMarks.set(data.candles.length - 1, { dir: next });
 }
 function drawMa() {                                   // in the units of the axis, like the candles
   const k = pctBase ? 100 / pctBase : 1;
@@ -836,7 +847,7 @@ function applySwings() {
     if (k) out.push({ time: t, position: hi ? 'aboveBar' : 'belowBar', color: hi ? THEME.accent : THEME.accent2, shape: 'circle', size: 0, text: hi ? '▼' : '▲' });
     if (motherOn && motherSet.has(i)) out.push({ time: t, position: hi ? 'aboveBar' : 'belowBar', color: THEME.ink, shape: 'circle', size: 0, text: 'ⓘ' });
     const g = maMarks.get(i);
-    if (g) out.push({ time: t, position: g.dir > 0 ? 'belowBar' : 'aboveBar', shape: g.dir > 0 ? 'arrowUp' : 'arrowDown', size: 1.5,
+    if (g) out.push({ time: t, position: g.dir > 0 ? 'belowBar' : 'aboveBar', shape: g.dir > 0 ? 'arrowUp' : 'arrowDown', size: 1.5, text: g.text || '',
       color: g.right === false ? THEME.muted : g.dir > 0 ? THEME.up : THEME.down });
   }
   candle.setMarkers(out);
@@ -912,8 +923,9 @@ function drawMaRows() {
     `<input type="number" data-f="n" min="1" max="${MA_MAX_N}" step="1" value="${l.n}" aria-label="Length in candles">` +
     `<small>${l.n > data.candles.length ? `only ${data.candles.length} candles` : ''}</small>` +
     `<button type="button" class="del" aria-label="Remove ${maName(l)}" title="Remove">×</button></div>`).join('');
-  $('ma-add').disabled = maLines.length >= MA_MAX_LINES;
-  $('ma-add').textContent = maLines.length >= MA_MAX_LINES ? `${MA_MAX_LINES} lines at most` : 'Add a line';
+  const full = maLines.filter(l => !l.bt).length >= MA_MAX_LINES;
+  $('ma-add').disabled = full;
+  $('ma-add').textContent = full ? `${MA_MAX_LINES} lines of your own at most` : 'Add a line';
 }
 function openMa(on) {
   if (on === !maBox.hidden) return;
@@ -921,15 +933,21 @@ function openMa(on) {
   maOpen.setAttribute('aria-expanded', String(on));
   if (on) { drawMaRows(); placeMa(); } else sizeFrame();
 }
-const maRes = $('ma-res'), maRun = $('ma-run'), maSize = $('ma-size');
+const maRes = $('ma-res'), maRun = $('ma-run'), maSize = $('ma-size'), maMethod = $('ma-method'), maHold = $('ma-hold'), maGoal = $('ma-goal');
 let maFound = null;
 maSize.innerHTML = MABT_SIZES.map(([name, k]) => `<option value="${k}">${name} turns</option>`).join('');
 maSize.value = store.get('cg.ma.size') || MABT_SIZES[1][1];
 if (!maSize.value) maSize.value = MABT_SIZES[1][1];
+maHold.innerHTML = '<option value="">Candles past: best</option>' + [1, 2, 3, 4, 5, 8, 10].map(n => `<option value="${n}">Past for ${n} candle${n > 1 ? 's' : ''}</option>`).join('');
+maHold.value = store.get('cg.ma.hold') || '';
+if (maHold.selectedIndex < 0) maHold.value = '';
+maGoal.value = store.get('cg.ma.goal') === 'turns' ? 'turns' : 'profit';
+maMethod.value = store.get('cg.ma.method') === 'meet' ? 'meet' : 'cross';
 function runMaBacktest() {
   maRun.disabled = true; maRun.textContent = 'Testing…';
   setTimeout(() => {                                  // the button shows it first
-    maFound = maBacktest(data.candles, +maSize.value);
+    const args = [data.candles, +maSize.value, maMethod.value, maHold.value ? [+maHold.value] : undefined];
+    maFound = maGoal.value === 'profit' ? maProfitBacktest(...args, MA_COST) : maBacktest(...args);
     maRun.disabled = false; maRun.textContent = 'Backtest: find the best setting';
     maBox.classList.add('wide');
     if (maFound.rows.length) useMaSetting(maFound.rows[0]); else drawMaResult();
@@ -939,24 +957,30 @@ function runMaBacktest() {
 }
 // its lines go on the chart, the others are switched off but stay in the list
 function useMaSetting(s) {
-  maPick = { title: data.title, size: +maSize.value, kind: s.kind, fast: s.fast, slow: s.slow };
+  maPick = { title: data.title, goal: maGoal.value, size: +maSize.value, rule: s.rule, kind: s.kind, lens: s.lens, tight: s.tight, hold: s.hold };
   store.set('cg.ma.bt', JSON.stringify(maPick));
-  const want = [s.fast, s.slow].filter(Boolean), is = l => l.kind === s.kind && want.includes(l.n);
+  const want = s.lens, is = l => l.kind === s.kind && want.includes(l.n);
   maLines = maLines.filter(l => !l.bt || is(l));      // lines of an earlier backtest make room
   maLines.forEach(l => { l.on = false; });
   for (const n of want) {
     let l = maLines.find(l => l.kind === s.kind && l.n === n);
     if (!l) {
-      if (maLines.length >= MA_MAX_LINES) maLines.splice(maLines.findLastIndex(l => !l.on), 1);
-      maLines.push(l = { kind: s.kind, n, bt: true, color: data.maColors.find(c => !maLines.some(l => l.color === c)) || data.maColors[0] });
+      const taken = f => c => !maLines.some(l => f(l) && l.color === c);
+      maLines.push(l = { kind: s.kind, n, bt: true, color: data.maColors.find(taken(() => true)) || data.maColors.find(taken(l => l.on || want.includes(l.n) && l.kind === s.kind)) || data.maColors[0] });
     }
     l.on = true;
   }
   maChanged(); drawMaResult();
 }
+const isPick = s => ['rule', 'kind', 'tight', 'lens', 'hold'].every(k => String(maPick[k]) === String(s[k]));
+const MABT_RULE = {
+  cross: s => `<small>${s.hold > 1 ? `stays past for ${s.hold} candles` : 'at the first close past'}</small>`,
+  meet: s => `<small>together within ${idNum(s.tight, 0, 1)} ATR</small>`,
+  break: s => `<small>within ${idNum(s.tight, 0, 1)} ATR, then ${s.hold > 1 ? `${s.hold} closes in a row` : 'the close goes'} past them</small>`,
+};
 const MABT_SAYS = {
   short: r => `Needs at least ${idNum(MABT_MIN_BARS, 0, 0)} candles; this chart has ${idNum(r.bars, 0, 0)}.`,
-  none: () => 'No setting gave enough signals. Try smaller turns, or a chart with more candles.',
+  none: () => 'No setting gave enough signals. Try fewer candles past the line, another size of turns, or a chart with more candles.',
   few: r => `<b class="au">Too early to tell.</b> The best setting gave only ${r.rows[0].new.n} signals on the newest candles.`,
   held: () => '<b class="up">Held up on the newest candles.</b> It was right clearly more often than usual there too. Luck does that for about 1 ticker in 20.',
   chance: () => '<b class="dn">No better than chance.</b> On the newest candles the best setting was not right clearly more often than usual, so do not rely on it to call a turn.',
@@ -964,16 +988,47 @@ const MABT_SAYS = {
 function drawMaResult() {
   const r = maFound;
   if (!r) return;
+  if (r.goal === 'profit') return drawMaProfit(r);
   const p0 = x => idNum(x * 100, 0, 0) + '%', right = x => x.n ? `${p0(x.right)}<small>usual ${p0(x.usual)}, ${x.n} signals</small>` : '—';
   const last = r.rows.length ? maSignals(maStudied, maPick).at(-1) : null;
   maRes.innerHTML = `<p>${MABT_SAYS[r.verdict](r)}</p>` + (!r.rows.length ? '' :
     '<table><thead><tr><th>Setting</th><th title="How often a signal was right on the candles used to choose">Right, older 70%</th>' +
     '<th title="The same on candles the choice did not see">Right, newest 30%</th><th title="Turns that got a signal before they were confirmed">Turns caught</th></tr></thead><tbody>' +
-    r.rows.slice(0, 5).map((s, i) => `<tr data-s="${i}" class="${maPick.kind === s.kind && maPick.fast === s.fast && maPick.slow === s.slow ? 'on' : ''}">` +
-      `<td><button type="button" title="Draw this setting">${maSettingName(s)}</button></td><td>${right(s.old)}</td><td>${right(s.new)}</td>` +
+    r.rows.slice(0, 5).map((s, i) => `<tr data-s="${i}" class="${isPick(s) ? 'on' : ''}">` +
+      `<td><button type="button" title="Draw this setting">${maSettingName(s)}</button>${MABT_RULE[s.rule](s)}</td><td>${right(s.old)}</td><td>${right(s.new)}</td>` +
       `<td>${p0(s.caught)}<small>${idNum(s.lag, 0, 1)} candles after the turn</small></td></tr>`).join('') + '</tbody></table>' +
     (last ? `<p>Last signal: <b class="${last.dir > 0 ? 'up' : 'dn'}">${last.dir > 0 ? 'up' : 'down'}</b>, ${barDay(data.candles[last.i].time)}, ${last.right === null ? 'not decided yet' : last.right ? 'right' : 'wrong'}.</p>` : '') +
-    `<p class="mu">${r.tried} settings tried. A turn is a move of about ${pct1(r.pct)}% back from a high or low; a cross after that is no signal, the turn is known by then. A signal is right when price then goes that far its way first. "Usual" is the same without a signal.</p>`);
+    `<p class="mu">${idNum(r.tried, 0, 0)} settings tried. ${r.method === 'meet' ? 'Lines are together when the highest and the lowest are within that many ATR, the average range of one candle. ' : ''}A turn is a move of about ${pct1(r.pct)}% back from a high or low; a signal after that does not count, the turn is known by then. A signal is right when price then goes that far its way first. "Usual" is the same without a signal.</p>`);
+}
+// Profit: a share a year, or over the whole time when that is less than a year.
+const MABT_PROFIT_SAYS = {
+  short: MABT_SAYS.short, none: MABT_SAYS.none,
+  few: r => `<b class="au">Too early to tell.</b> The best setting made only ${r.rows[0].new.n} trades on the newest candles.`,
+  loss: () => '<b class="dn">Lost money on the newest candles.</b> The best setting of the older candles did not keep working.',
+  behind: () => '<b class="dn">Made less than holding.</b> On the newest candles, buying once and doing nothing paid more.',
+  ahead: () => '<b class="au">Made more than holding, but it may be luck.</b> On the newest candles price did not rise clearly faster while the setting held it.',
+  held: () => '<b class="up">Held up on the newest candles.</b> It made more than holding, and price rose clearly faster while it held. Luck does that for about 1 ticker in 20.',
+};
+function drawMaProfit(r) {
+  const p0 = x => idNum(x * 100, 0, 0) + '%', p1 = x => (x < -.0005 ? '−' : x > .0005 ? '+' : '') + idNum(Math.abs(x * 100), 0, 1) + '%';
+  const rate = (log, span) => p1(Math.exp(log / Math.max(1, span.years)) - 1);
+  const per = span => span.years >= 1 ? ' a year' : '';
+  const cell = (x, span) => `<span class="${x.profit < 0 ? 'dn' : 'up'}">${rate(x.profit, span)}</span>${per(span)}<small>${x.n} trades${x.n ? `, ${p0(x.wins)} won` : ''}</small>`;
+  const now = () => {
+    const { trade, last, next } = maNow(maStudied, maPick, MA_COST), day = i => barDay(data.candles[i].time);
+    const go = next ? ` <b class="${next > 0 ? 'up' : 'dn'}">${next > 0 ? 'Buy' : 'Sell'}</b> signal on the last candle.` : '';
+    if (trade) return `Now <b class="up">holding</b> since ${day(trade.in)}, ${p1(trade.profit)} so far.${go}`;
+    return (last ? `Now <b>out</b> since ${day(last.out)}; the last trade made ${p1(last.profit)}.` : 'No trade yet.') + go;
+  };
+  maRes.innerHTML = `<p>${MABT_PROFIT_SAYS[r.verdict](r)}</p>` + (!r.rows.length ? '' :
+    '<table><thead><tr><th>Setting</th><th title="The candles used to choose">Profit, older 70%</th><th title="Candles the choice did not see">Profit, newest 30%</th>' +
+    '<th title="Rise from the low before the buy that was missed, and fall from the high before the sale; the middle trade">Missed / given back</th></tr></thead><tbody>' +
+    r.rows.slice(0, 5).map((s, i) => `<tr data-s="${i}" class="${isPick(s) ? 'on' : ''}"><td><button type="button" title="Draw this setting">${maSettingName(s)}</button>${MABT_RULE[s.rule](s)}</td>` +
+      `<td>${cell(s.old, r.spans.old)}</td><td>${cell(s.new, r.spans.new)}</td><td>${p0(s.missed)} / ${s.gave === null ? '—' : p0(s.gave)}</td></tr>`).join('') +
+    `<tr class="hold"><td>Buy once and hold</td><td>${rate(r.spans.old.hold, r.spans.old)}${per(r.spans.old)}</td><td>${rate(r.spans.new.hold, r.spans.new)}${per(r.spans.new)}</td><td></td></tr></tbody></table>` +
+    `<p>${now()}</p>` +
+    `<p class="mu">${idNum(r.tried, 0, 0)} settings tried. Buys at the open after an up signal, ${r.method === 'meet' ? 'sells once the close is below all lines for the same number of candles' : 'sells at the open after the next down signal'}; no short selling. ` +
+    `Fees of ${idNum(r.cost * 100, 0, 2)}% per buy and sell are taken off. Dividends are not counted.</p>`);
 }
 function placeMa() {
   const a = maOpen.getBoundingClientRect();
@@ -983,10 +1038,14 @@ function placeMa() {
 }
 maRun.addEventListener('click', runMaBacktest);
 maSize.addEventListener('change', () => { store.set('cg.ma.size', maSize.value); if (maFound) runMaBacktest(); });
+maMethod.addEventListener('change', () => { store.set('cg.ma.method', maMethod.value); if (maFound) runMaBacktest(); });
+maGoal.addEventListener('change', () => { store.set('cg.ma.goal', maGoal.value); if (maFound) runMaBacktest(); });
+maHold.addEventListener('change', () => { store.set('cg.ma.hold', maHold.value); if (maFound) runMaBacktest(); });
 maRes.addEventListener('click', e => { const r = e.target.closest('[data-s]'); if (r) useMaSetting(maFound.rows[+r.dataset.s]); });
 maOpen.addEventListener('click', () => openMa(maBox.hidden));
 maRows.addEventListener('change', e => {
   const f = e.target.dataset.f, i = +e.target.closest('.ma1').dataset.i;
+  if (f === 'kind' || f === 'n') delete maLines[i].bt;   // the user's own line from now on
   maLines[i][f] = f === 'on' ? e.target.checked : f === 'n' ? maLength(e.target.value) : e.target.value;
   maChanged();
   const next = maRows.querySelector(`[data-i="${i}"] [data-f="${f}"]`);

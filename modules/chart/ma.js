@@ -1,5 +1,5 @@
 // Moving averages of the chart. chart.html draws them; tests/test_chart_ma.py runs this file with node.
-const MA_KINDS = ['SMA', 'EMA', 'WMA'], MA_MAX_N = 1000, MA_MAX_LINES = 6;
+const MA_KINDS = ['SMA', 'EMA', 'WMA'], MA_MAX_N = 1000, MA_MAX_LINES = 6, MA_BT_LINES = 5;   // lines of the user; lines the backtest adds to them (bt)
 
 // The average at every bar; null until n bars are there.
 //   SMA  every one of the last n bars counts the same
@@ -27,6 +27,6 @@ function readMaLines(text, defaults) {
   let v = null;
   try { v = JSON.parse(text); } catch (e) {}
   if (!Array.isArray(v)) return defaults;
-  return v.filter(l => l && MA_KINDS.includes(l.kind) && /^#[0-9a-f]{6}$/i.test(l.color)).slice(0, MA_MAX_LINES)
+  return v.filter(l => l && MA_KINDS.includes(l.kind) && /^#[0-9a-f]{6}$/i.test(l.color)).slice(0, MA_MAX_LINES + MA_BT_LINES)
     .map(l => ({ on: l.on !== false, kind: l.kind, n: maLength(l.n), color: l.color, ...(l.bt ? { bt: true } : {}) }));
 }
