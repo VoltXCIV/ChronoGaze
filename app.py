@@ -55,7 +55,7 @@ from shared.trend_update import (RETRY_MINUTES as TREND_RETRY, SCHEDULE as TREND
                                  update_trends as trend_update_run)
 from shared.tickers import DEFAULT_TICKER, find_ticker, ticker_list
 from shared.version import version_label
-from shared import parts, sky, table, workspace
+from shared import fear_greed_page, parts, sky, table, workspace
 from shared.theme import APP_CSS, CSS_VARS, FONT_LINK, TOKENS, page_css
 from shared.swing_detector import (TAG_SWING_HIGH, TAG_SWING_LOW, denoised_swings, mother_candle_mask,
                                    swing_moves, tag_bars)
@@ -2553,13 +2553,14 @@ TG_VIEWS = [("Vibrational Dates", "tg"), ("Weight Backtest", "tg_backtest")]
 NAV_GROUPS = [
     (NAV_TIME_GEOMETRY, TG_VIEWS),
     (NAV_ASTRONOMY, [(label, view) for label, view in ASTRO_VIEWS if view_allowed(view)]),
+    ("Market", [("Fear & Greed", "feargreed")]),
     ("More", [("Gann", "gann"), ("BaZi", "bazi")]),      # not built yet
 ]
 COMING_SOON = {"gann", "bazi"}
 if is_admin(auth_user):
     NAV_GROUPS.append(("Administrator", [("User Log", "userlog"), ("Accounts", "accounts"),
                                          ("Database", "database"), ("Holidays", "holidays")]))
-CHARTLESS_VIEWS = ADMIN_VIEWS | COMING_SOON      # pages that are not about the loaded ticker
+CHARTLESS_VIEWS = ADMIN_VIEWS | COMING_SOON | {"feargreed"}      # pages that are not about the loaded ticker
 
 
 def update_prices(row: dict) -> None:
@@ -3098,6 +3099,9 @@ def render_page(view: str) -> None:
         with workspace.under():
             st.markdown(workspace.night(sky.full_sky(), f"{nav_view_label} is coming soon", "This tool is still being built."),
                         unsafe_allow_html=True)
+        return
+    if view == "feargreed":      # the whole market: it has a chart of its own
+        fear_greed_page.render(DATA_DIR, LWC_URL, loading)
         return
     if st.session_state.get("show_prices") and show_chart and "df" in st.session_state:
         with workspace.under():

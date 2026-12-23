@@ -46,6 +46,12 @@ Tombol timeframe di chart: **1M 5M 15M 1H 4H** (diambil dari TradingView saat di
 sama. Bar intraday disimpan di `db/intraday/` dan bertambah setiap kali ticker itu dibuka lagi, dan otomatis setiap hari 16:40 WIB
 untuk ticker yang dipilih di menu admin Database → Intraday (`shared/intraday_collect.py`).
 
+## Fear & Greed (menu Market)
+`shared/fear_greed.py` calculates one value per trading day, 0 (extreme fear) to 100 (extreme greed), from seven parts of equal
+weight: momentum, new highs and lows, breadth, volatility, safe haven (gold), rupiah and risk appetite. Each part is ranked within
+its last 504 trading days. It uses every IDX stock of `Tag DB.xlsx` in `data/`, plus `^JKSE`, `XAUUSD` and `IDR=X`, so it follows the
+daily update. The page is `shared/fear_greed_page.py` with `modules/fear_greed/chart.html`.
+
 ## Screen layout
 Every page has the same three parts: the **chart**, a panel **under** it (lists and tables) and a panel on the **right**
 (form, summary, details of the clicked row). The administrator pages have no chart. Drag the line under the chart to change its
