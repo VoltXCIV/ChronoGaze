@@ -51,7 +51,7 @@
         <b>Puncak retrograde</b> = the moment of fastest backward motion, near the middle of the period, when the
         planet is closest to Earth. <b>Durasi</b> = Selesai minus Mulai. Rows sorted by Mulai; a highlighted row
         with ℞ is retrograde right now. Positions use the tropical zodiac; times use the UTC offset chosen on the
-        Calculator tab.</p>
+        Sky Calculator page.</p>
     </section>`;
   wrap.insertBefore(page, wrap.firstChild);
 

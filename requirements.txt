@@ -1,7 +1,7 @@
 pandas>=2.0
 numpy>=1.24
 yfinance>=0.2.40
-streamlit>=1.30
+streamlit==1.67.0
 pytest>=8.0
 astronomy-engine==2.1.19
 openpyxl>=3.1

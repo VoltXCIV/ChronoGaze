@@ -332,7 +332,7 @@ def update_account(old: str, new: str, password: str | None = None, users_path: 
 
 LOGIN_CSS = """<style>
 [data-testid="stSidebar"], [data-testid="stSidebarCollapsedControl"], [data-testid="stHeader"], [data-testid="stToolbar"] { display: none; }
-.block-container { max-width: 380px; padding-top: 18vh; }
+[data-testid="stMain"] [data-testid="stMainBlockContainer"] { max-width: 380px; padding-top: 18vh; }
 .st-key-cg_dev_in { display: none !important; }
 </style>"""
 

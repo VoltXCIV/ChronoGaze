@@ -31,14 +31,18 @@ Data is cached to `data/<TICKER>.csv`. Use `refresh=True` to re-download.
 ## Chart viewer
     streamlit run app.py
 
-Sidebar **Load Data**: pick a CSV from `data/` or upload one, then click **Load**.
+^JKSE opens after login. Click the ticker name at the top left of the chart to search another one by code or name;
+its market (IHSG or Global) comes from the database (`shared/tickers.py`). **Hide chart** folds the chart to one bar.
+
+**Upload CSV**, at the bottom of that search, opens your own file: choose **IHSG** (BEI holidays are skipped) or
+**Global** (trading days follow the data). The choice wins over the database, and the file is not saved in `data/`.
 Needs columns Date, Open, High, Low, Close (Volume optional; any letter case; yfinance CSVs work).
 
-Libur bursa BEI (`db/ihsg_holidays.csv`) diatur admin di menu Administrator → 📅 Libur Bursa; tanggalnya tidak
+Libur bursa BEI (`db/ihsg_holidays.csv`) diatur admin di menu Administrator → Holidays; tanggalnya tidak
 tampil dan tidak dihitung untuk ticker Indonesia (`shared/market_holidays.py`). File harga tidak diubah.
 
 Tombol timeframe di chart: **1M 5M 15M 1H 4H** (diambil dari TradingView saat diklik, jam WIB,
-`shared/intraday.py`) dan **D W 1MO** (dari file harian). Chart, Backtest, dan Calculator memakai timeframe yang
+`shared/intraday.py`) dan **D W 1MO** (dari file harian). Chart, Backtest, dan Vibrational Dates memakai timeframe yang
 sama. Bar intraday disimpan di `db/intraday/` dan bertambah setiap kali ticker itu dibuka lagi, dan otomatis setiap hari 16:40 WIB
 untuk ticker yang dipilih di menu admin Database → 🕒 Intraday (`shared/intraday_collect.py`).
 

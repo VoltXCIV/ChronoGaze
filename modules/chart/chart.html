@@ -1,4 +1,4 @@
-<!-- ChronoGaze main chart. app.py fills in __PAYLOAD__, __HEIGHT__ and __LWC_URL__. -->
+<!-- ChronoGaze main chart. app.py fills in __PAYLOAD__, __HEIGHT__, __LWC_URL__, __FONTS__ and __THEME__. -->
 <div id="wrap" style="height:__HEIGHT__px">
   <div id="box">
     <div id="sunbg"></div>
@@ -6,7 +6,15 @@
     <div id="chart"></div>
     <div id="sunfg"></div>
     <div id="tgl"></div>
-    <div id="legend"></div>
+    <div id="legend"><button type="button" id="sym" aria-haspopup="dialog" aria-expanded="false" title="Change ticker"><span></span>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button><i id="upl-tag" hidden></i><span id="lg"></span></div>
+    <div id="pick" role="dialog" aria-label="Choose a ticker" hidden>
+      <input id="q" type="text" placeholder="Search code or name" autocomplete="off" spellcheck="false"
+             role="combobox" aria-expanded="true" aria-controls="res" aria-label="Search code or name">
+      <div id="cats" role="group" aria-label="Category"></div>
+      <div id="res" role="listbox" aria-label="Tickers"></div>
+      <button type="button" id="upl">Upload CSV</button>
+    </div>
     <div id="tip" hidden></div>
     <div id="tfbar" role="toolbar" aria-label="Timeframe"></div>
     <div id="scalebar" role="toolbar" aria-label="Skala harga">
@@ -20,74 +28,108 @@
     <div id="indList"></div>
   </aside>
 </div>
+__FONTS__
 <style>
-  html, body { margin:0; background:#131722; font-family:-apple-system,Segoe UI,Roboto,sans-serif; color:#d1d4dc; }
+  __THEME__
+  html, body { margin:0; background:var(--card); font-family:var(--sans); color:var(--ink); }
   #wrap { display:flex; width:100%; }
-  #box { position:relative; flex:1; min-width:0; height:100%; background:#131722; overflow:hidden; }
-  #chart { position:absolute; inset:0; z-index:1; }
+  #box { position:relative; flex:1; min-width:0; height:100%; background:var(--card); overflow:hidden; }
+  #chart { position:absolute; left:0; right:0; top:0; height:__HEIGHT__px; z-index:1; }   /* fixed height: folding never resizes it */
   #sunbg, #sunfg { position:absolute; left:0; top:0; overflow:hidden; pointer-events:none; }
   #sunbg { z-index:0; }
   #sunfg { z-index:2; }
   #sunbg div { position:absolute; top:0; bottom:0; box-sizing:border-box; border-top:2px solid; }
   #focus { position:absolute; left:0; top:0; z-index:0; overflow:hidden; pointer-events:none; }
-  #focus div { position:absolute; top:0; bottom:0; box-sizing:border-box; background:rgba(41,98,255,.30); border-top:3px solid #5b8cff; }
-  #focus div.sel { background:rgba(41,98,255,.42); border:2px solid #fff; border-width:3px 2px 0; }
+  #focus div { position:absolute; top:0; bottom:0; box-sizing:border-box; background:rgba(97,188,193,.26); border-top:3px solid var(--accent2); }
+  #focus div.sel { background:rgba(97,188,193,.40); border:2px solid var(--ink); border-width:3px 2px 0; }
   #tgl { position:absolute; left:0; top:0; z-index:2; overflow:hidden; pointer-events:none; }
   #tgl .ln { position:absolute; top:0; bottom:0; width:0; border-left:2px solid; }
   #tgl .ln.near { border-left-style:dashed; }
   #tgl .lb { position:absolute; top:30px; transform:translateX(-50%); white-space:nowrap; font-size:11px; font-weight:600;
-             padding:2px 6px; border-radius:4px; color:#131722; box-shadow:0 1px 4px rgba(0,0,0,.4); }
+             padding:2px 6px; border-radius:4px; color:var(--bg); box-shadow:0 1px 4px rgba(0,0,0,.4); }
   .zs { position:absolute; bottom:3px; height:18px; transform:translateX(-50%); display:flex; align-items:center;
         gap:4px; padding:0 4px; border-radius:3px; font-size:11px; font-weight:600; line-height:1; white-space:nowrap;
         cursor:default; pointer-events:auto; }
   .zs b { font-size:16px; font-weight:400; }
   .zs:hover { background:rgba(255,255,255,.14); }
   #legend { position:absolute; top:8px; left:12px; z-index:3; font-size:13px; pointer-events:none; }
-  #legend .t { font-size:15px; font-weight:600; margin-right:10px; }
-  #legend .k { color:#787b86; margin-left:8px; }
+  #sym { display:inline-flex; align-items:center; gap:4px; margin:-3px 6px -3px -6px; padding:3px 6px; min-height:28px; border:1px solid transparent;
+         border-radius:6px; background:none; color:var(--ink); font:600 15px var(--sans); cursor:pointer; pointer-events:auto; }
+  #sym:hover, #sym[aria-expanded="true"] { background:var(--hover); border-color:var(--line); }
+  #sym svg { width:14px; height:14px; fill:none; stroke:var(--accent); stroke-width:2.5; stroke-linecap:round; stroke-linejoin:round; }
+  #upl-tag { font-style:normal; font-size:11px; padding:1px 6px; margin-right:6px; border:1px solid var(--line); border-radius:4px; color:var(--muted); }
+  #pick { position:absolute; left:8px; top:42px; z-index:6; width:400px; max-width:calc(100% - 16px); box-sizing:border-box;
+          display:flex; flex-direction:column; background:var(--bg); border:1px solid var(--line); border-radius:8px; box-shadow:0 10px 30px rgba(0,0,0,.5); overflow:hidden; }
+  #pick[hidden] { display:none; }
+  #q { margin:10px 10px 8px; padding:8px 10px; background:var(--card); color:var(--ink); border:1px solid var(--line); border-radius:6px; font:14px var(--sans); }
+  #q:focus { outline:2px solid var(--accent); outline-offset:-1px; }
+  #cats { display:flex; flex-wrap:wrap; gap:4px; padding:0 10px 8px; border-bottom:1px solid var(--line); }
+  #cats button { min-height:26px; padding:2px 9px; border:1px solid var(--line); border-radius:999px; background:none; color:var(--muted); font:12px var(--sans); cursor:pointer; }
+  #cats button:hover { color:var(--ink); background:var(--hover); }
+  #cats button[aria-pressed="true"] { background:var(--accent); border-color:var(--accent); color:var(--on_accent); font-weight:600; }
+  #res { flex:1; min-height:60px; max-height:330px; overflow-y:auto; padding:4px; }
+  #res .row { display:flex; align-items:baseline; gap:10px; padding:7px 8px; border-radius:5px; cursor:pointer; font-size:13px; }
+  #res .row b { flex:none; min-width:84px; font-weight:600; }
+  #res .row span { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--muted); }
+  #res .row small { flex:none; color:var(--muted); font-size:11px; }
+  #res .row.act { background:var(--hover); box-shadow:inset 3px 0 0 var(--accent); }
+  #res .none { padding:14px 8px; color:var(--muted); font-size:13px; }
+  #upl { border:0; border-top:1px solid var(--line); background:none; color:var(--accent2); font:600 13px var(--sans); padding:10px; text-align:left; cursor:pointer; }
+  #upl:hover { background:var(--hover); }
+  :is(#sym, #cats button, #upl):focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }
+  /* folded: one bar with the ticker, its price and the timeframes */
+  #wrap.folded { height:var(--bar)!important; }
+  #wrap.folded.picking { height:470px!important; }
+  #wrap.folded #ind, #wrap.folded #lg .x { display:none; }
+  #wrap.folded :is(#chart, #sunbg, #sunfg, #focus, #tgl, #tip, #scalebar) { visibility:hidden; }
+  #legend .k { color:var(--muted); margin-left:8px; }
   #tip { position:absolute; z-index:4; width:280px; max-width:calc(100% - 16px); box-sizing:border-box;
-         background:#1e222d; border:1px solid #363a45; border-radius:6px; padding:9px 11px;
+         background:var(--bg); border:1px solid var(--line); border-radius:6px; padding:9px 11px;
          font-size:12px; line-height:1.45; box-shadow:0 6px 18px rgba(0,0,0,.45); pointer-events:none; }
   #tip .ttl { font-size:14px; font-weight:600; }
-  #tip .per { color:#9598a1; margin:2px 0 6px; }
-  #tip .lab { color:#9598a1; margin-top:5px; }
+  #tip .per { color:var(--muted); margin:2px 0 6px; }
+  #tip .lab { color:var(--muted); margin-top:5px; }
   #tip .chips { display:flex; flex-wrap:wrap; gap:3px; margin-top:2px; }
-  #tip .chips span { background:#2a2e39; border-radius:3px; padding:1px 6px; }
+  #tip .chips span { background:var(--card); border-radius:3px; padding:1px 6px; }
   #tfbar { position:absolute; top:6px; right:70px; z-index:3; display:flex; gap:2px; padding:2px;
-           background:rgba(19,23,34,.85); border:1px solid #2a2e39; border-radius:4px; }
-  #tfbar button { border:0; border-radius:3px; background:none; color:#787b86; font:inherit; font-size:12px;
-                  font-weight:600; line-height:1; padding:4px 7px; cursor:pointer; }
-  #tfbar button:hover { background:#2a2e39; color:#d1d4dc; }
-  #tfbar button.on { background:#2962ff; color:#fff; }
-  #tfbar button:focus-visible { outline:2px solid #2962ff; outline-offset:-2px; }
+           background:rgba(38,41,64,.88); border:1px solid var(--line); border-radius:4px; }
+  #tfbar button { border:0; border-radius:3px; background:none; color:var(--muted); font:inherit; font-size:12px;
+                  font-weight:600; line-height:1; padding:4px 7px; min-height:24px; min-width:24px; cursor:pointer; }
+  #fold { margin-left:4px; }
+  #fold svg { width:12px; height:12px; vertical-align:-2px; fill:none; stroke:currentColor; stroke-width:2.5; stroke-linecap:round; stroke-linejoin:round; }
+  .folded #fold svg { transform:rotate(180deg); }
+  #tfbar button:hover { background:var(--hover); color:var(--ink); }
+  #tfbar button.on { background:var(--accent); color:var(--on_accent); }
+  #tfbar button:focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }
   #scalebar { position:absolute; right:0; bottom:0; z-index:3; display:flex; align-items:center; gap:1px;
-              padding:0 3px; background:#131722; border-top:1px solid #2a2e39; border-left:1px solid #2a2e39; box-sizing:border-box; }
-  #scalebar button { border:0; border-radius:3px; background:none; color:#787b86; font:inherit; font-size:11px;
+              padding:0 3px; background:var(--card); border-top:1px solid var(--line); border-left:1px solid var(--line); box-sizing:border-box; }
+  #scalebar button { border:0; border-radius:3px; background:none; color:var(--muted); font:inherit; font-size:11px;
                      line-height:1; padding:3px 5px; cursor:pointer; }
-  #scalebar button:hover { background:#2a2e39; color:#d1d4dc; }
-  #scalebar button.on { color:#2962ff; }
-  #scalebar button:focus-visible { outline:2px solid #2962ff; outline-offset:-2px; }
-  #ind { width:150px; flex:none; border-left:1px solid #2a2e39; background:#131722; padding:8px 6px;
+  #scalebar button:hover { background:var(--hover); color:var(--ink); }
+  #scalebar button.on { color:var(--accent); }
+  #scalebar button:focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }
+  #ind { width:150px; flex:none; border-left:1px solid var(--line); background:var(--card); padding:8px 6px;
          box-sizing:border-box; overflow-y:auto; }
-  #ind .h { font-size:11px; text-transform:uppercase; letter-spacing:.06em; color:#787b86; padding:0 4px 6px; }
+  #ind .h { font-size:11px; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); padding:0 4px 6px; }
   .ind-row { display:flex; align-items:center; gap:7px; width:100%; min-height:30px; padding:4px; border:0;
-             border-radius:4px; background:none; color:#d1d4dc; font:inherit; font-size:13px; text-align:left; cursor:pointer; }
-  .ind-row:hover { background:#2a2e39; }
-  .ind-row:focus-visible { outline:2px solid #2962ff; outline-offset:-2px; }
+             border-radius:4px; background:none; color:var(--ink); font:inherit; font-size:13px; text-align:left; cursor:pointer; }
+  .ind-row:hover { background:var(--hover); }
+  .ind-row:focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }
   .ind-row svg { width:16px; height:16px; flex:none; fill:none; stroke:currentColor; stroke-width:2;
                  stroke-linecap:round; stroke-linejoin:round; }
-  .ind-row.off { color:#5d606b; }
+  .ind-row.off { color:var(--muted); }
   .ind-row.off .nm { text-decoration:line-through; }
-  .ind-opt { display:flex; align-items:center; gap:6px; padding:0 4px 6px 27px; font-size:12px; color:#9598a1; }
-  .ind-opt input { width:46px; box-sizing:border-box; background:#1e222d; color:#d1d4dc; border:1px solid #363a45;
+  .ind-opt { display:flex; align-items:center; gap:6px; padding:0 4px 6px 27px; font-size:12px; color:var(--muted); }
+  .ind-opt input { width:46px; box-sizing:border-box; background:var(--bg); color:var(--ink); border:1px solid var(--line);
                    border-radius:4px; padding:2px 4px; font:inherit; }
-  .ind-opt input:focus { outline:none; border-color:#2962ff; }
+  .ind-opt input:focus { outline:none; border-color:var(--accent); }
   .ind-opt.off { display:none; }
-  @media (max-width:560px) { #tfbar { gap:0; padding:1px; } #tfbar button { font-size:11px; padding:5px 4px; } #ind { width:44px; } #ind .h, .ind-row .nm, .ind-opt { display:none; } }
+  @media (max-width:560px) { #tfbar { gap:0; padding:1px; } #tfbar button { font-size:11px; padding:5px 2px; min-width:22px; } #fold { margin-left:0; } #ind { width:44px; } #ind .h, .ind-row .nm, .ind-opt, #fold span { display:none; } }
 </style>
 <script src="__LWC_URL__"></script>
 <script>
 const data = __PAYLOAD__;
+const THEME = data.theme;                           // shared/theme.py
 const box = document.getElementById('box');
 const scalebar = document.getElementById('scalebar');
 const tfbar = document.getElementById('tfbar');
@@ -95,11 +137,11 @@ const el = document.getElementById('chart');
 const chart = LightweightCharts.createChart(el, {
   autoSize: true,
   // transparent so the Sun in Sign strip (behind the X axis) and the backtest blocks show through
-  layout: { background: { type: 'solid', color: 'rgba(0,0,0,0)' }, textColor: '#d1d4dc' },
-  grid: { vertLines: { color: 'rgba(42,46,57,.6)' }, horzLines: { color: 'rgba(42,46,57,.6)' } },
+  layout: { background: { type: 'solid', color: 'rgba(0,0,0,0)' }, textColor: THEME.ink, fontFamily: '"IBM Plex Sans", system-ui, sans-serif' },
+  grid: { vertLines: { color: 'rgba(79,84,118,.35)' }, horzLines: { color: 'rgba(79,84,118,.35)' } },
   crosshair: { mode: LightweightCharts.CrosshairMode.Normal },
-  rightPriceScale: { borderColor: '#2a2e39', scaleMargins: { top: 0.08, bottom: 0.27 } },
-  timeScale: { borderColor: '#2a2e39', rightOffset: 5 },
+  rightPriceScale: { borderColor: THEME.line, scaleMargins: { top: 0.08, bottom: 0.27 } },
+  timeScale: { borderColor: THEME.line, rightOffset: 5 },
 });
 // Intraday data (times are wall-clock seconds, read as UTC): show the time of day on the
 // X axis and in the crosshair label, with seconds when the data has them.
@@ -122,8 +164,8 @@ if (INTRADAY) {
 }
 const ts = chart.timeScale();
 const candle = chart.addCandlestickSeries({
-  upColor: '#26a69a', downColor: '#ef5350', borderVisible: false,
-  wickUpColor: '#26a69a', wickDownColor: '#ef5350',
+  upColor: THEME.up, downColor: THEME.down, borderVisible: false,
+  wickUpColor: THEME.up, wickDownColor: THEME.down,
 });
 candle.setData(data.candles);
 // Numbers in Indonesian style: '.' groups thousands, ',' marks decimals (1.000,5).
@@ -161,7 +203,7 @@ const sunbg = document.getElementById('sunbg'), sunfg = document.getElementById(
 const pad = n => String(n).padStart(2, '0');
 const dmy = s => s ? `${s.slice(8, 10)}/${s.slice(5, 7)}/${s.slice(2, 4)} ${s.slice(11, 16)}` : '…';
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-const chips = s => s ? `<div class="chips">${s.split(';').map(x => x.trim()).filter(Boolean).map(x => `<span>${esc(x)}</span>`).join('')}</div>` : '<div style="color:#5d606b">—</div>';
+const chips = s => s ? `<div class="chips">${s.split(';').map(x => x.trim()).filter(Boolean).map(x => `<span>${esc(x)}</span>`).join('')}</div>` : '<div style="color:var(--muted)">—</div>';
 let sunOn = true, sunFrame = 0;
 
 function drawSun() {
@@ -207,7 +249,7 @@ sunfg.addEventListener('mouseover', e => {
   const z = e.target.closest('.zs');
   if (!z) return;
   const s = data.sunSegs[+z.dataset.i], info = data.sunInfo[s.sign] || {};
-  tip.innerHTML = `<div class="ttl">${info.symbol}&#xFE0E; ${esc(s.sign)} <span style="color:#9598a1;font-weight:400">· ${esc(info.element || '')}</span></div>` +
+  tip.innerHTML = `<div class="ttl">${info.symbol}&#xFE0E; ${esc(s.sign)} <span style="color:var(--muted);font-weight:400">· ${esc(info.element || '')}</span></div>` +
     `<div class="per">Sun in ${esc(s.sign)}: ${dmy(s.start)} – ${dmy(s.end)} WIB</div>` +
     `<div class="lab">Industry boost · Bias &amp; Basket</div>${chips(info.bias)}` +
     `<div class="lab">Industry boost · 5Y Winners</div>${chips(info.winners)}`;
@@ -228,7 +270,7 @@ function sunAt(logical) {
 // ---------------- Time Geometry Top 5 ----------------
 // The Time Geometry tab saves its Top 5 next-swing dates to localStorage
 // ('cg.tg.top5'). Two vertical lines are drawn from it: a solid one on the
-// rank #1 date and a dashed one on the nearest of the five dates (one line
+// rank #1 date (gold) and a dashed one on the nearest of the five dates (teal; one gold line
 // when they are the same date). Intraday: the dates carry a time (HH:mm). Only a Top 5 made from this chart's own swing
 // profile ("<title> · chart") is drawn, so another stock's dates never show.
 const tgl = document.getElementById('tgl');
@@ -263,14 +305,13 @@ function loadTop5() {
   let v = null;
   try { v = JSON.parse(localStorage.getItem('cg.tg.top5') || 'null'); } catch (e) {}
   if (!v || !v.dates || !v.dates.length || v.profile !== data.title + ' · chart') return;
-  const color = v.kind === 'low' ? '#2196f3' : '#f0b90b';
   const sw = v.kind === 'low' ? 'swing low' : 'swing high';
   const first = v.dates.find(x => x.rank === 1);
   const near = v.dates.reduce((a, b) => (b.d < a.d ? b : a));
   const show = d => `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(2, 4)}${d.length > 10 ? ' ' + d.slice(11, 16) : ''}`;
-  if (first) tgLines.push({ i: tgBarOf(first.d), color, near: false,
+  if (first) tgLines.push({ i: tgBarOf(first.d), color: THEME.accent, near: false,
     text: `#1${near.d === first.d ? ' · terdekat' : ''} ${sw} ${show(first.d)}` });
-  if (near.d !== (first || {}).d) tgLines.push({ i: tgBarOf(near.d), color, near: true,
+  if (near.d !== (first || {}).d) tgLines.push({ i: tgBarOf(near.d), color: THEME.accent2, near: true,
     text: `#${near.rank} terdekat ${show(near.d)}` });
   tgLines = tgLines.filter(l => l.i >= 0);
 }
@@ -300,7 +341,7 @@ loadTop5();
 // ---------------- Backtest: rows of the open detail table ----------------
 // The report under the chart says which periods its detail table lists (e.g. every
 // Sun in Aries) through sessionStorage 'cg.focus' (app.py, send_chart_focus). They get a
-// blue block; the clicked row's block is brighter and the chart scrolls to it.
+// teal block; the clicked row's block is brighter and the chart scrolls to it.
 const focusEl = document.getElementById('focus');
 let focusOn = true, focusFrame = 0, focus = null, focusSegs = [], focusSel = '';
 // index of the candle that holds a 'YYYY-MM-DD HH:MM:SS' bar time (merged candles: the last one starting by then)
@@ -349,7 +390,7 @@ window.addEventListener('storage', e => {
   if (e.key !== 'cg.focus') return;
   loadFocus(); redrawFocus(); updateLegend();
   // the report sits below the chart: bring the chart back on screen for a clicked row
-  if (scrollFocus()) try { window.frameElement.style.scrollMarginTop = '64px'; window.frameElement.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch (err) {}
+  if (scrollFocus()) try { setFold(false); window.frameElement.style.scrollMarginTop = '64px'; window.frameElement.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch (err) {}
 });
 loadFocus();
 
@@ -431,33 +472,32 @@ function sendBridge(msg) {
 
 // ---------------- legend ----------------
 const byTime = new Map(data.candles.map((c, i) => [JSON.stringify(c.time), i]));
-const legend = document.getElementById('legend');
+const legend = document.getElementById('legend'), lg = document.getElementById('lg'), wrap = document.getElementById('wrap');
 const fmt = idPrice;
 let volOn = true, moonOn = true;
 function showLegend(i) {
   const c = data.candles[i], v = data.volumes[i];
   const chg = i > 0 ? (c.close / data.candles[i-1].close - 1) * 100 : 0;
-  const col = c.close >= c.open ? '#26a69a' : '#ef5350';
-  legend.innerHTML = `<span class="t">${data.title}</span>` +
-    `<span class="k">O</span> <span style="color:${col}">${fmt(c.open)}</span>` +
+  const col = c.close >= c.open ? THEME.up : THEME.down;
+  lg.innerHTML = `<span class="x"><span class="k">O</span> <span style="color:${col}">${fmt(c.open)}</span>` +
     `<span class="k">H</span> <span style="color:${col}">${fmt(c.high)}</span>` +
-    `<span class="k">L</span> <span style="color:${col}">${fmt(c.low)}</span>` +
+    `<span class="k">L</span> <span style="color:${col}">${fmt(c.low)}</span></span>` +
     `<span class="k">C</span> <span style="color:${col}">${fmt(c.close)}</span>` +
     `<span style="color:${col}"> (${idPct(chg)})</span>` +
-    (volOn ? `<span class="k">Vol</span> ${fmt(v.value)}` : '');
+    (volOn ? `<span class="x"><span class="k">Vol</span> ${fmt(v.value)}</span>` : '');
 }
 function updateLegend(p) {
   const i = p && p.time !== undefined ? byTime.get(JSON.stringify(p.time)) : undefined;
   showLegend(i !== undefined ? i : data.candles.length - 1);
   const logical = p && p.logical !== undefined ? p.logical : data.candles.length - 1;
   const s = sunOn ? sunAt(logical) : null;
-  if (s) legend.innerHTML += `<span class="k">Sun</span> ${(data.sunInfo[s.sign] || {}).symbol || ''}&#xFE0E; ${s.sign}`;
+  if (s) lg.innerHTML += `<span class="x"><span class="k">Sun</span> ${(data.sunInfo[s.sign] || {}).symbol || ''}&#xFE0E; ${s.sign}</span>`;
   const m = moonOn && p && p.time !== undefined ? moonByTime.get(p.time) : undefined;
-  if (m) legend.innerHTML += `<span class="k">${m[0] === 'FULL' ? '🌕 Full moon' : '🌑 New moon'}</span> ${m[1].slice(0, 16)} WIB`;
-  if (focusOn && focus) legend.innerHTML += `<div style="margin-top:3px;color:#7da2ff">▮ Rincian: ${esc(focus.label)}</div>`;
+  if (m) lg.innerHTML += `<span class="k">${m[0] === 'FULL' ? '🌕 Full moon' : '🌑 New moon'}</span> ${m[1].slice(0, 16)} WIB`;
+  if (focusOn && focus) lg.innerHTML += `<div class="x" style="margin-top:3px;color:var(--accent2)">▮ Rincian: ${esc(focus.label)}</div>`;
   // ◆ strong backtest events whose next occurrence falls on this bar
   const bm = btOn && p && p.time !== undefined ? btByTime.get(p.time) : undefined;
-  if (bm) legend.innerHTML += `<div style="margin-top:3px;color:#c77dff">◆ ${bm.map(x =>
+  if (bm) lg.innerHTML += `<div style="margin-top:3px;color:#c77dff">◆ ${bm.map(x =>
     `${symText(eventSym(x.event))} ${esc(x.event)} ${x.time} WIB (${x.pct.toLocaleString('id-ID')}% swing)`).join(' · ')}</div>`;
 }
 chart.subscribeCrosshairMove(updateLegend);
@@ -485,8 +525,8 @@ function applySwings() {
     const t = data.candles[i].time, hi = k === 'SH';
     const pos = hi ? 'aboveBar' : 'belowBar';
     // below a bar markers stack downwards, above a bar upwards: put ⓘ on the outside
-    const sym = { time: t, position: pos, color: hi ? '#f0b90b' : '#2196f3', shape: 'circle', size: 0, text: hi ? '^' : 'v' };
-    const info = { time: t, position: pos, color: '#d1d4dc', shape: 'circle', size: 0, text: 'ⓘ' };
+    const sym = { time: t, position: pos, color: hi ? THEME.accent : '#2196f3', shape: 'circle', size: 0, text: hi ? '^' : 'v' };
+    const info = { time: t, position: pos, color: THEME.ink, shape: 'circle', size: 0, text: 'ⓘ' };
     out.push(sym);
     if (motherOn && motherSet.has(i)) out.push(info);
   }
@@ -635,10 +675,12 @@ if (logOn) rightScale.applyOptions({ mode: LightweightCharts.PriceScaleMode.Loga
 // (shared/timeframe.py). Intraday data also gets a button for its own timeframe.
 const placeTf = () => {
   const right = chart.priceScale('right').width() + 8, room = box.clientWidth - right - tfbar.offsetWidth - 24;
-  tfbar.style.right = right + 'px';
+  // never cut off at the left: on a very narrow chart the buttons reach over the price scale
+  tfbar.style.right = Math.max(2, Math.min(right, box.clientWidth - tfbar.offsetWidth - 4)) + 'px';
   // the legend wraps beside the buttons, or goes under them when the chart is narrow
   legend.style.maxWidth = (room > 230 ? room : box.clientWidth - right - 12) + 'px';
   legend.style.top = room > 230 ? '8px' : (tfbar.offsetHeight + 10) + 'px';
+  sizeFrame();
   redrawTg();
 };
 new ResizeObserver(() => requestAnimationFrame(placeTf)).observe(el);
@@ -649,13 +691,121 @@ const TF_BTNS = (data.tfNative && data.tfNative !== 'D' ? [['', data.tfNative, '
            ['M', '1MO', 'Monthly: 1 candle per bulan (tanggal 1 – akhir bulan)']]);
 tfbar.innerHTML = TF_BTNS.map(([k, t, tip]) =>
   `<button type="button" data-tf="${k}" class="${(data.tf || '') === k ? 'on' : ''}" title="${esc(tip)}" ` +
-  `aria-pressed="${(data.tf || '') === k}">${esc(t)}</button>`).join('');
+  `aria-pressed="${(data.tf || '') === k}">${esc(t)}</button>`).join('') +
+  '<button type="button" id="fold"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 15l6-6 6 6"/></svg> <span></span></button>';
 tfbar.addEventListener('click', e => {
   const b = e.target.closest('button');
+  if (b && b.id === 'fold') { setFold(!folded); return; }
   if (!b || (b.classList.contains('on') && !(data.tfIntraday || {})[b.dataset.tf])) return;   // intraday: refresh
   tfbar.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
   sendBridge('TF:' + b.dataset.tf);
 });
+
+// ---------------- folded chart ----------------
+// "Hide chart" leaves one bar with the ticker, its price and the timeframes, so the tool below moves up. The page
+// changes the height of its frame, so nothing is calculated again; the choice is remembered in this browser.
+let folded = false;
+function sizeFrame() {
+  // narrow screens: the ticker sits under the timeframe buttons, so the bar has two rows
+  wrap.style.setProperty('--bar', Math.max(44, legend.offsetTop + legend.offsetHeight + 8) + 'px');
+  // set on the page, not on the frame: Streamlit reuses frames for other tools, which would inherit the height
+  try {
+    const page = window.parent.document.documentElement.style;
+    if (folded) page.setProperty('--cg-chart-h', wrap.offsetHeight + 'px'); else page.removeProperty('--cg-chart-h');
+  } catch (e) {}
+}
+function setFold(on) {
+  folded = on;
+  wrap.classList.toggle('folded', on);
+  const b = document.getElementById('fold');
+  b.querySelector('span').textContent = on ? 'Show chart' : 'Hide chart';
+  b.title = on ? 'Show chart' : 'Hide chart';
+  b.setAttribute('aria-label', b.title);
+  b.setAttribute('aria-expanded', String(!on));
+  store.set('cg.chart.fold', on ? '1' : '0');
+  placeTf();
+}
+
+// ---------------- ticker search ----------------
+// The ticker label opens it. Type a code or a name; Enter opens the first (or the marked) result. The choice goes to
+// ChronoGaze through the bridge, which loads the file and knows its market.
+const sym = document.getElementById('sym'), pick = document.getElementById('pick'), q = document.getElementById('q'),
+      cats = document.getElementById('cats'), res = document.getElementById('res');
+const CATS = ['All', 'Stocks', 'Index', 'Commodities', 'Forex', 'Crypto'], MAX_ROWS = 50;
+let cat = 'All', hits = [], act = 0;
+sym.querySelector('span').textContent = data.title;
+document.getElementById('upl-tag').hidden = !data.uploaded;      // the market the user chose for the file
+document.getElementById('upl-tag').textContent = 'uploaded · ' + data.uploaded;
+function searchTickers(text) {
+  const s = text.trim().toLowerCase();
+  const bare = c => c.replace(/^\^/, '');                    // "jkse" finds ^JKSE
+  const score = ([id, name]) => {
+    const c = id.toLowerCase(), n = name.toLowerCase();
+    if (!s) return id === data.ticker ? 0 : 1;                // nothing typed: the open ticker first
+    if (c === s || bare(c) === s) return 0;
+    if (c.startsWith(s) || bare(c).startsWith(s)) return 1;
+    if (n.split(/[^a-z0-9]+/).some(w => w.startsWith(s))) return 2;
+    return c.includes(s) || n.includes(s) ? 3 : 9;
+  };
+  return data.tickers.filter(t => cat === 'All' || t[2] === cat).map((t, i) => [score(t), i, t])
+    .filter(x => x[0] < 9).sort((a, b) => a[0] - b[0] || a[1] - b[1]).slice(0, MAX_ROWS).map(x => x[2]);
+}
+function mark(i) {
+  act = Math.max(0, Math.min(hits.length - 1, i));
+  res.querySelectorAll('.row').forEach((r, k) => {
+    r.classList.toggle('act', k === act); r.setAttribute('aria-selected', String(k === act));
+    if (k === act) { r.scrollIntoView({ block: 'nearest' }); q.setAttribute('aria-activedescendant', r.id); }
+  });
+}
+function drawHits() {
+  hits = searchTickers(q.value);
+  res.innerHTML = hits.map(([id, name, c], i) =>
+    `<div class="row" role="option" id="opt${i}" data-i="${i}"><b>${esc(id)}</b><span>${esc(name)}</span><small>${esc(c)}</small></div>`).join('')
+    || '<div class="none">No ticker found. Try another word, or upload a CSV.</div>';
+  res.scrollTop = 0;
+  mark(0);
+}
+function openPick(on) {
+  if (on === !pick.hidden) return;
+  pick.hidden = !on;
+  sym.setAttribute('aria-expanded', String(on));
+  wrap.classList.toggle('picking', on);
+  const top = legend.offsetTop + sym.offsetHeight + 6;
+  pick.style.top = top + 'px';
+  pick.style.maxHeight = `calc(100% - ${top + 8}px)`;
+  sizeFrame();
+  if (on) { q.value = ''; drawHits(); q.focus(); }
+}
+function choose(i) {
+  if (!hits[i]) return;
+  openPick(false);
+  sendBridge('LOAD:' + hits[i][0]);
+}
+cats.innerHTML = CATS.map(c => `<button type="button" data-c="${c}" aria-pressed="${c === cat}">${c}</button>`).join('');
+cats.addEventListener('click', e => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  cat = b.dataset.c;
+  cats.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
+  drawHits(); q.focus();
+});
+sym.addEventListener('click', () => openPick(pick.hidden));
+q.addEventListener('input', drawHits);
+res.addEventListener('mousemove', e => { const r = e.target.closest('.row'); if (r && +r.dataset.i !== act) mark(+r.dataset.i); });
+res.addEventListener('click', e => { const r = e.target.closest('.row'); if (r) choose(+r.dataset.i); });
+document.getElementById('upl').addEventListener('click', () => { openPick(false); sendBridge('UPLOAD'); });
+pick.addEventListener('keydown', e => {
+  if (e.key === 'Escape') { openPick(false); sym.focus(); }
+  else if (e.target !== q) return;
+  else if (e.key === 'ArrowDown') mark(act + 1);
+  else if (e.key === 'ArrowUp') mark(act - 1);
+  else if (e.key === 'Enter') choose(act);
+  else return;
+  e.preventDefault();
+});
+document.addEventListener('pointerdown', e => { if (!pick.contains(e.target) && !sym.contains(e.target)) openPick(false); }, true);
+try { window.parent.document.addEventListener('pointerdown', () => { if (pick.isConnected) openPick(false); }, true); } catch (e) {}
+setFold(store.get('cg.chart.fold') === '1');
 
 // Start zoomed on the most recent ~150 bars plus the next few weeks.
 const n = data.candles.length;

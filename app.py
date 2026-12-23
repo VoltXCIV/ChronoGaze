@@ -2,9 +2,9 @@
 
 Run:  streamlit run app.py
 
-Sidebar "Load Data" menu picks a CSV (from the data/ folder or an upload)
-and shows it as an interactive candlestick chart drawn with TradingView's
-open-source Lightweight Charts library.
+Shows a price file from data/ (chosen from the ticker label on the chart) as an
+interactive candlestick chart drawn with TradingView's open-source Lightweight
+Charts library, with the Time Geometry and Astronomy tools below it.
 """
 import json
 from contextlib import contextmanager
@@ -51,7 +51,9 @@ from shared.tag_db import load_db_files
 from shared.trend_update import (RETRY_MINUTES as TREND_RETRY, SCHEDULE as TREND_SCHEDULE,
                                  progress as trend_progress, read_trends as read_tag_trends,
                                  update_trends as trend_update_run)
+from shared.tickers import DEFAULT_TICKER, find_ticker, ticker_list
 from shared.version import version_label
+from shared.theme import APP_CSS, CSS_VARS, FONT_LINK, RAISED, TOKENS, page_css
 from shared.swing_detector import (TAG_SWING_HIGH, TAG_SWING_LOW, denoised_swings, mother_candle_mask,
                                    swing_moves, tag_bars)
 
@@ -60,8 +62,8 @@ DATA_DIR = ROOT / "data"
 CACHE_DIR = ROOT / "cache"
 # Supporting tools, each a self-contained HTML page shown in its own tab.
 TOOLS = [
-    ("⏳ Time Geometry", ROOT / "modules" / "time_geometry" / "index.html"),
-    ("🔭 Astronomy", ROOT / "modules" / "astronomy" / "index.html"),
+    ("Time Geometry", ROOT / "modules" / "time_geometry" / "index.html"),
+    ("Astronomy", ROOT / "modules" / "astronomy" / "index.html"),
 ]
 TOOL_HEIGHT = 1100
 TABLE_MAX_ROWS = 20_000      # rows of the data table under the chart (Styler limit)
@@ -84,17 +86,17 @@ _ASTRO_COMMON_CSS = """
 .shell { grid-template-columns:1fr !important; }
 """
 ASTRO_VIEWS = [
-    ("📅 Calendar", "calendar", 1100, _ASTRO_COMMON_CSS + """
+    ("Calendar", "calendar", 1100, _ASTRO_COMMON_CSS + """
 #page-calculator, #page-seeker { display:none !important; }
 """),
-    ("🔍 Aspect Seeker", "seeker", 900, _ASTRO_COMMON_CSS),
-    ("℞ Retrograde", "retrograde", 900, _ASTRO_COMMON_CSS + """
+    ("Aspect Seeker", "seeker", 900, _ASTRO_COMMON_CSS),
+    ("Retrograde", "retrograde", 900, _ASTRO_COMMON_CSS + """
 #page-calculator, #page-seeker { display:none !important; }
 """),
-    ("📊 Backtest", "backtest", 0, ""),   # native Streamlit, see render_backtest()
-    ("🧩 Backtest Kombinasi", "combo", 0, ""),   # native, see render_combo()
-    ("🌐 Universe Backtest", "universe", 0, ""),     # native: the administrator's last Universe Backtest
-    ("🧮 Calculator", "calculator", 1100, _ASTRO_COMMON_CSS + """
+    ("Event Backtest", "backtest", 0, ""),   # native Streamlit, see render_backtest()
+    ("Combo Backtest", "combo", 0, ""),   # native, see render_combo()
+    ("Universe Backtest", "universe", 0, ""),     # native: the administrator's last Universe Backtest
+    ("Sky Calculator", "calculator", 1100, _ASTRO_COMMON_CSS + """
 #page-calculator > header, .hero,
 section.panel:has(#planets), section.panel:has(#timeInfo) { display:none !important; }
 .grid2 { grid-template-columns:1fr !important; }
@@ -116,7 +118,7 @@ section.panel:has(#planets), section.panel:has(#timeInfo) { display:none !import
 # __SWINGS__ is replaced by the JSON from seeker_swing_payload() (or null).
 SEEKER_SWING_JS = r"""
 <style>
-.sg-hi{color:#c99400;font-weight:700}.sg-lo{color:#2196f3;font-weight:700}
+.sg-hi{color:var(--accent);font-weight:700}.sg-lo{color:#2196f3;font-weight:700}
 .sg-none{color:var(--muted)}td.sg-col{font-family:var(--sans);white-space:nowrap}
 </style>
 <script>
@@ -232,6 +234,7 @@ def proven_events() -> dict:
 
 def astronomy_view(html: str, page: str, css: str) -> str:
     """Add view CSS and the view's scripts; `page` is calendar, seeker, retrograde or calculator."""
+    html = html.replace("<style>", page_css("astronomy") + "\n<style>", 1)
     extra = f"<script>{ASTRO_PATCH_DATES}</script>"
     if page == "seeker":
         data = json.dumps(seeker_swing_payload()).replace("</", "<\\/")
@@ -260,17 +263,6 @@ def astronomy_view(html: str, page: str, css: str) -> str:
 TG_LAST_N = 10
 # Time Geometry has two calendars: IHSG skips BEI holidays, Global does not.
 MARKETS = {"ihsg": "IHSG", "global": "Global"}
-
-
-def load_buttons() -> str | None:
-    """Two load buttons; return the market of the one clicked, else None."""
-    if st.button("🇮🇩 Load Saham IHSG", type="primary", use_container_width=True,
-                 help="Emiten BEI. Time Geometry memakai kalender IHSG (libur BEI dilewati)."):
-        return "ihsg"
-    if st.button("🌐 Load Komoditas Global", use_container_width=True,
-                 help="Emas, forex, crypto, saham luar. Time Geometry memakai aturan Global."):
-        return "global"
-    return None
 
 
 # Denoised Swing: the user picks how many candles are merged into one, 1..DENOISE_MAX.
@@ -320,7 +312,7 @@ def time_geometry_payload(df: pd.DataFrame, name: str, market: str, last_n: int)
 def time_geometry_html() -> str:
     """The Calculator page with the IHSG holidays, the backtest weights and, when data is
     loaded, the chart's swings injected."""
-    html = TIME_GEOMETRY_PAGE.read_text(encoding="utf-8")
+    html = TIME_GEOMETRY_PAGE.read_text(encoding="utf-8").replace("<style>", page_css("time_geometry") + "\n<style>", 1)
     # IHSG holidays come from db/ihsg_holidays.csv; the page has no holiday input.
     html = inject_before_first_script(html, load_ihsg_holidays(), "CHRONOGAZE_HOLIDAYS")
     weights = st.session_state.get("tg_weights")
@@ -342,6 +334,7 @@ CHART_HEIGHT = 640
 CHART_PAGE = ROOT / "modules" / "chart" / "chart.html"
 
 st.set_page_config(page_title="ChronoGaze Chart", layout="wide")
+st.markdown(APP_CSS, unsafe_allow_html=True)
 
 
 @st.cache_resource
@@ -393,7 +386,7 @@ def to_chart_records(df: pd.DataFrame) -> tuple[list[dict], list[dict]]:
         volumes.append({
             "time": t,
             "value": float(v),
-            "color": "rgba(38,166,154,0.5)" if c >= o else "rgba(239,83,80,0.5)",
+            "color": TOKENS["up" if c >= o else "down"] + "80",   # half transparent
         })
 
     return candles, volumes
@@ -468,8 +461,10 @@ def tv_symbol(name: str) -> str | None:
 
 
 def has_bei_holidays(name: str, market: str) -> bool:
-    """Whether BEI holidays apply: an Indonesian ticker (by its Tag DB symbol; a file without one by the
-    Load button used)."""
+    """Whether BEI holidays apply: an Indonesian ticker (by its Tag DB symbol; a file without one by its market).
+    For an uploaded file the user's own choice decides, whatever the file is called."""
+    if st.session_state.get("uploaded") and name == st.session_state.get("name"):
+        return market == "ihsg"
     symbol = tv_symbol(name)
     return symbol.startswith("IDX:") if symbol else market == "ihsg"
 
@@ -558,7 +553,7 @@ def moon_records(df: pd.DataFrame, tf: str = "D", weekend=None) -> tuple[list[di
             moon_at.setdefault(at, []).append(row)
     series = [{"time": d, "value": 0} for d in bar_dates if d in moon_at]
     series += [{"time": d, "value": 0} if d in moon_at else {"time": d} for d in future_dates]
-    markers = [{"time": d, "position": "inBar", "color": "#d1d4dc", "shape": "circle", "size": 0,
+    markers = [{"time": d, "position": "inBar", "color": TOKENS["ink"], "shape": "circle", "size": 0,
                 "text": " ".join(EMOJI[r["Phase"]] for r in moon_at[d]),
                 "id": f"{moon_at[d][-1]['Phase']}|{moon_at[d][-1]['Local']}"}
                for d in sorted(moon_at)]
@@ -640,7 +635,9 @@ def render_chart(df: pd.DataFrame, title: str) -> None:
         moon_series = [{"time": int(t)} for t in future.values.astype("datetime64[s]").astype("int64")]
     sun_segs, sun_info = sun_sign_records(df, tf or "D", weekend)
     payload = json.dumps(
-        {"candles": candles, "volumes": volumes, "title": title,
+        {"candles": candles, "volumes": volumes, "title": title, "theme": TOKENS,
+         "tickers": [[r["id"], r["name"], r["cat"]] for r in tickers()], "ticker": st.session_state["name"],
+         "uploaded": MARKETS[st.session_state["market"]] if st.session_state.get("uploaded") else "",
          "swings": swings, "mother": mother.nonzero()[0].tolist(), "denoiseMax": DENOISE_MAX,
          "moonSeries": moon_series, "moonMarkers": moon_markers,
          "sunSegs": sun_segs, "sunInfo": sun_info, "btNext": backtest_next_marks(st.session_state["name"]) if is_daily(df) else [], "btNextMin": bt_next_min(),
@@ -650,6 +647,8 @@ def render_chart(df: pd.DataFrame, title: str) -> None:
     html = (CHART_PAGE.read_text(encoding="utf-8")
             .replace("__PAYLOAD__", payload)
             .replace("__HEIGHT__", str(CHART_HEIGHT))
+            .replace("__FONTS__", FONT_LINK)
+            .replace("__THEME__", CSS_VARS)
             .replace("__LWC_URL__", LWC_URL))
     components.html(html, height=CHART_HEIGHT + 4)
 
@@ -941,19 +940,18 @@ def event_table(view: pd.DataFrame, max_height: int = 420) -> None:
         body.append("<tr>" + "".join(cells) + "</tr>")
     height = min(max_height, 62 + 33 * len(view))
     html = f"""<style>
-    :root{{--bg:#0E1117;--head:#1A1D26;--line:rgba(250,250,250,.10);--ink:#FAFAFA;--muted:rgba(250,250,250,.6);
-           --hover:rgba(250,250,250,.05);--pos:#5FD38D;--neg:#FF7B7B;--accent:#FF4B4B}}
-    html,body{{margin:0;background:var(--bg);color:var(--ink);font:14px "Source Sans Pro","Source Sans 3",system-ui,sans-serif}}
+    {CSS_VARS}
+    html,body{{margin:0;background:var(--bg);color:var(--ink);font:14px var(--sans)}}
     .wrap{{height:{height - 2}px;overflow:auto;border:1px solid var(--line);border-radius:8px}}
     table{{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}}
-    th{{position:sticky;top:0;background:var(--head);color:var(--muted);font-weight:600;font-size:13px;line-height:1.2;
+    th{{position:sticky;top:0;background:var(--card);color:var(--muted);font-weight:600;font-size:13px;line-height:1.2;
         padding:7px 8px;border-bottom:1px solid var(--line);cursor:pointer;user-select:none;vertical-align:bottom;white-space:nowrap}}
     th:hover{{color:var(--ink)}}
     th.txt{{text-align:left}} th.num{{text-align:right}}
     th .ar{{font-size:10px;margin-left:3px;color:var(--accent)}}
     td{{padding:6px 8px;border-bottom:1px solid var(--line);white-space:nowrap}}
-    td.num{{text-align:right}} td.ok{{text-align:center;color:var(--pos)}}
-    td.pos{{color:var(--pos)}} td.neg{{color:var(--neg)}}
+    td.num{{text-align:right}} td.ok{{text-align:center;color:var(--up)}}
+    td.pos{{color:var(--up)}} td.neg{{color:var(--down)}}
     tr:hover td{{background:var(--hover)}}
     </style>
     <div class="wrap"><table><thead><tr>{head}</tr></thead><tbody>{''.join(body)}</tbody></table></div>
@@ -1615,14 +1613,14 @@ def render_tg_backtest() -> None:
     period = int(c[0].number_input(
         "Swing: jumlah candle Denoised Swing (1 = Swing biasa)", min_value=1, max_value=DENOISE_MAX,
         value=1, step=1, key="tgbt_period",
-        help="Samakan dengan indikator swing yang Anda pakai di chart, karena itulah yang dikirim ke Calculator."))
+        help="Samakan dengan indikator swing yang Anda pakai di chart, karena itulah yang dikirim ke Vibrational Dates."))
     traded = backtest_bars(df, name, market)
     timeframe_warning(df)
     tagged = swings_tagged(traded, period)
     counts = tagged["Tag"].value_counts()
     ratios = ", ".join(f"{f:g}" for f in TG_RATIOS)
     st.markdown(
-        f"Backtest akan menilai **setting Calculator** untuk **{name}** ({MARKETS[market]}): "
+        f"Backtest akan menilai **setting Vibrational Dates** untuk **{name}** ({MARKETS[market]}): "
         f"**{idn(len(traded), '{:,}')} bar**, {_dmy(traded['Date'].iloc[0], not daily)} sampai "
         f"{_dmy(traded['Date'].iloc[-1], not daily)}, dengan "
         f"**{counts.get(TAG_SWING_HIGH, 0)} swing high** dan **{counts.get(TAG_SWING_LOW, 0)} swing low** "
@@ -1634,9 +1632,9 @@ def render_tg_backtest() -> None:
         "- Proyeksi yang jatuh **tepat** di bar itu: 1 poin untuk var F-nya.\n"
         f"- Proyeksi yang meleset **1 bar** (sebelum atau sesudah): 0, 0.5 atau 1 poin, sesuai setting ±1 {unit}.\n\n"
         f"Tiga setting ±1 {unit} diuji: **OFF**, **0.5x bobot F Var** dan **1x bobot F Var**. Untuk tiap setting, "
-        "bobot var F dan faktor silang dihitung dari poin di atas, lalu skor Calculator dihitung di setiap swing "
-        f"seperti di halaman Calculator. Setting yang paling sering memasukkan swing berikutnya ke **Top {TG_TOP_N}** "
-        "Calculator yang dipakai.\n\n"
+        "bobot var F dan faktor silang dihitung dari poin di atas, lalu skor Vibrational Dates dihitung di setiap swing "
+        f"seperti di halaman Vibrational Dates. Setting yang paling sering memasukkan swing berikutnya ke **Top {TG_TOP_N}** "
+        "Vibrational Dates yang dipakai.\n\n"
         f"Hasilnya: **setting ±1 {unit}**, **bobot 0–1 tiap var F**, dan **bobot faktor silang**. "
         "Interval lama dan baru dihitung sama."
         + ("" if daily else " Data intraday: jarak dihitung per candle.")
@@ -1685,14 +1683,14 @@ def show_tg_backtest(res: dict, name: str, source: str, daily: bool = True) -> N
                f"{_dmy(m['last'], not daily)}")
     top_n = tol["top_n"]
     st.markdown(f"**±1 {unit}: {state}.** Setting ini paling sering memasukkan swing berikutnya ke Top {top_n} "
-                "Calculator. Ketiga setting dengan bobot var F dan faktor silangnya masing-masing:")
+                "Vibrational Dates. Ketiga setting dengan bobot var F dan faktor silangnya masing-masing:")
     opts = pd.DataFrame({
         f"Setting ±1 {unit}": [tol_label(o["tw"]) + ("  ✓" if o["tw"] == tol["tw"] else "") for o in tol["options"]],
         f"Masuk Top {top_n}": [100 * o["topn"] / o["steps"] for o in tol["options"]],
         "Jadi #1": [100 * o["top1"] / o["steps"] for o in tol["options"]]})
     st.dataframe(idn_styler(opts, {f"Masuk Top {top_n}": "{:.1f}%", "Jadi #1": "{:.1f}%"}), hide_index=True,
                  use_container_width=True, height=35 * (len(opts) + 1) + 3)
-    st.caption(f"Dari {idn(m['steps'], '{:,}')} swing: berapa persen swing berikutnya ada di Top {top_n} Calculator, "
+    st.caption(f"Dari {idn(m['steps'], '{:,}')} swing: berapa persen swing berikutnya ada di Top {top_n} Vibrational Dates, "
                "dan berapa persen menjadi peringkat #1. Bila sama, setting yang lebih sederhana dipilih (OFF, lalu "
                f"0.5x). Bobot di bawah memakai setting ±1 {unit} yang dipilih.")
     table = pd.DataFrame({
@@ -1719,9 +1717,9 @@ def show_tg_backtest(res: dict, name: str, source: str, daily: bool = True) -> N
         "kena beberapa var F sekaligus, jadi jumlahnya bisa lebih dari 100%. Untuk faktor silang: hanya proyeksi "
         "interval silang.")
     c = st.columns([1.5, 1, 2.5])
-    c[0].button("✅ Terapkan ke Calculator", type="primary", key="tgbt_apply", use_container_width=True,
+    c[0].button("Apply to Vibrational Dates", type="primary", key="tgbt_apply", use_container_width=True,
                 on_click=apply_tg_weights, args=(res["setting"], f"{name} · {source}", unit),
-                help="Bobot var F dan faktor silang dipasang di Calculator (bobot 0 = dimatikan), "
+                help="Bobot var F dan faktor silang dipasang di Vibrational Dates (bobot 0 = dimatikan), "
                      f"dan ±1 {unit} diatur ke {state}.")
     csv = pd.concat([pd.DataFrame({"Variabel": [f"±1 {unit}"], "Bobot": [state]}), table.astype({"Bobot": object})],
                     ignore_index=True)
@@ -2599,41 +2597,41 @@ def render_holidays() -> None:
 
 
 # ---------------------------------------------------------------- navigation
-# Sidebar navigation: a tree with one folder per tool and its views below it.
-# Only the chosen view is drawn below the chart.
+# Sidebar navigation: a small heading per tool with its views below it, always open. The view keys are fixed (access
+# rules, the bridge and old links use them); the names are what the user reads.
 NAV_TIME_GEOMETRY, NAV_ASTRONOMY = TOOLS[0][0], TOOLS[1][0]
-TG_VIEWS = [("🧮 Calculator", "tg"), ("📊 Backtest", "tg_backtest")]
+TG_VIEWS = [("Vibrational Dates", "tg"), ("Weight Backtest", "tg_backtest")]
 NAV_GROUPS = [
-    ("tg", NAV_TIME_GEOMETRY, TG_VIEWS),
-    ("astro", NAV_ASTRONOMY, [(label, view) for label, view, _, _ in ASTRO_VIEWS if view_allowed(view)]),
-    ("gann", "📐 Gann", []),      # not built yet: a single "Coming Soon" page
-    ("bazi", "☯️ BaZi", []),
+    (NAV_TIME_GEOMETRY, TG_VIEWS),
+    (NAV_ASTRONOMY, [(label, view) for label, view, _, _ in ASTRO_VIEWS if view_allowed(view)]),
+    ("More", [("Gann · Soon", "gann"), ("BaZi · Soon", "bazi")]),      # not built yet
 ]
 COMING_SOON = {"gann", "bazi"}
 if is_admin(auth_user):
-    NAV_GROUPS.append(("admin", "🛡️ Administrator", [   # administrator only
-        ("📜 User Log", "userlog"), ("👥 Manage Account", "accounts"),
-        ("🗄️ Database", "database"), ("📅 Libur Bursa", "holidays")]))
+    NAV_GROUPS.append(("Administrator", [("User Log", "userlog"), ("Accounts", "accounts"),
+                                         ("Database", "database"), ("Holidays", "holidays")]))
+CHARTLESS_VIEWS = ADMIN_VIEWS | COMING_SOON      # pages that are not about the loaded ticker
 
 
-def update_message(name: str, res) -> tuple[str, str]:
-    """(level, text) shown under the Load menu after a price update."""
-    if res.status == "updated":
-        level, text = "success", f"🔄 **{name}** ({res.symbol}): {res.message}."
-    elif res.status == "up_to_date":
-        level, text = "info", f"🔄 **{name}** ({res.symbol}): {res.message} (terakhir {res.last_after})."
-    elif res.status == "skipped":
-        level, text = "info", f"🔄 **{name}** tidak di-update: {res.message}."
-    else:
-        level, text = "warning", f"🔄 **{name}** tidak di-update: {res.message}. Data lama yang dipakai."
-    if res.warnings:
-        level, text = "warning", text + " ⚠️ " + " ".join(res.warnings)
-    return level, text
+def update_prices(row: dict) -> None:
+    """Bring a price file up to date from TradingView. Any problem leaves the saved file as it is and becomes a
+    short message on the page."""
+    name = row["id"]
+    try:
+        res = update_price_file(DATA_DIR / row["file"], symbol=ticker_symbols(tag_db_mtime()).get(row["file"]))
+        problem, warnings = "" if res.status in ("updated", "up_to_date") else res.message or res.status, res.warnings
+    except Exception as exc:
+        problem, warnings = str(exc) or type(exc).__name__, []
+    if problem:
+        log_activity("Update harga gagal", f"{name}: {problem}")
+        st.session_state["notice"] = f"Couldn't update the prices of {name}. Showing the saved data."
+    elif warnings:
+        st.session_state["notice"] = f"{name}: " + " ".join(warnings)
 
 
 LOADER_HTML = """<style>
 .cg-loader { position:fixed; inset:0; z-index:999999; display:flex; flex-direction:column; align-items:center;
-  justify-content:center; gap:22px; background:rgba(14,17,23,.55); backdrop-filter:blur(2px); }
+  justify-content:center; gap:22px; background:rgba(24,26,40,.6); backdrop-filter:blur(2px); }
 /* 3.4s loop: five coins fall one by one, each its own way, then the stack slides away as one */
 .cg-coins { position:relative; width:220px; height:150px; overflow:hidden; }
 .cg-stack { position:absolute; inset:0; animation:cg-slide 3.4s ease-in-out infinite; }
@@ -2756,7 +2754,7 @@ def prepare_new_data(tagged: pd.DataFrame, name: str, market: str) -> None:
         return
     run_key = (name, len(tagged), str(tagged["Date"].iloc[-1]), period)
     st.session_state["tg_backtest"] = {"key": run_key, "result": result}
-    # +-1 bar is left as it is (default OFF): only "Terapkan ke Calculator" on the Backtest page sets it
+    # +-1 bar is left as it is (default OFF): only "Apply to Vibrational Dates" on the Backtest page sets it
     st.session_state["tg_weights"] = {"id": uuid.uuid4().hex, "label": f"{name} · {swing_source_label(period)}",
                                       "unit": tg_unit(tagged),
                                       **result["setting"], "tolOn": None, "tolW": None}
@@ -2827,146 +2825,179 @@ def ticker_symbols(mtime: float) -> dict[str, str]:
         return {}
 
 
-# File picked when the Load Data menu opens: IDX Composite.
-DEFAULT_FILE = "^JKSE"
-# Clicking the file picker empties its search text so a new code can be typed at once. Leaving without
-# a pick shows the previous file again. (Cleared with select + delete, so Streamlit sees a normal edit.)
-CLEAR_SEARCH_JS = """<script>
-const doc = window.parent.document;
-if (!doc.cgClearSearch) {
-  doc.cgClearSearch = true;
-  doc.addEventListener('pointerdown', e => {
-    const box = e.target.closest && e.target.closest('.st-key-file_pick');
-    if (!box) return;
-    setTimeout(() => {
-      const i = box.querySelector('input');
-      if (!i || !i.value || doc.activeElement !== i) return;
-      i.select();
-      doc.execCommand('delete');
-    }, 50);
-  }, true);
+@st.cache_data
+def _tickers(files: tuple[str, ...], mtime: float) -> list[dict]:
+    if not mtime:
+        return ticker_list(list(files), [], set(), [])
+    return ticker_list(list(files), load_db_files(), {s["code"] for s in load_idx_tags()}, instruments.load_other_tag())
+
+
+def tickers() -> list[dict]:
+    """Every ticker the chart can open (shared/tickers.py)."""
+    files = sorted(p.name for p in DATA_DIR.glob("*.csv")) if DATA_DIR.exists() else []
+    return _tickers(tuple(files), tag_db_mtime())
+
+
+def load_prices(source, name: str, market: str, action: str, uploaded: bool = False) -> bool:
+    """Read a price CSV (a path or its bytes) and make it the data of the chart and every calculation. False, with
+    the reason in "error", when it cannot be read; the data shown before then stays. An uploaded file is shown at
+    its own timeframe: the one picked before may not exist for it."""
+    try:
+        tagged = tag_bars(load_ohlc_csv(source))
+        CACHE_DIR.mkdir(exist_ok=True)
+        tagged.to_csv(CACHE_DIR / f"{name}_tags.csv", index=False)
+    except Exception as exc:  # show the reason instead of crashing the app
+        st.session_state["error"] = f"Couldn't open {name}: {exc}"
+        log_activity("Load data gagal", f"{name}: {exc}")
+        return False
+    st.session_state.update(uploaded=uploaded, name=name)       # both decide whether BEI holidays apply
+    if uploaded:
+        st.session_state["chart_tf"] = ""
+    show_loaded(tagged, name, market)
+    st.session_state.pop("error", None)
+    log_activity(action, f"{name} · {MARKETS[market]}")
+    return True
+
+
+def load_ticker(row: dict, market: str | None = None, action: str = "Load data", update: bool = True) -> bool:
+    """Open a row of tickers() with its newest prices. `market`: the user's choice for a file without one."""
+    loader = show_loader(f"Loading {row['id']}…")
+    try:
+        if update:
+            update_prices(row)
+        return load_prices(DATA_DIR / row["file"], row["id"], market or row["market"], action)
+    finally:
+        loader.empty()
+
+
+def choose_ticker(row: dict | None) -> None:
+    """The user picked a ticker; one whose market is not known opens the market question first."""
+    if row is None:
+        return
+    if row["market"] is None:
+        st.session_state["dialog"] = ("market", row["id"])
+    else:
+        load_ticker(row)
+
+
+MARKET_HINT = ["BEI holidays are skipped.", "No BEI holidays. Trading days follow the data."]
+NO_MARKET = "Choose IHSG or Global first."
+
+
+def ask_market(key: str) -> str | None:
+    """IHSG or Global, nothing chosen beforehand: a wrong guess would shift every future date."""
+    return st.radio("Market", list(MARKETS), index=None, key=key, format_func=MARKETS.get, captions=MARKET_HINT)
+
+
+def load_upload(name: str, content: bytes, market: str | None) -> str:
+    """Show an uploaded CSV; it is not kept in data/. Returns what went wrong, "" when it is on the chart."""
+    if market not in MARKETS:
+        return NO_MARKET
+    loader = show_loader(f"Loading {name}…")
+    try:
+        if load_prices(content, Path(name).stem, market, "Upload data", uploaded=True):
+            return ""
+    finally:
+        loader.empty()
+    return f"Couldn't read {name}: " + st.session_state.pop("error").split(": ", 1)[-1]
+
+
+def close_dialog() -> None:
+    st.session_state.pop("dialog", None)
+
+
+@st.dialog("Upload prices", on_dismiss=close_dialog)
+def upload_dialog() -> None:
+    """Opened by "Upload CSV" in the chart's ticker search."""
+    file = st.file_uploader("CSV file", type=["csv"], key="up_file",
+                            help="Columns: Date, Open, High, Low, Close. Volume is optional.")
+    market = ask_market("up_market")
+    st.caption("The file is only used in this session. It is not saved to the database.")
+    if not st.button("Load", key="up_load", type="primary", width="stretch"):
+        return
+    problem = load_upload(file.name, file.getvalue(), market) if file else "Choose a CSV file first."
+    if problem:
+        st.error(problem)
+        return
+    close_dialog()
+    st.rerun()
+
+
+@st.dialog("Choose the market", on_dismiss=close_dialog)
+def market_dialog(row: dict) -> None:
+    """Opened for a ticker whose market the database does not know."""
+    st.write(f"The database has no market for **{row['id']}**.")
+    market = ask_market("pick_market")
+    if not st.button("Load", key="pick_load", type="primary", width="stretch"):
+        return
+    if market is None:
+        st.error(NO_MARKET)
+        return
+    close_dialog()
+    load_ticker(row, market)
+    st.rerun()
+
+
+NAV_CSS = f"""<style>
+.st-key-navtree {{ gap:2px; }}
+.cg-navhead {{ color:{TOKENS["muted"]}; font-size:12px; font-weight:600; margin:14px 0 20px 10px; }}   /* 16px of it only undoes Streamlit's own negative margin */
+.st-key-navtree button {{ justify-content:flex-start; border:none; border-left:3px solid transparent; border-radius:6px;
+  min-height:0; padding:6px 10px; color:{TOKENS["ink"]}; background:transparent; }}
+.st-key-navtree button > div {{ justify-content:flex-start; width:100%; }}
+.st-key-navtree button p {{ font-size:14px; }}
+.st-key-navtree button:hover {{ background:{RAISED}; color:{TOKENS["ink"]}; }}
+.st-key-navtree button[kind="secondary"] {{ background:{RAISED}; border-left-color:{TOKENS["accent"]}; color:{TOKENS["accent"]}; }}
+.st-key-navtree :is(.st-key-navc_gann, .st-key-navc_bazi) button {{ color:{TOKENS["muted"]}; }}
+</style>"""
+# On a phone the sidebar covers the page: close it once a menu item is chosen.
+CLOSE_SIDEBAR_JS = """<script>
+const page = window.parent, doc = page.document;
+if (!doc.cgCloseSidebar) {
+  doc.cgCloseSidebar = true;
+  doc.addEventListener('click', e => {
+    // the page's own timer: this script's frame may be gone by the time of the click
+    if (page.innerWidth < 768 && e.target.closest('[class*="st-key-navc_"] button'))
+      page.setTimeout(() => doc.querySelector('[data-testid="stSidebarCollapseButton"] button')?.click(), 60);
+  });
 }
 </script>"""
 
 
-def load_data_menu() -> None:
-    """Folder/upload picker and the two load buttons. On success the app reruns
-    so the (then collapsed) menu and the chart show the new data."""
-    source = st.radio("Sumber CSV", ["Folder data/", "Upload file"], horizontal=True)
-    chosen = None
-    if source == "Folder data/":
-        files = sorted(DATA_DIR.glob("*.csv")) if DATA_DIR.exists() else []
-        if files:
-            names = ticker_names(tag_db_mtime())
-            default = next((i for i, f in enumerate(files) if f.stem == DEFAULT_FILE), 0)
-            pick = st.selectbox("Pilih file", files, index=default, placeholder="Cari kode atau nama ticker",
-                                key="file_pick",
-                                format_func=lambda p: f"{p.stem} - {names[p.name]}" if names.get(p.name) else p.name)
-            components.html(CLEAR_SEARCH_JS, height=0)
-            auto_update = st.checkbox("🔄 Update harga terbaru saat Load", value=True, key="auto_update",
-                                      help="Dari TradingView. Bar terakhir di file diganti, lalu bar yang lebih "
-                                           "baru ditambahkan. Baris lama tidak diubah.")
-            market = load_buttons()
-            if market:
-                loader = show_loader(f"Memuat {pick.stem}…")
-                st.session_state.pop("update_msg", None)
-                if auto_update:
-                    res = update_price_file(pick, symbol=ticker_symbols(tag_db_mtime()).get(pick.name))
-                    st.session_state["update_msg"] = update_message(pick.stem, res)
-                chosen = (pick.stem, pick.read_bytes(), market)
-        else:
-            st.info(f"Belum ada file .csv di folder:\n\n`{DATA_DIR}`")
-    else:
-        up = st.file_uploader("Pilih file CSV", type=["csv"])
-        if up is not None:
-            market = load_buttons()
-            if market:
-                loader = show_loader(f"Memuat {Path(up.name).stem}…")
-                chosen = (Path(up.name).stem, up.getvalue(), market)
-    st.caption("Kolom: Date, Open, High, Low, Close (Volume opsional).")
-
-    if chosen is None:
-        return
-    name, content, market = chosen
-    try:
-        tagged = tag_bars(load_ohlc_csv(content))
-        CACHE_DIR.mkdir(exist_ok=True)
-        tagged.to_csv(CACHE_DIR / f"{name}_tags.csv", index=False)
-    except Exception as exc:  # show the reason instead of crashing the app
-        st.session_state["error"] = f"Gagal load **{name}**: {exc}"
-        log_activity("Load data gagal", f"{name}: {exc}")
-        loader.empty()
-        return
-    show_loaded(tagged, name, market)
-    st.session_state.pop("error", None)
-    log_activity("Load data", f"{name} · {MARKETS[market]}")
-    st.rerun()
-
-
-NAV_CSS = """<style>
-.st-key-navtree { gap:2px; }
-.st-key-navtree button { justify-content:flex-start; border:none; border-radius:8px;
-  min-height:0; padding:5px 10px; color:var(--text-color); background:transparent; }
-.st-key-navtree button > div { justify-content:flex-start; width:100%; }
-.st-key-navtree button p { font-size:14px; }
-.st-key-navtree button:hover { background:rgba(128,128,128,.12); color:var(--text-color); }
-.st-key-navtree button[kind="secondary"] { background:rgba(128,128,128,.22); }
-.st-key-navtree [class*="st-key-navc_"] button { padding-left:30px; }
-</style>"""
-
-
-def _nav_select(item: str) -> None:
-    st.session_state["nav_sel"] = item
-
-
-def _nav_group(view: str) -> tuple[str, str, list]:
-    """The tool holding `view`; a tool without views is selected by its own key."""
-    return next(g for g in NAV_GROUPS if g[0] == view and not g[2] or any(v == view for _, v in g[2]))
-
-
-def _nav_toggle(group: str) -> None:
-    """Fold a tool open or closed; opening one that holds no selected view selects its first view."""
-    key = f"nav_open_{group}"
-    opening = not st.session_state.get(key, False)
-    st.session_state[key] = opening
-    items = next(g[2] for g in NAV_GROUPS if g[0] == group)
-    if opening and _nav_group(st.session_state.get("nav_sel", "tg"))[0] != group:
-        st.session_state["nav_sel"] = items[0][1]
+def _nav_select(view: str) -> None:
+    st.session_state["nav_sel"] = view
 
 
 def nav_tree() -> tuple[str, str, str]:
-    """Tree menu like a file explorer: each tool folds open/closed with its views
-    indented below it. Returns (tool label, view key, view label)."""
+    """The menu. Returns (tool, view key, view name) of the chosen page."""
     st.markdown(NAV_CSS, unsafe_allow_html=True)
+    views = {view: (tool, label) for tool, items in NAV_GROUPS for label, view in items}
     sel = st.session_state.setdefault("nav_sel", "tg")
-    leaves = {g[0] for g in NAV_GROUPS if not g[2]}
-    if not any(v == sel for g in NAV_GROUPS for _, v in g[2]) and sel not in leaves:
+    if sel not in views:
         sel = st.session_state["nav_sel"] = "tg"
-    current = _nav_group(sel)[0]
     with st.container(key="navtree"):
-        for group, label, items in NAV_GROUPS:
-            if not items:   # a tool with no views: one plain item, no fold arrow
-                st.button(label, key=f"navp_{group}", use_container_width=True,
-                          type="secondary" if sel == group else "tertiary", on_click=_nav_select, args=(group,))
-                continue
-            is_open = st.session_state.setdefault(f"nav_open_{group}", group == current)
-            st.button(f"{label}  {'⌄' if is_open else '›'}", key=f"navp_{group}", use_container_width=True,
-                      type="secondary" if group == current and not is_open else "tertiary",
-                      on_click=_nav_toggle, args=(group,))
-            if is_open:
-                for child, view in items:
-                    st.button(child, key=f"navc_{view}", use_container_width=True,
-                              type="secondary" if sel == view else "tertiary", on_click=_nav_select, args=(view,))
-    _, tool, items = _nav_group(sel)
-    return tool, sel, next((child for child, v in items if v == sel), "")
+        for tool, items in NAV_GROUPS:
+            st.markdown(f'<div class="cg-navhead">{tool}</div>', unsafe_allow_html=True)
+            for label, view in items:
+                st.button(label, key=f"navc_{view}", width="stretch",
+                          type="secondary" if sel == view else "tertiary", on_click=_nav_select, args=(view,))
+    components.html(CLOSE_SIDEBAR_JS, height=0)
+    return views[sel][0], sel, views[sel][1]
 
 
-def open_stock_from_calendar() -> None:
-    """Callback of the hidden bridge input. A click on an Emiten chip in the Aspect
-    Calendar writes "CODE|nonce" into it: download that stock's full daily history
-    from TradingView (an existing file is updated), load it as the chart data, open Astronomy · Backtest and run it."""
+def on_bridge() -> None:
+    """Callback of the hidden bridge input, into which the chart and the Calendar write "message|nonce":
+    LOAD:<ticker> and UPLOAD (the chart's ticker label), TF:<timeframe> and BTMIN:<percent> (chart), or a stock code
+    (an Emiten chip in the Calendar: download that stock's full daily history or update it, load it and open
+    Event Backtest). Anything else is ignored."""
     import re
-    code = str(st.session_state.get("cg_bridge_in", "")).split("|")[0].strip().upper()
+    message = str(st.session_state.get("cg_bridge_in", "")).split("|")[0].strip()
+    if message == "UPLOAD":
+        st.session_state["dialog"] = "upload"
+        return
+    if message.startswith("LOAD:"):
+        choose_ticker(find_ticker(tickers(), message[5:]))
+        return
+    code = message.upper()
     # the chart's "Event Backtest" % input sends "BTMIN:65|nonce"
     if m := re.fullmatch(r"BTMIN:(\d+(?:\.\d+)?)", code):
         st.session_state["bt_next_min"] = min(100.0, max(0.0, float(m[1])))
@@ -2987,26 +3018,20 @@ def open_stock_from_calendar() -> None:
     if not view_allowed("calendar"):   # the Calendar is not open to this account
         log_activity("Akses ditolak", f"Calendar → {code}")
         return
-    loader = show_loader(f"Mengambil {code} dari TradingView…")
-    try:
-        path = DATA_DIR / f"{code}.csv"
-        if path.exists():
-            st.session_state["update_msg"] = update_message(code, update_price_file(path))
-        else:
+    path = DATA_DIR / f"{code}.csv"
+    new = not path.exists()
+    if new:
+        loader = show_loader(f"Downloading {code} from TradingView…")
+        try:
             from shared.db_update import save_tv_history
             save_tv_history(f"IDX:{code}", path)
-        tagged = tag_bars(load_ohlc_csv(path))
-        CACHE_DIR.mkdir(exist_ok=True)
-        tagged.to_csv(CACHE_DIR / f"{path.stem}_tags.csv", index=False)
-        show_loaded(tagged, path.stem, "ihsg")
-    except Exception as exc:
-        st.session_state["error"] = f"Gagal mengambil **{code}** dari TradingView: {exc}"
-        return
-    finally:
-        loader.empty()
-    log_activity("Load dari Calendar", f"{path.stem} · IHSG")
-    st.session_state.update(nav_sel="backtest", nav_open_astro=True)
-    st.session_state.pop("error", None)
+        except Exception as exc:
+            st.session_state["error"] = f"Couldn't download {code} from TradingView: {exc}"
+            return
+        finally:
+            loader.empty()
+    if load_ticker({"id": code, "file": path.name, "market": "ihsg"}, action="Load dari Calendar", update=not new):
+        st.session_state["nav_sel"] = "backtest"
 
 
 BRIDGE_CSS = "<style>.st-key-cg_bridge { display:none !important; }</style>"
@@ -3020,52 +3045,54 @@ if "df" in st.session_state and "market" not in st.session_state:
 with st.container(key="cg_busy"):
     st.markdown(BUSY_HTML, unsafe_allow_html=True)
 
+# First page after signing in: IDX Composite. Once per session, so a failure is not tried again on every click.
+if "df" not in st.session_state and not st.session_state.get("first_load"):
+    st.session_state["first_load"] = True
+    choose_ticker(find_ticker(tickers(), DEFAULT_TICKER))
+
 with st.sidebar:
     st.markdown(BRIDGE_CSS, unsafe_allow_html=True)
     lc, rc = st.columns([3, 2], vertical_alignment="center")
     lc.caption(f"👤 {auth_user}")
     rc.button("Logout", key="logout", on_click=logout, type="tertiary")
     with st.container(key="cg_bridge"):
-        st.text_input("bridge", key="cg_bridge_in", on_change=open_stock_from_calendar,
+        st.text_input("bridge", key="cg_bridge_in", on_change=on_bridge,
                       label_visibility="collapsed")
-    loaded = "df" in st.session_state
-    with st.expander("📂 Load Data", expanded=not loaded):
-        load_data_menu()
-
-    if "error" in st.session_state:
-        st.error(st.session_state["error"])
-    if "update_msg" in st.session_state:
-        level, text = st.session_state["update_msg"]
-        getattr(st, level)(text)
-
-    if loaded:
-        df = st.session_state["df"]
-        counts = df["Tag"].value_counts()
-        st.markdown(f"**{chart_name()}** · {MARKETS[st.session_state['market']]}")
-        st.caption(f"{idn(len(df), '{:,}')} bar · {df['Date'].iloc[0]:%d/%m/%y} → {df['Date'].iloc[-1]:%d/%m/%y}  \n"
-                   f"^ {counts.get(TAG_SWING_HIGH, 0)} swing high · v {counts.get(TAG_SWING_LOW, 0)} swing low")
-
-    st.divider()
     nav, nav_view, nav_view_label = nav_tree()
     st.caption(f"ChronoGaze {version_label()}")
 
 if st.session_state.get("logged_view") != nav_view:   # one row per menu change, not per rerun
     st.session_state["logged_view"] = nav_view
-    log_activity("Buka menu", f"{nav} · {nav_view_label}" if nav_view_label else nav)
+    log_activity("Buka menu", f"{nav} · {nav_view_label}")
 
 # ---------------------------------------------------------------- main
 focus_sent = False   # set when a backtest report told the chart what to highlight
-if "df" not in st.session_state:
+show_chart = nav_view not in CHARTLESS_VIEWS
+if "error" in st.session_state:
+    st.error(st.session_state["error"])
+if notice := st.session_state.pop("notice", None):
+    st.toast(notice, icon="⚠️", duration="long")
+match st.session_state.get("dialog"):
+    case "upload":
+        upload_dialog()
+    case ("market", ticker) if row := find_ticker(tickers(), ticker):
+        market_dialog(row)
+if not show_chart:
+    pass
+elif "df" not in st.session_state:
     st.title("ChronoGaze")
-    st.write("Buka **📂 Load Data** di sidebar kiri, pilih file CSV, lalu klik "
-             "**Load Saham IHSG** untuk emiten BEI atau **Load Komoditas Global** untuk emas, forex, crypto.")
+    st.write("Choose a ticker to start.")
+    st.selectbox("Ticker", tickers(), index=None, key="first_pick", placeholder="Search code or name",
+                 format_func=lambda r: f"{r['id']} · {r['name']}" if r["name"] else r["id"],
+                 on_change=lambda: choose_ticker(st.session_state["first_pick"]))
 else:
     if ("raw_df" in st.session_state and st.session_state.get("holidays_seen") != holidays_version()
             and has_bei_holidays(st.session_state["name"], st.session_state["market"])):
         # the administrator changed the BEI holidays: chart and calculations start again without them
         show_loaded(st.session_state["raw_df"], st.session_state["name"], st.session_state["market"])
     df = st.session_state["df"]
-    render_chart(df, chart_name())
+    with st.container(key="cg_chart"):
+        render_chart(df, chart_name())
     if note := st.session_state.get("tf_note"):
         st.caption(note)
     if not (nav == NAV_TIME_GEOMETRY and nav_view == "tg") and view_allowed("tg"):
@@ -3085,9 +3112,10 @@ else:
                          format="DD/MM/YY" if is_daily(df) else "DD/MM/YY HH:mm")})
 
 # ---------------------------------------------------------------- chosen tool
-st.divider()
+if show_chart:
+    st.divider()
 page = TIME_GEOMETRY_PAGE if nav == NAV_TIME_GEOMETRY else ASTRONOMY_PAGE
-st.subheader(f"{nav} · {nav_view_label}" if nav_view_label else nav)
+st.subheader(nav_view_label.removesuffix(" · Soon"))
 if not view_allowed(nav_view):   # reached without the menu (edited state, old link, role just changed)
     log_activity("Akses ditolak", nav_view)
     st.session_state["nav_sel"] = "tg"
@@ -3101,9 +3129,7 @@ elif nav_view == "database":
 elif nav_view == "holidays":
     render_holidays()
 elif nav_view in COMING_SOON:
-    st.markdown('<div style="display:flex;align-items:center;justify-content:center;min-height:420px">'
-                '<span style="font-size:64px;font-weight:700;letter-spacing:.02em;opacity:.75">Coming Soon</span>'
-                '</div>', unsafe_allow_html=True)
+    st.info("This tool is not ready yet. It will open here when it is.")
 elif nav_view == "tg_backtest":
     render_tg_backtest()
 elif not page.exists():
@@ -3117,9 +3143,9 @@ elif page == TIME_GEOMETRY_PAGE:
         else:
             tol = tol_label(weights.get("tolW") or 0) if weights.get("tolOn") else "OFF"
             what = f"bobot var F, faktor silang, dan ±1 {unit}: {tol}"
-        st.success(f"Setting dari backtest **{weights['label']}** sudah diterapkan ke Calculator: {what}. "
+        st.success(f"Setting dari backtest **{weights['label']}** sudah diterapkan ke Vibrational Dates: {what}. "
                    "Var F atau faktor silang dengan "
-                   "bobot 0 dimatikan. Semuanya masih bisa diubah manual di panel kiri Calculator.")
+                   "bobot 0 dimatikan. Semuanya masih bisa diubah manual di bagian Pengaturan skor.")
     html = time_geometry_html()
     if "df" in st.session_state:
         df = st.session_state["df"]
@@ -3128,7 +3154,7 @@ elif page == TIME_GEOMETRY_PAGE:
         future = (f"candle ke depan mengikuti pola {CANDLE_PATTERN_DAYS} hari bursa terakhir di data"
                   + (", dan libur BEI dari database dilewati." if market == "ihsg" else ", tanpa libur bursa."))
         st.caption(f"{TG_LAST_N} swing high dan {TG_LAST_N} swing low terakhir dari **{st.session_state['name']}** "
-                   f"sudah diisi ke Calculator (pasar {MARKETS[market]}, timeframe {payload['tf']}), dari "
+                   f"sudah diisi ke Vibrational Dates (pasar {MARKETS[market]}, timeframe {payload['tf']}), dari "
                    "indikator swing yang sedang aktif di chart (Swing atau Denoised Swing). Isinya ditimpa "
                    "ulang setiap kali data di-load atau indikator swing diubah. Jarak dihitung per candle data "
                    "ini; " + future + (" Format waktu: DD-MM-YY HH:mm." if payload["intraday"] else ""))
