@@ -31,7 +31,11 @@ Data is cached to `data/<TICKER>.csv`. Use `refresh=True` to re-download.
 ## Chart viewer
     streamlit run app.py
 
-Sidebar **Load Data**: pick a CSV from `data/` or upload one, then click **Load**.
+^JKSE opens after login. Click the ticker name at the top left of the chart to search another one by code or name;
+its market (IHSG or Global) comes from the database (`shared/tickers.py`). **Hide chart** folds the chart to one bar.
+
+**Upload CSV**, at the bottom of that search, opens your own file: choose **IHSG** (BEI holidays are skipped) or
+**Global** (trading days follow the data). The choice wins over the database, and the file is not saved in `data/`.
 Needs columns Date, Open, High, Low, Close (Volume optional; any letter case; yfinance CSVs work).
 
 Libur bursa BEI (`db/ihsg_holidays.csv`) diatur admin di menu Administrator → Holidays; tanggalnya tidak

@@ -460,8 +460,10 @@ def tv_symbol(name: str) -> str | None:
 
 
 def has_bei_holidays(name: str, market: str) -> bool:
-    """Whether BEI holidays apply: an Indonesian ticker (by its Tag DB symbol; a file without one by the
-    Load button used)."""
+    """Whether BEI holidays apply: an Indonesian ticker (by its Tag DB symbol; a file without one by its market).
+    For an uploaded file the user's own choice decides, whatever the file is called."""
+    if st.session_state.get("uploaded") and name == st.session_state.get("name"):
+        return market == "ihsg"
     symbol = tv_symbol(name)
     return symbol.startswith("IDX:") if symbol else market == "ihsg"
 
@@ -2835,9 +2837,10 @@ def tickers() -> list[dict]:
     return _tickers(tuple(files), tag_db_mtime())
 
 
-def load_prices(source, name: str, market: str, action: str) -> bool:
+def load_prices(source, name: str, market: str, action: str, uploaded: bool = False) -> bool:
     """Read a price CSV (a path or its bytes) and make it the data of the chart and every calculation. False, with
-    the reason in "error", when it cannot be read; the data shown before then stays."""
+    the reason in "error", when it cannot be read; the data shown before then stays. An uploaded file is shown at
+    its own timeframe: the one picked before may not exist for it."""
     try:
         tagged = tag_bars(load_ohlc_csv(source))
         CACHE_DIR.mkdir(exist_ok=True)
@@ -2846,9 +2849,11 @@ def load_prices(source, name: str, market: str, action: str) -> bool:
         st.session_state["error"] = f"Couldn't open {name}: {exc}"
         log_activity("Load data gagal", f"{name}: {exc}")
         return False
+    st.session_state.update(uploaded=uploaded, name=name)       # both decide whether BEI holidays apply
+    if uploaded:
+        st.session_state["chart_tf"] = ""
     show_loaded(tagged, name, market)
     st.session_state.pop("error", None)
-    st.session_state["uploaded"] = False
     log_activity(action, f"{name} · {MARKETS[market]}")
     return True
 
@@ -2872,6 +2877,64 @@ def choose_ticker(row: dict | None) -> None:
         st.session_state["dialog"] = ("market", row["id"])
     else:
         load_ticker(row)
+
+
+MARKET_HINT = ["BEI holidays are skipped.", "No BEI holidays. Trading days follow the data."]
+NO_MARKET = "Choose IHSG or Global first."
+
+
+def ask_market(key: str) -> str | None:
+    """IHSG or Global, nothing chosen beforehand: a wrong guess would shift every future date."""
+    return st.radio("Market", list(MARKETS), index=None, key=key, format_func=MARKETS.get, captions=MARKET_HINT)
+
+
+def load_upload(name: str, content: bytes, market: str | None) -> str:
+    """Show an uploaded CSV; it is not kept in data/. Returns what went wrong, "" when it is on the chart."""
+    if market not in MARKETS:
+        return NO_MARKET
+    loader = show_loader(f"Loading {name}…")
+    try:
+        if load_prices(content, Path(name).stem, market, "Upload data", uploaded=True):
+            return ""
+    finally:
+        loader.empty()
+    return f"Couldn't read {name}: " + st.session_state.pop("error").split(": ", 1)[-1]
+
+
+def close_dialog() -> None:
+    st.session_state.pop("dialog", None)
+
+
+@st.dialog("Upload prices", on_dismiss=close_dialog)
+def upload_dialog() -> None:
+    """Opened by "Upload CSV" in the chart's ticker search."""
+    file = st.file_uploader("CSV file", type=["csv"], key="up_file",
+                            help="Columns: Date, Open, High, Low, Close. Volume is optional.")
+    market = ask_market("up_market")
+    st.caption("The file is only used in this session. It is not saved to the database.")
+    if not st.button("Load", key="up_load", type="primary", width="stretch"):
+        return
+    problem = load_upload(file.name, file.getvalue(), market) if file else "Choose a CSV file first."
+    if problem:
+        st.error(problem)
+        return
+    close_dialog()
+    st.rerun()
+
+
+@st.dialog("Choose the market", on_dismiss=close_dialog)
+def market_dialog(row: dict) -> None:
+    """Opened for a ticker whose market the database does not know."""
+    st.write(f"The database has no market for **{row['id']}**.")
+    market = ask_market("pick_market")
+    if not st.button("Load", key="pick_load", type="primary", width="stretch"):
+        return
+    if market is None:
+        st.error(NO_MARKET)
+        return
+    close_dialog()
+    load_ticker(row, market)
+    st.rerun()
 
 
 NAV_CSS = f"""<style>
@@ -3008,6 +3071,11 @@ if "error" in st.session_state:
     st.error(st.session_state["error"])
 if notice := st.session_state.pop("notice", None):
     st.toast(notice, icon="⚠️", duration="long")
+match st.session_state.get("dialog"):
+    case "upload":
+        upload_dialog()
+    case ("market", ticker) if row := find_ticker(tickers(), ticker):
+        market_dialog(row)
 if not show_chart:
     pass
 elif "df" not in st.session_state:

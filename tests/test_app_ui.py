@@ -1,6 +1,8 @@
 """The whole app, run headless with Streamlit's AppTest. No network, and nothing written to db/."""
+import math
 from pathlib import Path
 
+import pandas as pd
 import pytest
 import streamlit as st
 from streamlit.testing.v1 import AppTest
@@ -133,17 +135,21 @@ def test_unreadable_file_keeps_the_chart_that_was_open(app, monkeypatch):
     assert "BBCA" in at.error[0].value
 
 
-def test_file_without_a_known_market_is_not_loaded_silently(app, monkeypatch):
+def test_file_without_a_known_market_asks_for_it(app, monkeypatch):
     from shared import tickers
     real = tickers.ticker_list
     monkeypatch.setattr(tickers, "ticker_list", lambda *a: [{**r, "market": None} if r["id"] == "BBCA" else r for r in real(*a)])
     st.cache_data.clear()                # the app keeps the ticker list between runs
     try:
         at = send(app().run(), "LOAD:BBCA")
+        assert loaded(at) == ("^JKSE", "ihsg")
+        at = click(at, "pick_load")
+        assert [e.value for e in at.error] == ["Choose IHSG or Global first."]
+        at.radio(key="pick_market").set_value("ihsg")
+        at = click(at, "pick_load")
     finally:
         st.cache_data.clear()
-    assert loaded(at) == ("^JKSE", "ihsg")
-    assert at.session_state["dialog"] == ("market", "BBCA")
+    assert loaded(at) == ("BBCA", "ihsg") and "dialog" not in at.session_state
 
 
 def test_calendar_click_still_opens_event_backtest(app):
@@ -166,3 +172,82 @@ def test_page_without_any_data_offers_a_ticker(app, monkeypatch):
     assert not at.exception
     assert not has_chart(at)
     assert at.selectbox(key="first_pick").label == "Ticker"
+
+
+# ---------------- upload ----------------
+def price_csv() -> bytes:
+    """Every weekday of 2025-2026 until October, BEI holidays such as Monday 17 Aug 2026 included."""
+    days = pd.bdate_range("2025-01-01", "2026-10-01")
+    close = [1000 + 80 * math.sin(i / 7) + i for i in range(len(days))]
+    rows = [f"{d:%Y-%m-%d},{c - 3:.1f},{c + 9:.1f},{c - 9:.1f},{c:.1f},1000" for d, c in zip(days, close)]
+    return "\n".join(["Date,Open,High,Low,Close,Volume", *rows]).encode()
+
+
+def upload(at, name, content, market=None):
+    """Fill in the upload dialog and press its button."""
+    send(at, "UPLOAD")
+    if content is not None:
+        at.file_uploader(key="up_file").set_value((name, content, "text/csv"))
+    if market:
+        at.radio(key="up_market").set_value(market)
+    return click(at, "up_load")
+
+
+def shows(at, day):
+    return pd.Timestamp(day) in set(at.session_state["df"]["Date"])
+
+
+def test_upload_dialog_has_no_market_chosen(app):
+    at = send(app().run(), "UPLOAD")
+    assert at.radio(key="up_market").value is None
+    assert at.radio(key="up_market").options == ["IHSG", "Global"]
+
+
+def test_upload_needs_a_file(app):
+    at = upload(app().run(), "", None, "global")
+    assert [e.value for e in at.error] == ["Choose a CSV file first."]
+
+
+def test_upload_needs_a_market(app):
+    at = upload(app().run(), "MY.csv", price_csv())
+    assert [e.value for e in at.error] == ["Choose IHSG or Global first."]
+    assert loaded(at) == ("^JKSE", "ihsg")
+
+
+def test_bad_csv_keeps_the_old_chart(app):
+    at = upload(app().run(), "X.csv", b"not,a,price\n1,2,3", "global")
+    assert [e.value[:18] for e in at.error] == ["Couldn't read X.cs"]
+    assert loaded(at) == ("^JKSE", "ihsg") and not at.session_state["uploaded"]
+
+
+def test_upload_loads_as_global_and_is_not_saved(app):
+    at = upload(app().run(), "MY.csv", price_csv(), "global")
+    assert not at.exception and not at.error
+    assert loaded(at) == ("MY", "global") and at.session_state["uploaded"]
+    assert "dialog" not in at.session_state and not (ROOT / "data" / "MY.csv").exists()
+    assert shows(at, "2026-08-17")
+
+
+def test_upload_loads_as_ihsg_without_bei_holidays(app):
+    at = upload(app().run(), "MY.csv", price_csv(), "ihsg")
+    assert loaded(at) == ("MY", "ihsg")
+    assert shows(at, "2026-08-18") and not shows(at, "2026-08-17")
+
+
+def test_the_chosen_market_wins_over_the_database(app):
+    """BBCA is an Indonesian ticker in the database; an uploaded BBCA.csv follows the choice in the dialog."""
+    at = upload(app().run(), "BBCA.csv", price_csv(), "global")
+    assert loaded(at) == ("BBCA", "global") and shows(at, "2026-08-17")
+
+
+def test_upload_shows_the_file_and_not_the_timeframe_picked_before(app):
+    at = send(app().run(), "TF:W")
+    at = upload(at, "MY.csv", price_csv(), "global")
+    assert len(at.session_state["df"]) > 400 and at.session_state["chart_tf"] == ""
+
+
+def test_choosing_a_ticker_ends_the_upload(app):
+    at = upload(app().run(), "BBCA.csv", price_csv(), "global")
+    at = send(at, "LOAD:BBCA")
+    assert loaded(at) == ("BBCA", "ihsg") and not at.session_state["uploaded"]
+
