@@ -64,11 +64,62 @@ _PAGE_COLORS = {
 }
 
 
+SIDE_WIDTH = 392             # px, the panel beside the chart
+NARROW = 1000                # px, one column below this
+# A page of modules/ lies over the whole workspace and leaves the chart's corner free: .ws-under below it, .ws-side beside it.
+# --ch is the height of the chart's own box, so the grip and "Hide chart" move the page along. On a narrow screen the page is
+# one column under the chart and gives its frame its own height.
+_WS_CSS = f"""html {{ height:100%; }}
+body.ws {{ margin:0; padding:0; height:100%; display:grid; overflow:hidden; background:none; color:{TOKENS["ink"]}; font:13px/1.45 "IBM Plex Sans",system-ui,sans-serif;
+  font-variant-numeric:tabular-nums; grid-template-columns:minmax(0,1fr) {SIDE_WIDTH}px; grid-template-rows:var(--ch,52vh) minmax(0,1fr); }}
+.ws-under, .ws-side {{ display:flex; flex-direction:column; min-width:0; min-height:0; overflow:hidden; }}
+.ws-under {{ grid-area:2/1; background:{TOKENS["bg"]}; border-top:1px solid {THIN}; }}
+.ws-side {{ grid-area:1/2/3/3; background:{PANEL}; border-left:1px solid {THIN}; }}
+.ws-tabs {{ display:flex; flex:none; gap:2px; overflow-x:auto; scrollbar-width:none; border-bottom:1px solid {THIN}; }}
+.ws-tabs button {{ flex:none; border:0; border-bottom:2px solid transparent; border-radius:0; min-height:0; padding:8px 11px; background:none; color:{TOKENS["muted"]};
+  font:inherit; white-space:nowrap; cursor:pointer; }}
+.ws-tabs button:hover {{ color:{TOKENS["ink"]}; background:{RAISED}; }}
+.ws-tabs button[aria-selected="true"] {{ color:{TOKENS["accent"]}; border-color:{TOKENS["accent"]}; background:none; }}
+.ws-head {{ display:flex; flex:none; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:4px 10px; min-height:39px; padding:5px 14px; border-bottom:1px solid {THIN};
+  box-sizing:border-box; }}
+.ws-head h1, .ws-head h2 {{ margin:0; font-size:13.5px; font-weight:600; letter-spacing:0; text-transform:none; color:{TOKENS["ink"]}; }}
+.ws-pane {{ flex:1 1 0; min-height:0; overflow:auto; }}
+.ws-pad {{ padding:12px 14px; }}
+.ws-note {{ margin:0; max-width:110ch; font-size:12.5px; line-height:1.5; color:{TOKENS["muted"]}; }} .ws-note + .ws-note {{ margin-top:6px; }}
+.narrow, .narrow body.ws {{ height:auto; }}
+.narrow body.ws {{ display:flex; flex-direction:column; }}
+.narrow .ws-side {{ border-left:0; border-top:1px solid {THIN}; }} .narrow .ws-under {{ order:2; }}
+.narrow :is(.ws-under, .ws-side, .ws-pane) {{ overflow:visible; flex:none; }}"""
+_WS_JS = f"""(function () {{
+  let page = null; try {{ page = window.frameElement && parent.document; }} catch (e) {{}}
+  const root = document.documentElement, frame = page && window.frameElement;
+  let height = 0;
+  function fit() {{
+    const box = page && page.querySelector('.st-key-cg_chart'), narrow = (page ? parent.innerWidth : innerWidth) <= {NARROW};
+    root.classList.toggle('narrow', narrow);
+    if (page) root.style.setProperty('--ch', (narrow || !box ? 0 : box.offsetHeight) + 'px');
+    if (!frame || !frame.offsetWidth) return;
+    const h = narrow ? document.body.offsetHeight : 0;
+    if (h === height) return;
+    height = h;
+    if (h) frame.style.setProperty('height', h + 'px', 'important'); else frame.style.removeProperty('height');
+  }}
+  document.addEventListener('DOMContentLoaded', () => {{
+    fit();
+    const seen = new ResizeObserver(fit);
+    seen.observe(document.body);
+    const box = page && page.querySelector('.st-key-cg_chart');
+    if (box) seen.observe(box);
+    if (page) {{ parent.addEventListener('resize', fit); window.addEventListener('pagehide', () => parent.removeEventListener('resize', fit)); }}
+  }});
+}})();"""
+
+
 def page_css(page: str) -> str:
-    """<style> that gives a page of modules/ ("astronomy" or "time_geometry") the app's colours, whatever the
-    browser's light or dark setting: ":root" three times outranks each of the page's own colour blocks."""
+    """What a page of modules/ ("astronomy" or "time_geometry") gets from the app: its colours, whatever the browser's light or
+    dark setting (":root" three times outranks each of the page's own colour blocks), and its place in the workspace."""
     colors = "".join(f"--{k}:{v};" for k, v in _PAGE_COLORS[page].items())
-    return f"<style>:root:root:root{{color-scheme:dark;{SCROLLBAR}{colors}}}</style>"
+    return f"<style>:root:root:root{{color-scheme:dark;{SCROLLBAR}{colors}}}\n{_WS_CSS}</style><script>{_WS_JS}</script>"
 
 
 def contrast(a: str, b: str) -> float:

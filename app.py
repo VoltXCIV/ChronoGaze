@@ -31,7 +31,7 @@ from shared.backtest import (DB_PATH as BACKTEST_DB, KIND_ASPECT, NEXT_MIN_PCT, 
                              times_to_wib)
 from shared.csv_loader import load_ohlc_csv
 from shared.ephemeris import DB_PATH as EPHEMERIS_DB, load_ephemeris
-from shared.candle_calendar import (PATTERN_DAYS as CANDLE_PATTERN_DAYS, future_candles, future_count, is_intraday,
+from shared.candle_calendar import (future_candles, future_count, is_intraday,
                                     timeline as candle_timeline)
 from shared.market_holidays import (holidays_version, load_ihsg_holidays, parse_dates, save_ihsg_holidays, trades_on_weekends,
                                     trading_bars)
@@ -1661,7 +1661,6 @@ def apply_tg_weights(setting: dict, label: str, unit: str = "day") -> None:
     """Button callback: hand the setting to the Vibrational Dates page and open it.
     The page applies it once (a new id per click), then keeps manual edits."""
     st.session_state["tg_weights"] = {"id": uuid.uuid4().hex, "label": label, "unit": unit, **setting}
-    st.session_state["tg_weights_notice"] = True
     st.session_state["nav_sel"] = "tg"
 
 
@@ -2728,7 +2727,7 @@ def prepare_new_data(tagged: pd.DataFrame, name: str, market: str) -> None:
     """New chart data: drop the old backtest results, run the default Astronomy backtest (at the
     data's timeframe), then the Time Geometry backtest, whose setting
     goes to the Calculator."""
-    for key in ("backtest", "tg_backtest", "tg_weights", "tg_weights_notice"):
+    for key in ("backtest", "tg_backtest", "tg_weights"):
         st.session_state.pop(key, None)
     auto_astro_backtest(tagged, name, market)
     period = int(st.session_state.get("tgbt_period", 1))
@@ -2742,7 +2741,6 @@ def prepare_new_data(tagged: pd.DataFrame, name: str, market: str) -> None:
     st.session_state["tg_weights"] = {"id": uuid.uuid4().hex, "label": f"{name} · {swing_source_label(period)}",
                                       "unit": tg_unit(tagged),
                                       **result["setting"], "tolOn": None, "tolW": None}
-    st.session_state["tg_weights_notice"] = True
 
 
 def show_timeframe(base: pd.DataFrame, name: str, market: str, tf: str) -> bool:
@@ -3109,31 +3107,9 @@ def price_table(df: pd.DataFrame) -> None:
 
 
 def render_dates() -> None:
-    """Vibrational Dates: the Time Geometry page with the chart's swings filled in."""
-    weights = st.session_state.get("tg_weights")
-    if weights and st.session_state.pop("tg_weights_notice", False):
-        unit = weights.get("unit", "hari")
-        if weights.get("tolOn") is None:
-            what = f"bobot var F dan faktor silang (±1 {unit} tidak diubah)"
-        else:
-            tol = tol_label(weights.get("tolW") or 0) if weights.get("tolOn") else "OFF"
-            what = f"bobot var F, faktor silang, dan ±1 {unit}: {tol}"
-        st.success(f"Setting dari backtest **{weights['label']}** sudah diterapkan ke Vibrational Dates: {what}. "
-                   "Var F atau faktor silang dengan "
-                   "bobot 0 dimatikan. Semuanya masih bisa diubah manual di bagian Pengaturan skor.")
-    html = time_geometry_html()
-    if "df" in st.session_state:
-        df = st.session_state["df"]
-        market = st.session_state["market"]
-        payload = time_geometry_payload(df, st.session_state["name"], market, TG_LAST_N)
-        future = (f"candle ke depan mengikuti pola {CANDLE_PATTERN_DAYS} hari bursa terakhir di data"
-                  + (", dan libur BEI dari database dilewati." if market == "ihsg" else ", tanpa libur bursa."))
-        st.caption(f"{TG_LAST_N} swing high dan {TG_LAST_N} swing low terakhir dari **{st.session_state['name']}** "
-                   f"sudah diisi ke Vibrational Dates (pasar {MARKETS[market]}, timeframe {payload['tf']}), dari "
-                   "indikator swing yang sedang aktif di chart (Swing atau Denoised Swing). Isinya ditimpa "
-                   "ulang setiap kali data di-load atau indikator swing diubah. Jarak dihitung per candle data "
-                   "ini; " + future + (" Format waktu: DD-MM-YY HH:mm." if payload["intraday"] else ""))
-    components.html(html, height=TOOL_HEIGHT, scrolling=True)
+    """Vibrational Dates: the Time Geometry page with the chart's swings filled in. It draws both panels itself."""
+    with workspace.tool():
+        components.html(time_geometry_html(), height=TOOL_HEIGHT)
 
 
 def render_astronomy(view: str) -> None:
@@ -3161,7 +3137,7 @@ def render_page(view: str) -> None:
         with workspace.under():
             price_table(st.session_state["df"])
         return
-    if page := {"tg_backtest": render_tg_backtest, "backtest": render_backtest, "combo": render_combo, "universe": show_universe}.get(view):   # pages that fill both panels
+    if page := {"tg": render_dates, "tg_backtest": render_tg_backtest, "backtest": render_backtest, "combo": render_combo, "universe": show_universe}.get(view):   # pages that fill both panels
         page()
         return
     with workspace.under():      # pages that still use one panel
@@ -3170,7 +3146,6 @@ def render_page(view: str) -> None:
             case "accounts": render_manage_account()
             case "database": render_database()
             case "holidays": render_holidays()
-            case "tg": render_dates()
             case _: render_astronomy(view)
 
 

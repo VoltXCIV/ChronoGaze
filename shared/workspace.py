@@ -13,11 +13,9 @@ from pathlib import Path
 
 import streamlit as st
 
-from shared.theme import GOLD_SOFT, PANEL, RAISED, THIN, TOKENS
+from shared.theme import GOLD_SOFT, NARROW, PANEL, RAISED, SIDE_WIDTH, THIN, TOKENS
 
 ROOT = Path(__file__).resolve().parent.parent
-SIDE_WIDTH = 392                 # px
-NARROW = 1000                    # px: one column below this
 _PARTS = ".st-key-cg_chart,.st-key-cg_under,.st-key-cg_side,.st-key-cg_tool"
 _WRAP = '[data-testid="stLayoutWrapper"],[data-testid="stVerticalBlock"]'
 
