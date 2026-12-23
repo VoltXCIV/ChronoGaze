@@ -1,346 +1,228 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Nusantara Sky Calculator</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<title>Astronomy</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&display=swap">
 <style>
-:root{
-  --bg:#F1F2F6; --surface:#FFFFFF; --surface2:#E7E9F0; --line:#D3D7E2;
-  --ink:#141A2C; --muted:#5B647C; --accent:#8C5E0E; --accent-soft:#F3E6CC;
-  --sun:#C27A00; --moon:#5E6A86; --good:#2F7D4F; --warn:#A5541A; --retro:#B23A48;
-  --sky:#E3E8F4; --sky-ring:#C3CADB; --sky-ink:#3A445E; --below:#EEF0F5;
-  --dnight:#1E2640; --dastro:#34406A; --dnaut:#5A6BA0; --dcivil:#D9A55A; --dday:#F4DDA4;
-  --fire:#C0552B; --earth:#5A7A3C; --air:#3C7AA6; --water:#4A5CA8;
-  --asp-soft:#2F6FA8; --asp-hard:#B23A48; --wheel:#FBFBFD;
-  --serif:"Instrument Serif","Iowan Old Style","Palatino Linotype",Georgia,serif;
-  --sans:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif;
-  --mono:"IBM Plex Mono",ui-monospace,"SFMono-Regular",Consolas,monospace;
-}
-@media (prefers-color-scheme: dark){
-  :root:not([data-theme="light"]){
-    --bg:#0D1222; --surface:#141B30; --surface2:#1B2440; --line:#27314F;
-    --ink:#E4E8F3; --muted:#8E98B6; --accent:#E2B35E; --accent-soft:#3A2F1C;
-    --sun:#F2B544; --moon:#C9D1E6; --good:#6CC08E; --warn:#E59A5C; --retro:#F07A88;
-    --sky:#0A0F1E; --sky-ring:#26304C; --sky-ink:#A8B2CE; --below:#10172A;
-    --fire:#E8865C; --earth:#9CC06E; --air:#73B2DD; --water:#8E9BE6;
-    --asp-soft:#6FA8DC; --asp-hard:#F07A88; --wheel:#0F1527;
-  }
-}
+/* One file for the four Astronomy pages. app.py (astronomy_view) sets window.CG_VIEW, the colours and the place in the workspace
+   (shared/theme.py, page_css); Calendar and Retrograde are added by their own scripts (patch_*.js). The values below only
+   serve a page opened on its own. */
 :root[data-theme="dark"]{
-  --bg:#0D1222; --surface:#141B30; --surface2:#1B2440; --line:#27314F;
-  --ink:#E4E8F3; --muted:#8E98B6; --accent:#E2B35E; --accent-soft:#3A2F1C;
-  --sun:#F2B544; --moon:#C9D1E6; --good:#6CC08E; --warn:#E59A5C; --retro:#F07A88;
-  --sky:#0A0F1E; --sky-ring:#26304C; --sky-ink:#A8B2CE; --below:#10172A;
+  --bg:#181A28; --surface:#262940; --surface2:#30334E; --line:#4F5476; --thin:#3A3E5C; --panel:#1F2135;
+  --ink:#EDEDF2; --muted:#ABADBD; --accent:#FCB315; --accent-soft:#453A26;
+  --sun:#FCB315; --moon:#C9D1E6; --good:#6CC08E; --warn:#E59A5C; --retro:#F07A88;
+  --sky:#12131F; --sky-ring:#3A3E5C; --sky-ink:#B9BCD0; --below:#1D1F30; --wheel:#1D1F30;
   --fire:#E8865C; --earth:#9CC06E; --air:#73B2DD; --water:#8E9BE6;
-  --asp-soft:#6FA8DC; --asp-hard:#F07A88; --wheel:#0F1527;
+  --asp-soft:#61BCC1; --asp-hard:#F07A88;
 }
 *{box-sizing:border-box}
-body{background:var(--bg);color:var(--ink);font-family:var(--sans);font-size:14px;line-height:1.5;padding:0 16px}
-.shell{max-width:1420px;margin:0 auto;display:grid;grid-template-columns:198px minmax(0,1fr);gap:26px;align-items:start}
-.wrap{min-width:0;padding-block:20px 48px;display:flex;flex-direction:column;gap:20px}
-.page{display:flex;flex-direction:column;gap:20px}
-.side{position:sticky;top:env(safe-area-inset-top,0px);padding-block:22px;display:flex;flex-direction:column;gap:3px}
-.brand{font-family:var(--serif);font-size:20px;line-height:1.1;margin-bottom:14px}
-.brand span{display:block;color:var(--accent)}
-.navbtn{text-align:left;width:100%;background:none;border:1px solid transparent;color:var(--muted);padding:9px 11px;border-radius:7px}
-.navbtn:hover{color:var(--ink);background:var(--surface2)}
-.navbtn[aria-current="page"]{background:var(--surface);border-color:var(--line);color:var(--ink)}
-.navbtn b{display:block;font-weight:600;font-size:13.5px}
-.navbtn small{display:block;font-size:11px;color:var(--muted);font-weight:400;line-height:1.3;margin-top:1px}
-.sidefoot{margin-top:16px;font-size:11px;color:var(--muted);line-height:1.45}
-@media (max-width:880px){
-  .shell{grid-template-columns:1fr;gap:0}
-  .side{position:static;flex-direction:row;padding-block:16px 0;gap:8px;overflow-x:auto}
-  .brand,.sidefoot{display:none}
-  .navbtn{width:auto;background:var(--surface);border-color:var(--line);white-space:nowrap}
-  .navbtn small{display:none}
-  .navbtn[aria-current="page"]{border-color:var(--accent);background:var(--accent-soft)}
-}
-.seek-form{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end}
-.seek-form .field{flex:1 1 148px}
-.seek-form .field.narrow{flex:0 1 104px}
-.seekmsg{font-size:13px;color:var(--muted)}
-.seekmsg b{color:var(--ink)}
-h1,h2{font-family:var(--serif);font-weight:400;margin:0;text-wrap:balance;letter-spacing:.005em}
-h1{font-size:clamp(30px,5vw,44px);line-height:1.05}
-h1 em{color:var(--accent)}
-h2{font-size:26px;line-height:1.15}
-.lede{color:var(--muted);margin:6px 0 0;max-width:62ch}
-.mono,.num{font-family:var(--mono);font-variant-numeric:tabular-nums}
-.label{font-size:11px;text-transform:uppercase;letter-spacing:.09em;color:var(--muted);font-weight:500}
-
-/* controls */
-.controls{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:14px;display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end;position:sticky;top:env(safe-area-inset-top,0px);z-index:5}
-.field{display:flex;flex-direction:column;gap:4px;min-width:0}
-.field input,.field select{font:inherit;font-family:var(--mono);font-size:13px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:7px 9px;min-width:0}
-.field select{font-family:var(--sans)}
-.f-city{flex:1 1 180px}.f-coord{flex:0 1 110px}.f-tz{flex:0 1 96px}.f-dt{flex:1 1 200px}
-.btns{display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end}
-button{font:inherit;font-weight:500;border-radius:6px;padding:7px 12px;cursor:pointer;border:1px solid var(--line);background:var(--surface2);color:var(--ink)}
-button.primary{background:var(--accent);border-color:var(--accent);color:var(--bg)}
-button[aria-pressed="true"]{background:var(--accent-soft);border-color:var(--accent);color:var(--ink)}
-button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-.status{font-size:12px;color:var(--muted);flex-basis:100%}
-.status b{color:var(--ink);font-weight:500}
-
-/* hero */
-.hero{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);gap:20px}
-@media (max-width:860px){.hero{grid-template-columns:1fr}}
-.panel{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:18px;min-width:0}
-.sky-wrap{display:flex;flex-direction:column;gap:10px}
-.sky-wrap svg{width:100%;max-width:520px;height:auto;align-self:center;display:block}
-.below{font-size:12px;color:var(--muted)}
-.below span{white-space:nowrap}
-
-.twin{display:grid;grid-template-columns:1fr 1fr;gap:16px}
-@media (max-width:520px){.twin{grid-template-columns:1fr}}
-.body-card{display:flex;flex-direction:column;gap:10px}
-.body-head{display:flex;align-items:center;gap:12px}
-.body-head h2{font-size:24px}
-.kv{display:grid;grid-template-columns:auto 1fr;gap:3px 12px;margin:0}
-.kv dt{color:var(--muted);font-size:13px}
-.kv dd{margin:0;text-align:right;font-family:var(--mono);font-variant-numeric:tabular-nums;font-size:13px}
-.pill{display:inline-block;font-size:11px;font-weight:600;letter-spacing:.04em;padding:2px 8px;border-radius:99px;background:var(--surface2);color:var(--muted);white-space:nowrap}
-.pill.up{background:color-mix(in srgb,var(--good) 18%,transparent);color:var(--good)}
-.pill.r{background:color-mix(in srgb,var(--retro) 18%,transparent);color:var(--retro)}
-.pill.acc{background:var(--accent-soft);color:var(--accent)}
-
-/* day bar */
-.daybar{position:relative;height:30px;border-radius:6px;overflow:hidden;border:1px solid var(--line)}
-.daybar div{position:absolute;top:0;bottom:0}
-.dayticks{display:flex;justify-content:space-between;font-family:var(--mono);font-size:10px;color:var(--muted);margin-top:3px}
-.legend{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:11px;color:var(--muted)}
-.legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px;border:1px solid var(--line)}
-.legend i.ln{height:0;border:0;border-top:2px solid;border-radius:0;vertical-align:4px}
-
-/* sections */
-section.panel{display:flex;flex-direction:column;gap:14px}
-.sec-head{display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap}
-.sec-head p{margin:0;color:var(--muted);font-size:13px;max-width:70ch}
-.tbl-wrap{overflow-x:auto;margin:0 -4px}
-table{border-collapse:collapse;width:100%;font-size:13px}
-th,td{padding:7px 8px;text-align:right;white-space:nowrap;border-bottom:1px solid var(--line)}
-th{font-size:11px;text-transform:uppercase;letter-spacing:.07em;color:var(--muted);font-weight:500}
-th:first-child,td:first-child{text-align:left}
-td.l,th.l{text-align:left}
-td{font-family:var(--mono);font-variant-numeric:tabular-nums}
-td:first-child{font-family:var(--sans);font-weight:500}
-tr.dim td{color:var(--muted)}
-tr.next td{background:var(--accent-soft)}
-.glyph{display:inline-block;width:1.4em;color:var(--accent);font-family:var(--serif);font-size:16px}
-.grid2{display:grid;grid-template-columns:1fr 1fr;gap:20px}
-@media (max-width:760px){.grid2{grid-template-columns:1fr}}
-.phases{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
-@media (max-width:520px){.phases{grid-template-columns:repeat(2,minmax(0,1fr))}}
-.phase{display:flex;flex-direction:column;align-items:center;gap:4px;text-align:center;padding:10px 6px;border-radius:8px;background:var(--surface2)}
-.phase b{font-weight:500;font-size:13px}
-.phase span{font-family:var(--mono);font-size:12px;color:var(--muted)}
-.note{font-size:12px;color:var(--muted);margin:0;max-width:80ch}
-details summary{cursor:pointer;color:var(--muted);font-size:13px}
-.err{color:var(--retro);font-size:13px}
-footer{color:var(--muted);font-size:12px;max-width:80ch}
-footer p{margin:0 0 6px}
-
-/* horoscope */
-.horo-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,460px);gap:22px;align-items:start}
-@media (max-width:980px){.horo-grid{grid-template-columns:1fr}}
-#wheel{width:100%;max-width:600px;height:auto;display:block;margin:0 auto}
-.ang-cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
-@media (max-width:420px){.ang-cards{grid-template-columns:1fr}}
-.ang{background:var(--surface2);border-radius:8px;padding:10px 12px;display:flex;flex-direction:column;gap:1px}
-.ang b{font-family:var(--serif);font-size:21px;font-weight:400;line-height:1.1}
-.ang small{color:var(--muted);font-size:11.5px}
-.bal{display:flex;flex-direction:column;gap:7px}
-.bal-row{display:grid;grid-template-columns:76px 1fr 20px;gap:10px;align-items:center;font-size:12.5px}
-.bar{height:9px;border-radius:3px;background:var(--surface2);overflow:hidden}
-.bar i{display:block;height:100%;border-radius:3px}
-.el-fire{color:var(--fire)}.el-earth{color:var(--earth)}.el-air{color:var(--air)}.el-water{color:var(--water)}
-td .sg{font-family:var(--serif);font-size:16px;margin-right:3px}
-.aspsym{font-size:15px;font-family:var(--serif)}
+[hidden]{display:none!important}
+:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+button{font:inherit;cursor:pointer;color:var(--ink);background:none;border:1px solid var(--line);border-radius:6px;padding:4px 10px;white-space:nowrap}
+button:hover{background:var(--surface2)}
+button.primary{background:var(--accent);border-color:var(--accent);color:#2A1D00;font-weight:600}button.primary:hover{filter:brightness(1.08)}
+button.quiet{border-color:transparent}
+button.icon{width:30px;height:30px;padding:0;display:inline-flex;align-items:center;justify-content:center;flex:none}
+button[aria-pressed="true"]{background:var(--accent-soft);border-color:var(--accent);color:var(--accent)}
+svg.ic{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none}
+input,select{font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:4px 8px;height:32px;width:100%;min-width:0}
+input[type=checkbox]{width:16px;height:16px;margin:0;flex:none;accent-color:var(--accent)}
+h3{font-size:13px;font-weight:600;margin:0 0 8px}
+p{margin:0}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.gap{flex:1}
+.mu{color:var(--muted)}.au{color:var(--accent)}.tl{color:var(--asp-soft)}.up,.cg-up{color:var(--good)}.dn,.cg-dn{color:var(--retro)}
+.sm{font-size:12px}.big{font-size:18px;font-weight:600}.err{color:var(--retro)}
+.block{padding:12px 14px;border-top:1px solid var(--thin)}.block:first-child{border-top:0}
+.form{display:grid;grid-template-columns:1fr 1fr;gap:10px;align-items:end}.form .wide{grid-column:1/-1}
+.field{display:grid;gap:3px;min-width:0}.field label{font-size:12px;color:var(--muted)}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;margin:0}.kv dt{color:var(--muted)}.kv dd{margin:0;text-align:right}
+.pill{display:inline-block;font-size:12px;color:var(--muted)}.pill.up{color:var(--good)}.pill.r{color:var(--accent)}.pill.acc{color:var(--ink)}
+.chip{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:14px;padding:1px 10px;font-size:12.5px}
+.chip.on{background:var(--accent-soft);border-color:var(--accent)}.chip.weak{opacity:.62}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.sym{font-size:15px}
 .a-soft{color:var(--asp-soft)}.a-hard{color:var(--asp-hard)}.a-conj{color:var(--accent)}.a-minor{color:var(--muted)}
+.el-fire{color:var(--fire)}.el-earth{color:var(--earth)}.el-air{color:var(--air)}.el-water{color:var(--water)}.sg{margin-right:4px}
+/* tables: the same look as the app's own (modules/table) */
+table{border-collapse:collapse;width:100%}
+th{position:sticky;top:0;z-index:1;background:var(--bg);padding:5px 8px;text-align:left;font-size:12px;font-weight:400;color:var(--muted);white-space:nowrap;box-shadow:inset 0 -1px var(--thin)}
+th button{border:0;padding:0;color:inherit;border-radius:0}th button:hover{color:var(--ink);background:none}
+td{padding:5px 8px;border-bottom:1px solid var(--thin);white-space:nowrap}
+:is(th,td):first-child{padding-left:14px}:is(th,td):last-child{padding-right:14px}
+.r{text-align:right}td.wrap{white-space:normal}
+tr.pick{cursor:pointer}tr.pick:hover td{background:var(--surface2)}tr.on td,tr.on:hover td{background:var(--accent-soft)}
+tr.next td:first-child{box-shadow:inset 3px 0 var(--accent)}
+.csv::before{content:"↓ ";color:var(--muted)}
+.phase{display:flex;align-items:center;gap:10px;padding:4px 0}.phase b{font-weight:400;flex:1}
+#seekResults td:nth-child(3){white-space:normal;min-width:190px}
+.narrow .ws-pane:has(> table){overflow-x:auto}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
-</style>
+</style></head>
+<body class="ws">
 
-<div class="shell">
-<nav class="side" aria-label="Pages">
-  <div class="brand">Nusantara<span>Sky Calculator</span></div>
-  <button type="button" class="navbtn" data-page="calculator" aria-current="page"><b>Calculator</b><small>Sky, planets &amp; natal chart</small></button>
-  <button type="button" class="navbtn" data-page="seeker"><b>Seeker</b><small>Find dates by aspect</small></button>
-  <p class="sidefoot">Everything is computed in your browser with Astronomy Engine v2.1.19. No data leaves this page.</p>
-</nav>
-
-<div class="wrap">
-<div class="page" id="page-calculator">
-  <header>
-    <h1>Nusantara <em>Sky</em> Calculator</h1>
-    <p class="lede">Positions of the Sun, Moon and planets, plus a Western natal chart, for any place and moment — computed entirely in your browser. All times are shown in the time zone of the selected location.</p>
-  </header>
-
-  <form class="controls" id="ctl" onsubmit="return false">
-    <div class="field f-city"><label class="label" for="city">Location</label><select id="city"></select></div>
-    <div class="field f-coord"><label class="label" for="lat">Latitude (°)</label><input id="lat" type="number" step="0.0001" min="-90" max="90"></div>
-    <div class="field f-coord"><label class="label" for="lon">Longitude (°)</label><input id="lon" type="number" step="0.0001" min="-180" max="180"></div>
-    <div class="field f-tz"><label class="label" for="tz">UTC offset</label><input id="tz" type="number" step="0.5" min="-12" max="14"></div>
-    <div class="field f-dt"><label class="label" for="dt">Local date &amp; time</label><input id="dt" type="datetime-local" step="60"></div>
-    <div class="btns">
-      <button type="button" class="primary" id="now">Now</button>
-      <button type="button" id="live" aria-pressed="false">Live mode</button>
-      <button type="button" id="gps">My location</button>
-    </div>
-    <div class="status" id="status"></div>
-  </form>
-
-  <section class="panel" id="horo">
-    <div class="sec-head">
-      <h2>Natal chart</h2>
-      <p>Uses the date, time and location above as the birth data. <b>Tropical</b> zodiac (0° Aries = the March equinox point), as in Western astrology.</p>
-    </div>
-    <div class="btns">
-      <div class="field" style="flex:0 1 190px"><label class="label" for="hsys">House system</label>
-        <select id="hsys">
-          <option value="placidus">Placidus</option>
-          <option value="whole">Whole Sign</option>
-          <option value="equal">Equal (from Asc)</option>
-          <option value="porphyry">Porphyry</option>
-        </select>
-      </div>
-      <button type="button" id="minorBtn" aria-pressed="false">Minor aspects</button>
-      <button type="button" id="transitBtn" aria-pressed="false">Current transits</button>
-    </div>
-    <div class="horo-grid">
-      <div>
-        <svg id="wheel" viewBox="0 0 640 640" role="img" aria-label="Natal chart wheel"></svg>
-        <div class="legend" style="justify-content:center;margin-top:4px">
-          <span><i class="ln" style="color:var(--accent);border-color:var(--accent)"></i>conjunction</span>
-          <span><i class="ln" style="color:var(--asp-soft);border-color:var(--asp-soft)"></i>trine / sextile</span>
-          <span><i class="ln" style="color:var(--asp-hard);border-color:var(--asp-hard)"></i>square / opposition</span>
-        </div>
-      </div>
-      <div style="display:flex;flex-direction:column;gap:16px">
-        <div class="ang-cards" id="angles"></div>
-        <div>
-          <div class="label" style="margin-bottom:7px">Element &amp; modality balance</div>
-          <div class="bal" id="balance"></div>
-        </div>
-        <div>
-          <div class="label" style="margin-bottom:7px">House cusps</div>
-          <div class="tbl-wrap"><table id="houses"></table></div>
-        </div>
-      </div>
-    </div>
-    <div>
-      <div class="sec-head" style="margin-bottom:8px"><span class="label">Placements</span><span class="note">℞ = retrograde · speed in degrees of longitude per day</span></div>
-      <div class="tbl-wrap"><table id="placements"></table></div>
-    </div>
-    <div>
-      <div class="sec-head" style="margin-bottom:8px"><span class="label">Aspects</span><span class="note" id="orbNote"></span></div>
-      <div class="tbl-wrap"><table id="aspects"></table></div>
-    </div>
-    <div id="transitWrap" hidden>
-      <div class="sec-head" style="margin-bottom:8px"><span class="label">Transits to the natal chart</span><span class="note" id="transitNote"></span></div>
-      <div class="tbl-wrap"><table id="transits"></table></div>
-    </div>
-    <p class="note" id="horoNote"></p>
-  </section>
-
-  <div class="hero">
-    <div class="panel sky-wrap">
-      <div class="sec-head"><h2>Sky at that moment</h2><span class="label">looking up · N at top, E at left</span></div>
-      <svg id="sky" viewBox="0 0 440 440" role="img" aria-label="Map of celestial body positions"></svg>
-      <div class="legend"><span><i style="background:var(--accent)"></i>ecliptic path</span><span>rings: altitude 0°, 30°, 60°</span></div>
-      <div class="below" id="belowList"></div>
-    </div>
-    <div class="panel" style="display:flex;flex-direction:column;gap:18px">
-      <div class="twin">
-        <div class="body-card" id="sunCard"></div>
-        <div class="body-card" id="moonCard"></div>
-      </div>
-      <div>
-        <div class="sec-head" style="margin-bottom:6px"><span class="label">Day, twilight &amp; night on that date</span><span class="label mono" id="dayLen"></span></div>
-        <div class="daybar" id="dayBar"></div>
-        <div class="dayticks"><span>00</span><span>06</span><span>12</span><span>18</span><span>24</span></div>
-        <div class="legend" style="margin-top:6px">
-          <span><i style="background:var(--dnight)"></i>night</span>
-          <span><i style="background:var(--dastro)"></i>astronomical twilight</span>
-          <span><i style="background:var(--dnaut)"></i>nautical twilight</span>
-          <span><i style="background:var(--dcivil)"></i>civil twilight</span>
-          <span><i style="background:var(--dday)"></i>daylight</span>
-        </div>
-        <dl class="kv" id="twiList" style="margin-top:10px"></dl>
-      </div>
-    </div>
+<section class="ws-under" data-page="calculator" hidden>
+  <div class="ws-tabs" role="tablist" id="skyTabs">
+    <button type="button" role="tab" data-tab="aspects" aria-selected="true">Aspects</button>
+    <button type="button" role="tab" data-tab="events" aria-selected="false">Coming events</button>
+    <span class="gap"></span>
+    <button type="button" id="minorBtn" aria-pressed="false">Minor aspects</button>
+    <button type="button" class="csv" data-csv="aspects">CSV</button>
+    <button type="button" class="csv" data-csv="events" hidden>CSV</button>
   </div>
-
-  <section class="panel">
-    <div class="sec-head">
-      <h2>Planet positions</h2>
-      <p>Geocentric RA/Dec of date; Alt/Az from your location (refraction included). Tropical ecliptic longitude. <span class="pill r">R</span> = currently retrograde.</p>
-    </div>
-    <div class="tbl-wrap"><table id="planets"></table></div>
-  </section>
-
-  <div class="grid2">
-    <section class="panel">
-      <div class="sec-head"><h2>Upcoming moon phases</h2></div>
-      <div class="phases" id="phases"></div>
-      <dl class="kv" id="moonExtra"></dl>
-    </section>
-    <section class="panel">
-      <div class="sec-head"><h2>Astronomical time</h2></div>
-      <dl class="kv" id="timeInfo"></dl>
-      <p class="note">Local sidereal time (LST) is the hour angle of the vernal point; a star whose RA equals the LST is culminating right now. RAMC is the LST expressed in degrees — the basis for the MC and the house cusps.</p>
-    </section>
-  </div>
-
-  <section class="panel">
-    <div class="sec-head">
-      <h2>Upcoming events</h2>
-      <p>Eclipses, lunar perigee/apogee, greatest elongations of Mercury &amp; Venus, and oppositions of the outer planets over the next 18 months.</p>
-    </div>
-    <div class="tbl-wrap"><table id="events"></table></div>
-    <p class="note">For a global solar eclipse, “greatest eclipse” is the point on Earth where the eclipse is largest. For lunar eclipses, the “From your location” column says whether the Moon is above the horizon at maximum. The highlighted row is the next solar eclipse actually visible from your location, which may be more than 18 months away.</p>
-  </section>
-</div><!-- /page-calculator -->
-
-<div class="page" id="page-seeker" hidden>
-  <header>
-    <h1>Aspect <em>Seeker</em></h1>
-    <p class="lede">Find every date in a range on which one point makes a chosen aspect to another. The search solves for the exact moment the aspect is perfect, then reports how long it stays within your orb.</p>
-  </header>
-
-  <section class="panel">
-    <div class="sec-head">
-      <h2>Search</h2>
-      <p>Aspects between two moving points are geocentric, so they happen at the same instant everywhere on Earth — no location needed. Times are shown in the time zone selected on the Sky Calculator page.</p>
-    </div>
-    <form class="seek-form" id="seekForm" onsubmit="return false">
-      <div class="field"><label class="label" for="skStart">Start date</label><input id="skStart" type="date"></div>
-      <div class="field"><label class="label" for="skEnd">End date</label><input id="skEnd" type="date"></div>
-      <div class="field"><label class="label" for="skA">Point A</label><select id="skA"></select></div>
-      <div class="field"><label class="label" for="skAsp">Aspect</label><select id="skAsp"></select></div>
-      <div class="field"><label class="label" for="skB">Point B</label><select id="skB"></select></div>
-      <div class="field narrow"><label class="label" for="skOrb">Orb (°)</label><input id="skOrb" type="number" step="0.25" min="0.1" max="15" value="1"></div>
-      <div class="btns"><button type="button" class="primary" id="skGo">Search</button></div>
-      <div class="seekmsg" id="seekMsg"></div>
+  <div class="ws-pane" data-tab="aspects"><table id="aspects"></table>
+    <div class="ws-pad"><p class="ws-note" id="orbNote"></p></div></div>
+  <div class="ws-pane" data-tab="events" hidden><table id="events"></table>
+    <div class="ws-pad"><p class="ws-note">Eclipses, the Moon nearest to and farthest from Earth, greatest elongations of Mercury and Venus, and oppositions of the
+      outer planets over the next 18 months. For a solar eclipse, "greatest" is the point on Earth where it is largest. For lunar eclipses the last column
+      says whether the Moon is above your horizon. The marked row is the next solar eclipse you can see from your location, which may be more than
+      18 months away.</p></div></div>
+</section>
+<aside class="ws-side" data-page="calculator" hidden>
+  <div class="ws-head"><h1>Sky Calculator</h1></div>
+  <div class="ws-pane">
+    <form class="block" id="ctl" onsubmit="return false">
+      <div class="form">
+        <div class="field wide"><label for="city">Location</label><select id="city"></select></div>
+        <div class="field"><label for="lat">Latitude (°)</label><input id="lat" type="number" step="0.0001" min="-90" max="90"></div>
+        <div class="field"><label for="lon">Longitude (°)</label><input id="lon" type="number" step="0.0001" min="-180" max="180"></div>
+        <div class="field"><label for="tz">UTC offset</label><input id="tz" type="number" step="0.5" min="-12" max="14"></div>
+        <div class="field"><label for="dt">Local date and time</label><input id="dt" type="datetime-local" step="60"></div>
+      </div>
+      <div class="row" style="margin:10px 0 8px">
+        <button type="button" class="primary" id="now">Now</button>
+        <button type="button" id="gps">My location</button>
+        <button type="button" id="live" aria-pressed="false">Live</button>
+      </div>
+      <p class="ws-note" id="status"></p>
     </form>
-    <div class="tbl-wrap"><table id="seekResults"></table></div>
-    <p class="note" id="seekNote"></p>
-  </section>
-</div><!-- /page-seeker -->
+    <div class="block"><h3>Moon phases</h3><div id="phases"></div><dl class="kv" id="moonExtra" style="margin-top:8px"></dl></div>
+    <div class="block" id="sectors" hidden></div>
+    <div class="block"><p class="ws-note">Calculated in your browser with Astronomy Engine 2.1.19 (Don Cross, MIT licence). Tropical zodiac.</p></div>
+  </div>
+</aside>
 
-  <footer>
-    <p>Calculation engine: <b>Astronomy Engine</b> v2.1.19 (Don Cross, MIT licence) — a VSOP87 planetary model and a NOVAS-derived lunar theory, running entirely in the browser. Rise and set times use the standard 34′ refraction and the upper limb of the disc; real atmospheric conditions can shift them by 1–2 minutes.</p>
-    <p>The Asc, MC and house cusps are derived from local sidereal time and the true obliquity of the ecliptic for that date. The lunar node shown in the tables is the <b>True Node</b>, taken from the instantaneous angular-momentum vector of the Moon's orbit; the Mean Node is given alongside for comparison. Chiron and Lilith are not included, as they need an asteroid ephemeris this engine does not carry.</p>
-    <p>The crescent orientation in the phase icons is schematic. Time zones use a fixed offset (Indonesia observes no daylight saving).</p>
-  </footer>
-</div>
+<section class="ws-under" data-page="seeker" hidden>
+  <div class="ws-head"><h2 id="seekHead">Exact aspects</h2><span class="row"><span class="mu sm" id="seekMsg"></span><button type="button" class="quiet csv" data-csv="seekResults">CSV</button></span></div>
+  <div class="ws-pane" id="seekPane"><table id="seekResults"></table>
+    <div class="ws-pad"><p class="ws-note" id="seekNote"></p></div></div>
+</section>
+<aside class="ws-side" data-page="seeker" hidden>
+  <div class="ws-head"><h1>Aspect Seeker</h1></div>
+  <div class="ws-pane">
+    <form class="block" id="seekForm" onsubmit="return false" novalidate>
+      <div class="form">
+        <div class="field"><label for="skStart">From</label><input id="skStart" type="date"></div>
+        <div class="field"><label for="skEnd">To</label><input id="skEnd" type="date"></div>
+        <div class="field"><label for="skA">Planet A</label><select id="skA"></select></div>
+        <div class="field"><label for="skB">Planet B</label><select id="skB"></select></div>
+        <div class="field"><label for="skAsp">Aspect</label><select id="skAsp"></select></div>
+        <div class="field"><label for="skOrb">Orb (degrees)</label><input id="skOrb" type="number" step="0.25" min="0.1" max="15" value="1"></div>
+        <button type="submit" class="primary wide" id="skGo">Search</button>
+      </div>
+    </form>
+    <div class="block"><h3>Next exact aspect</h3><div id="seekNext"></div></div>
+    <div class="block"><h3>Swing within ±1 day</h3><div id="seekSwing"></div></div>
+    <div class="block"><p class="ws-note">Finds every date in the range on which one planet makes the chosen aspect to the other, then how long it stays within
+      the orb. Both move as seen from Earth's centre, so the moment is the same everywhere. Times follow the UTC offset set in the Sky Calculator.</p></div>
+  </div>
+</aside>
+
+<!-- worked out but not shown in the app: natal chart, sky map, planet table, sidereal time -->
+<div hidden>
+  <select id="hsys"><option value="placidus">Placidus</option><option value="whole">Whole Sign</option><option value="equal">Equal (from Asc)</option><option value="porphyry">Porphyry</option></select>
+  <button type="button" id="transitBtn" aria-pressed="false">Current transits</button>
+  <svg id="wheel" viewBox="0 0 640 640"></svg><svg id="sky" viewBox="0 0 440 440"></svg>
+  <div id="angles"></div><div id="balance"></div><table id="houses"></table><table id="placements"></table><p id="horoNote"></p>
+  <div id="transitWrap"><span id="transitNote"></span><table id="transits"></table></div>
+  <div id="belowList"></div><div id="sunCard"></div><div id="moonCard"></div><span id="dayLen"></span><div id="dayBar"></div><dl id="twiList"></dl>
+  <table id="planets"></table><dl id="timeInfo"></dl>
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/astronomy-engine@2.1.19/astronomy.browser.min.js"></script>
 <script>
+// Shared by the four pages: tables, CSV and what the chart above shows.
+window.CG = (function () {
+  const $ = id => document.getElementById(id), specs = {};
+  const plain = h => { const d = document.createElement('div'); d.innerHTML = h.replace(/<br>/g, ' '); return d.textContent.replace(/\uFE0E/g, '').replace(/\s+/g, ' ').trim(); };
+  const num = (x, n = 0) => Number(x).toLocaleString('id-ID', { minimumFractionDigits: n, maximumFractionDigits: n }).replace('−', '-');
+  // spec = {cols: [[name, right-aligned?]], rows: [{c: [html | [html, value to sort by]], cls}], name (of the CSV), pick(i), empty}
+  function table(id, spec) {
+    specs[id] = Object.assign({ sort: null, sel: null }, spec);
+    draw(id);
+  }
+  const show = c => Array.isArray(c) ? c[0] : c, value = c => Array.isArray(c) ? c[1] : plain(c);
+  function order(s) {
+    const rows = s.rows.map((r, i) => Object.assign({ i }, r));
+    if (s.sort) rows.sort((a, b) => {
+      const x = value(a.c[s.sort[0]]), y = value(b.c[s.sort[0]]);
+      return (typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y))) * s.sort[1];
+    });
+    return rows;
+  }
+  function draw(id) {
+    const s = specs[id], right = i => s.cols[i][1] ? ' class="r"' : '';
+    $(id).innerHTML = `<thead><tr>${s.cols.map(([n], i) => `<th${right(i)}${s.sort && s.sort[0] === i ? ` aria-sort="${s.sort[1] > 0 ? 'ascending' : 'descending'}"` : ''}>` +
+      `<button type="button" data-c="${i}">${n}${s.sort && s.sort[0] === i ? (s.sort[1] > 0 ? ' ↑' : ' ↓') : ''}</button></th>`).join('')}</tr></thead><tbody>` +
+      (s.rows.length ? order(s).map(r => `<tr data-i="${r.i}" class="${r.cls || ''}${s.pick ? ' pick' : ''}${r.i === s.sel ? ' on' : ''}"${s.pick ? ' tabindex="0"' : ''}>` +
+        r.c.map((c, i) => `<td${right(i)}>${show(c)}</td>`).join('') + '</tr>').join('')
+        : `<tr><td class="mu" colspan="${s.cols.length}">${s.empty || 'No rows.'}</td></tr>`) + '</tbody>';
+  }
+  function pick(tr) {
+    const id = tr.closest('table').id, s = specs[id];
+    if (!s || !s.pick) return;
+    s.sel = +tr.dataset.i;
+    tr.closest('tbody').querySelectorAll('tr.on').forEach(x => x.classList.remove('on'));
+    tr.classList.add('on');
+    s.pick(s.sel);
+  }
+  document.addEventListener('click', e => {
+    const th = e.target.closest('th button[data-c]'), tr = e.target.closest('tr.pick'), csv = e.target.closest('[data-csv]');
+    if (th) {
+      const id = th.closest('table').id, s = specs[id], c = +th.dataset.c;
+      s.sort = !s.sort || s.sort[0] !== c ? [c, 1] : s.sort[1] > 0 ? [c, -1] : null;
+      draw(id);
+    } else if (tr) pick(tr);
+    else if (csv && specs[csv.dataset.csv]) {
+      const s = specs[csv.dataset.csv], q = t => /[",\n;]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t;
+      const lines = [s.cols.map(([n]) => q(plain(n))), ...order(s).map(r => r.c.map(c => q(plain(show(c)))))].map(l => l.join(','));
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob(['\ufeff' + lines.join('\r\n')], { type: 'text/csv' }));
+      a.download = s.name + '.csv'; a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    }
+  });
+  document.addEventListener('keydown', e => {
+    const tr = e.target.closest && e.target.closest('tr.pick');
+    if (!tr) return;
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(tr); }
+    const to = { ArrowDown: tr.nextElementSibling, ArrowUp: tr.previousElementSibling }[e.key];
+    if (to) { e.preventDefault(); to.focus(); pick(to); }
+  });
+
+  // Marks on the chart, in the shape app.py's send_chart_state uses. ChronoGaze writes the same key when the page opens or the
+  // chart changes; what belongs to this page is then put back.
+  let mine = null;
+  const read = () => { try { return JSON.parse(sessionStorage.getItem('cg.focus') || 'null'); } catch (e) { return null; } };
+  function send(now) {
+    try { sessionStorage.setItem('cg.focus', JSON.stringify(Object.assign({ next: [] }, now, mine))); } catch (e) {}
+  }
+  // spans: [[first, last] ...] as 'YYYY-MM-DD HH:MM:SS' local time, also after the last candle; sel: index of the chosen one or null
+  function mark(label, spans, notes, sel) {
+    mine = { view: window.CG_VIEW, label, spans, notes, sel, future: true };
+    send(read());
+  }
+  window.addEventListener('storage', e => {
+    if (e.key !== 'cg.focus' || !mine || !e.newValue) return;
+    const now = read();
+    if (now && now.view === window.CG_VIEW && now.label !== mine.label) send(now);
+  });
+  const stamp = (date, tz) => new Date(date.getTime() + tz * 3600e3).toISOString().slice(0, 19).replace('T', ' ');
+  return { table, mark, num, stamp };
+})();
+</script>
+<script>
 (function(){
 const A = window.Astronomy;
 const $ = id => document.getElementById(id);
-if(!A){ $('status').innerHTML = '<span class="err">The calculation library failed to load. Check your internet connection and reload the page.</span>'; return; }
+if(!A){ document.body.insertAdjacentHTML('afterbegin','<p class="err" style="position:absolute;right:14px;bottom:14px;z-index:2;max-width:360px">The calculation library failed to load. Check your internet connection and reload the page.</p>'); return; }
 
 const CITIES = [
   ['Jakarta',-6.2088,106.8456,7],['Bandung',-6.9175,107.6191,7],['Semarang',-6.9667,110.4167,7],
@@ -393,8 +275,8 @@ const norm = x => ((x%360)+360)%360;
 const sep = (a,b) => { const d=norm(a-b); return d>180?360-d:d; };
 const loc = d => new Date(d.getTime() + state.tz*3600e3); // shifted: read back with getUTC*
 function fTime(d){ if(!d) return '—'; const l=loc(d); return pad(l.getUTCHours())+':'+pad(l.getUTCMinutes()); }
-function fDate(d, withDay=true){ const l=loc(d); return (withDay?DAYS[l.getUTCDay()]+', ':'')+l.getUTCDate()+' '+MONTHS[l.getUTCMonth()]+' '+l.getUTCFullYear(); }
-function fDT(d){ return fDate(d)+' · '+fTime(d); }
+function fDate(d, withDay=true){ const l=loc(d); return (withDay?DAYS[l.getUTCDay()]+' ':'')+pad(l.getUTCDate())+'/'+pad(l.getUTCMonth()+1)+'/'+pad(l.getUTCFullYear()%100); }
+function fDT(d){ return fDate(d)+' '+fTime(d); }
 function fTimeRel(d, dayStart){
   if(!d) return '—'; const diff=Math.floor((d-dayStart)/864e5); return fTime(d)+(diff>0?' <span class="pill">+'+diff+'h</span>':'');
 }
@@ -690,16 +572,14 @@ function renderHoro(t, o, pos){
 
   // aspects
   $('orbNote').textContent = state.minor
-    ? 'orbs: major aspects 6° (8° when the Sun or Moon is involved, 5° for Asc/MC/node/PoF); minor aspects 2° / 3° / 1.5°'
-    : 'orbs: 6° (8° when the Sun or Moon is involved, 5° for Asc/MC/node/PoF)';
+    ? 'Orbs: major aspects 6° (8° with the Sun or Moon, 5° for Ascendant, MC, node and Part of Fortune); minor aspects 2°, 3° or 1,5°.'
+    : 'Orbs: 6° (8° with the Sun or Moon, 5° for Ascendant, MC, node and Part of Fortune).';
   const CLS={conj:'a-conj',soft:'a-soft',hard:'a-hard',minor:'a-minor'};
-  $('aspects').innerHTML = asp.length ? '<thead><tr><th>Point A</th><th class="l">Aspect</th><th class="l">Point B</th><th>Exact angle</th><th>Separation</th><th>Orb</th><th class="l">Motion</th></tr></thead><tbody>'+
-    asp.map(x=>`<tr><td>${x.a.glyph} ${x.a.name}</td>
-      <td class="l ${CLS[x.cls]}" style="font-family:var(--sans)"><span class="aspsym">${x.sym}</span> ${x.nm}</td>
-      <td class="l" style="font-family:var(--sans);font-weight:500">${x.b.glyph} ${x.b.name}</td>
-      <td>${x.ang}°</td><td>${sep(x.a.lon,x.b.lon).toFixed(2)}°</td><td>${x.orb.toFixed(2)}°</td>
-      <td class="l" style="font-family:var(--sans)">${x.app==null?'—':(x.app?'<span class="pill acc">applying</span>':'<span class="pill">separating</span>')}</td></tr>`).join('')+'</tbody>'
-    : '<tbody><tr><td colspan="7" style="font-family:var(--sans);color:var(--muted)">No aspects within orb.</td></tr></tbody>';
+  CG.table('aspects', { name: 'Aspects', empty: 'No aspects within orb.',
+    cols: [['Point A'], ['Aspect'], ['Point B'], ['Exact angle', 1], ['Separation', 1], ['Orb', 1], ['Motion']],
+    rows: asp.map(x => ({ c: [`${x.a.glyph} ${x.a.name}`, [`<span class="${CLS[x.cls]}"><span class="sym">${x.sym}</span> ${x.nm}</span>`, x.ang], `${x.b.glyph} ${x.b.name}`,
+      [x.ang + '°', x.ang], [CG.num(sep(x.a.lon, x.b.lon), 2) + '°', sep(x.a.lon, x.b.lon)], [CG.num(x.orb, 2) + '°', x.orb],
+      x.app == null ? '—' : x.app ? 'applying' : '<span class="mu">separating</span>'] })) });
 
   // transits
   if(state.transit) renderTransit(cs, pts);
@@ -858,13 +738,13 @@ function renderPhases(t,o){
   let q = safe(()=>A.SearchMoonQuarter(t)); const out=[];
   const names=['New Moon','First quarter','Full Moon','Last quarter'], angs=[0,90,180,270];
   for(let i=0;i<4 && q;i++){ out.push(q); q=safe(()=>A.NextMoonQuarter(q)); }
-  $('phases').innerHTML = out.map(q=>`<div class="phase">${moonSVG(angs[q.quarter],34)}<b>${names[q.quarter]}</b><span>${fDate(q.time.date)}</span><span>${fTime(q.time.date)} ${tzLabel(state.tz)}</span></div>`).join('');
+  $('phases').innerHTML = out.map(q=>`<div class="phase">${moonSVG(angs[q.quarter],20)}<b>${names[q.quarter]}</b><span>${fDate(q.time.date)} <span class="mu">${fTime(q.time.date)}</span></span></div>`).join('');
   const peri = safe(()=>A.SearchLunarApsis(t));
   const lib = safe(()=>A.Libration(t));
   const node = safe(()=>A.SearchMoonNode(t));
-  $('moonExtra').innerHTML = (peri?`<dt>Next ${peri.kind===0?'perigee':'apogee'}</dt><dd>${fDT(peri.time.date)} · ${Math.round(peri.dist_km).toLocaleString('en-US')} km</dd>`:'')+
+  $('moonExtra').innerHTML = (peri?`<dt>Next ${peri.kind===0?'perigee':'apogee'}</dt><dd>${fDT(peri.time.date)}, ${CG.num(peri.dist_km)} km</dd>`:'')+
     (node?`<dt>Next ${node.kind===1?'ascending':'descending'} node</dt><dd>${fDT(node.time.date)}</dd>`:'')+
-    (lib?`<dt>Angular diameter</dt><dd>${(lib.diam_deg*60).toFixed(2)}′</dd><dt>Libration (lon, lat)</dt><dd>${lib.elon.toFixed(2)}°, ${lib.elat.toFixed(2)}°</dd>`:'');
+    (lib?`<dt>Angular diameter</dt><dd>${CG.num(lib.diam_deg*60,2)}′</dd><dt>Libration, longitude and latitude</dt><dd>${CG.num(lib.elon,2)}° and ${CG.num(lib.elat,2)}°</dd>`:'');
 }
 
 function renderTime(t){
@@ -885,23 +765,23 @@ function renderTime(t){
 
 function renderEvents(t,o){
   const end = t.AddDays(548), ev=[];
-  const vis = (body, time) => { const a=safe(()=>horiz(body,time,o).h.altitude); return a==null?'—':(a>=0?`<span class="pill up">visible · ${a.toFixed(0)}°</span>`:`<span class="pill">below horizon</span>`); };
+  const vis = (body, time) => { const a=safe(()=>horiz(body,time,o).h.altitude); return a==null?'—':(a>=0?`<span class="pill up">visible, ${a.toFixed(0)}° high</span>`:`<span class="pill">below horizon</span>`); };
   let le=safe(()=>A.SearchLunarEclipse(t));
   while(le && le.peak.ut<end.ut){ ev.push({d:le.peak.date,name:'Lunar eclipse ('+KIND[le.kind]+')',det:le.kind==='penumbral'?'penumbral phase '+Math.round(le.sd_penum*2)+' min':(le.kind==='total'?'totality '+Math.round(le.sd_total*2)+' min':'partial phase '+Math.round(le.sd_partial*2)+' min'),v:vis('Moon',le.peak)}); le=safe(()=>A.NextLunarEclipse(le.peak)); }
   let se=safe(()=>A.SearchGlobalSolarEclipse(t));
-  while(se && se.peak.ut<end.ut){ ev.push({d:se.peak.date,name:'Solar eclipse ('+KIND[se.kind]+')',det: se.latitude!=null?`greatest at ${dms(se.latitude)} ${dms(se.longitude)}`:'partial only, in polar regions',v:'see the highlighted row'}); se=safe(()=>A.NextGlobalSolarEclipse(se.peak)); }
+  while(se && se.peak.ut<end.ut){ ev.push({d:se.peak.date,name:'Solar eclipse ('+KIND[se.kind]+')',det: se.latitude!=null?`greatest at ${dms(se.latitude)} ${dms(se.longitude)}`:'partial only, in polar regions',v:'see the marked row'}); se=safe(()=>A.NextGlobalSolarEclipse(se.peak)); }
   let ls=safe(()=>A.SearchLocalSolarEclipse(t,o));
   const upAny = e => e.partial_begin.altitude>0 || e.peak.altitude>0 || e.partial_end.altitude>0;
   for(let i=0;i<40 && ls && !upAny(ls);i++) ls=safe(()=>A.NextLocalSolarEclipse(ls.peak.time,o));
-  if(ls && upAny(ls)){ const part = ls.peak.altitude>0 ? `maximum at altitude ${ls.peak.altitude.toFixed(0)}°` : `partial phase only · Sun ${Math.max(ls.partial_begin.altitude,ls.partial_end.altitude).toFixed(1)}° above horizon`;
-    ev.push({d:ls.peak.time.date,name:'Solar eclipse visible from your location',det:`${KIND[ls.kind]} · ${(ls.obscuration*100).toFixed(0)}% obscured · ${fTime(ls.partial_begin.time.date)}–${fTime(ls.partial_end.time.date)}`,v:`<span class="pill up">${part}</span>`,hl:true}); }
+  if(ls && upAny(ls)){ const part = ls.peak.altitude>0 ? `maximum at altitude ${ls.peak.altitude.toFixed(0)}°` : `partial phase only, Sun ${CG.num(Math.max(ls.partial_begin.altitude,ls.partial_end.altitude),1)}° above horizon`;
+    ev.push({d:ls.peak.time.date,name:'Solar eclipse visible from your location',det:`${KIND[ls.kind]}, ${(ls.obscuration*100).toFixed(0)}% obscured, ${fTime(ls.partial_begin.time.date)} to ${fTime(ls.partial_end.time.date)}`,v:`<span class="pill up">${part}</span>`,hl:true}); }
   let ap=safe(()=>A.SearchLunarApsis(t));
-  for(let i=0;i<2&&ap;i++){ ev.push({d:ap.time.date,name:ap.kind===0?'Moon at perigee':'Moon at apogee',det:Math.round(ap.dist_km).toLocaleString('en-US')+' km',v:''}); ap=safe(()=>A.NextLunarApsis(ap)); }
-  ['Mercury','Venus'].forEach(p=>{ let s=t; for(let i=0;i<3;i++){ const e=safe(()=>A.SearchMaxElongation(p,s)); if(!e||e.time.ut>end.ut) break; ev.push({d:e.time.date,name:`${p} at greatest elongation (${e.visibility==='morning'?'morning':'evening'})`,det:e.elongation.toFixed(1)+'° from the Sun',v:''}); s=e.time.AddDays(1); } });
-  ['Mars','Jupiter','Saturn','Uranus','Neptune'].forEach(p=>{ const e=safe(()=>A.SearchRelativeLongitude(p,0,t)); if(e&&e.ut<end.ut){ const m=safe(()=>A.Illumination(p,e).mag); ev.push({d:e.date,name:`${p} at opposition`,det:'brightest, visible all night'+(m!=null?` · mag ${m.toFixed(1)}`:''),v:''}); } });
+  for(let i=0;i<2&&ap;i++){ ev.push({d:ap.time.date,name:ap.kind===0?'Moon at perigee':'Moon at apogee',det:CG.num(ap.dist_km)+' km',v:''}); ap=safe(()=>A.NextLunarApsis(ap)); }
+  ['Mercury','Venus'].forEach(p=>{ let s=t; for(let i=0;i<3;i++){ const e=safe(()=>A.SearchMaxElongation(p,s)); if(!e||e.time.ut>end.ut) break; ev.push({d:e.time.date,name:`${p} at greatest elongation (${e.visibility==='morning'?'morning':'evening'})`,det:CG.num(e.elongation,1)+'° from the Sun',v:''}); s=e.time.AddDays(1); } });
+  ['Mars','Jupiter','Saturn','Uranus','Neptune'].forEach(p=>{ const e=safe(()=>A.SearchRelativeLongitude(p,0,t)); if(e&&e.ut<end.ut){ const m=safe(()=>A.Illumination(p,e).mag); ev.push({d:e.date,name:`${p} at opposition`,det:'brightest, visible all night'+(m!=null?`, magnitude ${CG.num(m,1)}`:''),v:''}); } });
   ev.sort((a,b)=>a.d-b.d);
-  $('events').innerHTML = `<thead><tr><th>Date (${tzLabel(state.tz)})</th><th>Time</th><th class="l">Event</th><th class="l">Details</th><th class="l">From your location</th></tr></thead><tbody>`+
-    ev.map(e=>`<tr class="${e.hl?'next':''}"><td>${fDate(e.d)}</td><td>${fTime(e.d)}</td><td class="l" style="font-family:var(--sans)">${e.name}</td><td class="l">${e.det}</td><td class="l" style="font-family:var(--sans)">${e.v||'—'}</td></tr>`).join('')+'</tbody>';
+  CG.table('events', { name: 'Coming sky events', cols: [[`Date (${tzLabel(state.tz)})`], ['Time'], ['Event'], ['Details'], ['From your location']],
+    rows: ev.map(e => ({ cls: e.hl ? 'next' : '', c: [[`<b>${fDate(e.d)}</b>`, +e.d], fTime(e.d), e.name, `<span class="mu">${e.det}</span>`, e.v || '—'] })) });
 }
 
 // ---------- main computation ----------
@@ -926,7 +806,7 @@ function compute(full=true){
     renderTime(t);
     if(full){ renderPhases(t,o); renderEvents(t,o); }
     const city=$('city').value;
-    $('status').innerHTML = `<b>${city==='custom'?'Custom coordinates':city}</b> · ${dms(state.lat)} ${dms(state.lon)} · ${tzLabel(state.tz)} · ${fDT(state.utc)}${state.live?' · <b>live</b>':''} · computed in ${Math.round(performance.now()-t0)} ms`;
+    $('status').innerHTML = `${city==='custom'?'Your coordinates':city}, ${dms(state.lat)} ${dms(state.lon)}, ${tzLabel(state.tz)}, ${fDT(state.utc)}${state.live?', <span class="au">live</span>':''}. Calculated in ${Math.round(performance.now()-t0)} ms.`;
   }catch(e){
     $('status').innerHTML = `<span class="err">Calculation failed: ${e.message}. Check the latitude (−90…90), longitude (−180…180) and date.</span>`;
     console.error(e);
@@ -941,7 +821,7 @@ function readDT(){ const v=$('dt').value; const m=v&&v.match(/^(-?\d{4,6})-(\d\d
 function syncInputs(){ $('lat').value=state.lat; $('lon').value=state.lon; $('tz').value=state.tz; }
 function save(){ try{ localStorage.setItem('klang',JSON.stringify({lat:state.lat,lon:state.lon,tz:state.tz,city:$('city').value,hsys:state.hsys})); }catch(e){} }
 
-$('city').innerHTML = CITIES.map(c=>`<option value="${c[0]}">${c[0]} (${tzLabel(c[3])})</option>`).join('')+'<option value="custom">Custom coordinates…</option>';
+$('city').innerHTML = CITIES.map(c=>`<option value="${c[0]}">${c[0]} (${tzLabel(c[3])})</option>`).join('')+'<option value="custom">Your coordinates</option>';
 $('city').addEventListener('change',()=>{ const c=CITIES.find(x=>x[0]===$('city').value); if(c){ readDT(); const keep=state.utc; state.lat=c[1]; state.lon=c[2]; state.tz=c[3]; state.utc=keep; syncInputs(); setDTInput(); save(); compute(); } });
 ['lat','lon'].forEach(id=>$(id).addEventListener('change',()=>{ const v=parseFloat($(id).value); if(isNaN(v)) return; state[id]=v; $('city').value='custom'; save(); compute(); }));
 $('tz').addEventListener('change',()=>{ const v=parseFloat($('tz').value); if(isNaN(v)) return; state.tz=v; readDT(); $('city').value='custom'; save(); compute(); });
@@ -964,7 +844,7 @@ $('transitBtn').addEventListener('click',()=>{ state.transit=!state.transit; $('
 const MAXV = {Sun:1.1, Moon:15.6, Mercury:2.4, Venus:1.4, Mars:0.9, Jupiter:0.3, Saturn:0.16,
               Uranus:0.08, Neptune:0.05, Pluto:0.05, NNode:0.1, SNode:0.1};
 const SEEK_PTS = BODIES.map(b=>[b[0],b[1],b[2]]).concat([['NNode','North Node','☊'+V],['SNode','South Node','☋'+V]]);
-const MAX_SCAN = 200000, MAX_HITS = 400;
+const MAX_SCAN = 200000, MAX_HITS = 1000;
 function pointLon(id, t){
   if(id==='NNode') return trueNode(t);
   if(id==='SNode') return norm(trueNode(t)+180);
@@ -1006,15 +886,22 @@ function seekAspects(idA, idB, angles, u0, u1, orb){
   const step = Math.min(1, Math.max(0.015, 2/((MAXV[idA]||1)+(MAXV[idB]||1))));
   const nTargets = angles.reduce((n,a)=>n+((a===0||a===180)?1:2),0);
   const nScan = Math.ceil((u1-u0)/step) * nTargets;
-  if(nScan > MAX_SCAN) return {error:`That range needs about ${Math.round(nScan/1000)}k samples for this pair, beyond the ${MAX_SCAN/1000}k limit. Shorten the range or pick slower-moving points.`};
+  if(nScan > MAX_SCAN) return {error:'That range is too long for this pair. Shorten it or pick slower planets.'};
+  // every angle scans the same moments: the distance between the two is worked out once per moment
+  const seen=new Map();
+  const errAt=(target,u)=>{
+    let d=seen.get(u);
+    if(d===undefined){ const t=new A.AstroTime(u); d=norm(pointLon(idA,t)-pointLon(idB,t)); seen.set(u,d); }
+    const e=norm(d-target); return e>180?e-360:e;
+  };
   const hits=[];
   for(const ang of angles){
     const targets = (ang===0 || ang===180) ? [ang] : [ang, 360-ang];
     for(const target of targets){
-      let up=u0, ep=aspErr(idA,idB,target,u0);
+      let up=u0, ep=errAt(target,u0);
       for(let u=u0+step; ; u+=step){
         if(u>u1) u=u1;
-        const e=aspErr(idA,idB,target,u);
+        const e=errAt(target,u);
         // a sign change that is not the ±180 wrap of the error function itself
         if(((ep<0)!==(e<0)) && Math.abs(e-ep)<90){
           const ue = bisect(x=>aspErr(idA,idB,target,x), up, u, 0.5);
@@ -1039,66 +926,83 @@ function seekAspects(idA, idB, angles, u0, u1, orb){
   });
   return {hits, truncated, step};
 }
+const SWINGS = window.CHRONOGAZE_SWINGS || null;     // swings of the loaded data: {name, first, known_until, moves}
+const dmy = iso => iso.slice(8,10)+'/'+iso.slice(5,7)+'/'+iso.slice(2,4);
+function swingsNear(iso){                             // null: outside the data
+  const day = n => new Date(Date.parse(iso)+n*864e5).toISOString().slice(0,10), lo=day(-1), hi=day(1);
+  const hits = SWINGS ? SWINGS.moves.filter(e=>e.date>=lo && e.date<=hi) : [];
+  return hits.length || (SWINGS && lo>=SWINGS.first && hi<=SWINGS.known_until) ? hits : null;
+}
+function swingCell(hits){
+  if(!hits) return ['<span class="mu">No data yet</span>', 0];
+  if(!hits.length) return ['<span class="mu">No swing</span>', 1];
+  return [hits.map(e=>{
+    const high = e.type==='SH', head = `${high?'<span class="au">▼ High</span>':'<span class="tl">▲ Low</span>'} ${dmy(e.date)}`;
+    if(e.next_price==null) return `${head} <span class="mu">next ${high?'low':'high'} not formed yet</span>`;
+    const sign = e.change>=0?'+':'-';
+    return `${head} <span class="${e.change>=0?'up':'dn'}">${sign}${CG.num(Math.abs(e.pct),2)}%</span> <span class="mu">(${sign}${Math.abs(e.change).toLocaleString('id-ID',{maximumFractionDigits:2})}) in ${e.bars} bar${e.bars===1?'':'s'}</span>`;
+  }).join('<br>'), 2];
+}
 function runSeek(){
   const idA=$('skA').value, idB=$('skB').value, av=$('skAsp').value;
-  const orb=Math.min(15,Math.max(0.1, parseFloat($('skOrb').value)||1));
+  const orb=Math.min(15,Math.max(0.1, parseFloat($('skOrb').value)||1)), orbT=String(orb).replace('.',',');
   const d0=$('skStart').value, d1=$('skEnd').value;
   const msg = h => { $('seekMsg').innerHTML=h; };
-  const fail = h => { msg(`<span class="err">${h}</span>`); $('seekResults').innerHTML=''; $('seekNote').textContent=''; };
+  const clear = () => { $('seekResults').innerHTML=''; $('seekNote').textContent=''; $('seekNext').innerHTML=$('seekSwing').innerHTML='<span class="mu">—</span>'; $('seekHead').textContent='Exact aspects'; };
+  const fail = h => { clear(); msg(`<span class="err">${h}</span>`); };
   if(!d0 || !d1) return fail('Pick both a start and an end date.');
-  if(idA===idB) return fail('Point A and point B must be different.');
+  if(idA===idB) return fail('Planet A and planet B must be different.');
   const p0=d0.split('-').map(Number), p1=d1.split('-').map(Number);
   const u0=(Date.UTC(p0[0],p0[1]-1,p0[2]) - state.tz*3600e3)/864e5 - 10957.5;
   const u1=(Date.UTC(p1[0],p1[1]-1,p1[2]+1) - state.tz*3600e3)/864e5 - 10957.5;
   if(u1<=u0) return fail('The end date must come after the start date.');
-  const yrs=[new Date((u0+10957.5)*864e5).getUTCFullYear(), new Date((u1+10957.5)*864e5).getUTCFullYear()];
   const angles = av==='major' ? [0,60,90,120,180] : [Number(av)];
-  msg('Searching…'); $('seekNote').textContent='';
-  $('seekResults').innerHTML='';
+  clear(); msg('Searching…');
   setTimeout(()=>{
-    const t0=performance.now();
     let res;
     try{ res = seekAspects(idA, idB, angles, u0, u1, orb); }
     catch(err){ return fail(`Search failed: ${err.message}`); }
     if(res.error) return fail(res.error);
-    const A1=pointMeta(idA), B1=pointMeta(idB);
+    const A1=pointMeta(idA), B1=pointMeta(idB), CLS={conj:'a-conj',soft:'a-soft',hard:'a-hard',minor:'a-minor'};
     const fU = u => new Date((u+10957.5)*864e5);
-    const fWin = (u, ref) => {                       // drop the year when it matches the exact hit
-      if(u==null) return '—';
-      const l=loc(fU(u));
-      const same = l.getUTCFullYear()===loc(fU(ref)).getUTCFullYear();
-      return l.getUTCDate()+' '+MONTHS[l.getUTCMonth()]+(same?'':' '+l.getUTCFullYear())+' '+fTime(fU(u));
-    };
-    $('seekResults').innerHTML = res.hits.length ?
-      `<thead><tr><th>Date (${tzLabel(state.tz)})</th><th>Time</th><th class="l">Aspect</th><th class="l">${A1[1]}</th><th class="l">${B1[1]}</th><th class="l">Within ${orb}° from</th><th class="l">until</th><th>Days</th></tr></thead><tbody>`+
-      res.hits.map(h=>{
-        const asp=ASPECTS.find(a=>a[0]===h.ang), CLS={conj:'a-conj',soft:'a-soft',hard:'a-hard',minor:'a-minor'};
-        const dur = (h.from!=null && h.to!=null) ? (h.to-h.from).toFixed(h.to-h.from<2?2:1) : '&gt; range';
-        return `<tr><td>${fDate(fU(h.u))}</td><td>${fTime(fU(h.u))}</td>
-          <td class="l ${CLS[asp[3]]}" style="font-family:var(--sans)"><span class="aspsym">${asp[2]}</span> ${asp[1]}</td>
-          <td class="l">${fSign(h.lonA)}${h.rA?' <span class="pill r">℞</span>':''}</td>
-          <td class="l">${fSign(h.lonB)}${h.rB?' <span class="pill r">℞</span>':''}</td>
-          <td class="l">${fWin(h.from,h.u)}</td><td class="l">${fWin(h.to,h.u)}</td><td>${dur}</td></tr>`;
-      }).join('')+'</tbody>'
-      : `<tbody><tr><td style="font-family:var(--sans);color:var(--muted)">No such aspect occurs between ${yrs[0]} and ${yrs[1]}.</td></tr></tbody>`;
-    msg(`<b>${res.hits.length}</b> exact hit${res.hits.length===1?'':'s'} found in ${Math.round(performance.now()-t0)} ms${res.truncated?` · stopped at the ${MAX_HITS}-result limit`:''}`);
-    $('seekNote').innerHTML = `Scan step ${(res.step*24).toFixed(1)} h, refined to better than one second by bisection. “Days in orb” is the full span during which the separation stays within ${orb}° of exact; “&gt; range” means it never left that orb inside the searched span. ` +
-      `A square, trine, sextile and the minor aspects each occur twice per cycle — once with ${A1[1]} ahead of ${B1[1]} and once behind — and both are listed.`;
+    const when = u => u==null ? ['—',0] : [`${fDate(fU(u),false)} ${fTime(fU(u))}`, u];
+    const hits = res.hits.map(h=>{ const at=fU(h.u), asp=ASPECTS.find(a=>a[0]===h.ang); return Object.assign(h,{at, asp, iso:CG.stamp(at,state.tz).slice(0,10)}); });
+    hits.forEach(h=>{ h.swings = swingsNear(h.iso); });
+    const next = hits.findIndex(h=>h.at>Date.now()), rx = '<span class="au"> ℞</span>', marks = sel =>
+      CG.mark(`${A1[1]} and ${B1[1]} aspects`, hits.map(h=>[h.iso+' 00:00:00',h.iso+' 00:00:00']), hits.map(h=>`${A1[1]} ${h.asp[1]} ${B1[1]}, exact ${fTime(h.at)} ${tzLabel(state.tz)}`), sel);
+    CG.table('seekResults', { name:`${A1[1]} ${B1[1]} aspects`, empty:`No such aspect between ${dmy(d0)} and ${dmy(d1)}.`, pick:marks,
+      cols:[[`Date (${tzLabel(state.tz)})`],['Time'],[`Swing within ±1 day${SWINGS?', '+SWINGS.name:''}`],[A1[1]],['Aspect'],[B1[1]],[`Within ${orbT}° from`],['Until'],['Days',1]],
+      rows: hits.map((h,i)=>{
+        const span = h.from!=null && h.to!=null ? h.to-h.from : null;
+        return { cls:i===next?'next':'', c:[[`<b>${fDate(h.at)}</b>`,h.u], fTime(h.at), swingCell(h.swings),
+          [fSign(h.lonA)+(h.rA?rx:''),h.lonA], [`<span class="${CLS[h.asp[3]]}"><span class="sym">${h.asp[2]}</span> ${h.asp[1]}</span>`,h.asp[1]], [fSign(h.lonB)+(h.rB?rx:''),h.lonB],
+          when(h.from), when(h.to), span==null ? ['more than the range',1e9] : [CG.num(span,span<2?2:1),span]] };
+      }) });
+    $('seekHead').textContent = `${CG.num(hits.length)} exact aspect${hits.length===1?'':'s'}`;
+    msg(`${A1[1]} and ${B1[1]}, ${dmy(d0)} to ${dmy(d1)}${res.truncated?`, stopped at ${CG.num(MAX_HITS)} results`:''}`);
+    const n = hits[next], known = hits.filter(h=>h.swings), hit = known.filter(h=>h.swings.length).length;
+    $('seekNext').innerHTML = n ? `<div class="big au">${fDate(n.at)} ${fTime(n.at)}</div><div class="mu">${A1[1]} ${n.asp[1].toLowerCase()} ${B1[1]}</div>` : '<span class="mu">None left in this range.</span>';
+    $('seekSwing').innerHTML = !SWINGS ? '<span class="mu">Load a ticker to see this.</span>' : known.length
+      ? `<div class="big">${hit} of ${known.length}</div><div class="mu">past aspects had a swing on ${SWINGS.name}</div>` : `<span class="mu">No aspect in this range falls inside the data of ${SWINGS.name}.</span>`;
+    $('seekNote').innerHTML = `Scanned every ${CG.num(res.step*24,1)} hours, then refined to better than one second. "Within ${orbT}°" is the whole time the two stay that close to exact; "more than the range" means they never left it. ` +
+      `Squares, trines, sextiles and the minor aspects come twice per cycle, once with ${A1[1]} ahead of ${B1[1]} and once behind. The swing column shows a high or low within one calendar day and the move to the next swing. ` +
+      'Click a row to see it on the chart.';
+    marks(null);
+    const row = $('seekResults').querySelector('tr.next'), pane = $('seekPane');      // the past above, what comes next in view
+    pane.scrollTop = row ? Math.max(0, row.offsetTop - 90) : 0;
   }, 20);
 }
 
-// ---------- page router ----------
-function showPage(name){
-  document.querySelectorAll('.page').forEach(p=>{ p.hidden = p.id !== 'page-'+name; });
-  document.querySelectorAll('.navbtn').forEach(b=>{
-    if(b.dataset.page===name) b.setAttribute('aria-current','page'); else b.removeAttribute('aria-current');
-  });
-  try{ localStorage.setItem('klangPage', name); }catch(e){}
-  try{ if(location.hash.slice(1)!==name) history.replaceState(null,'','#'+name); }catch(e){}   // not allowed inside the app's frame
-  if(name==='seeker' && !state.seekInit){ state.seekInit=true; runSeek(); }
-  window.scrollTo(0,0);
-}
-document.querySelectorAll('.navbtn').forEach(b=>b.addEventListener('click',()=>showPage(b.dataset.page)));
+// ---------- pages ----------
+const VIEW = window.CG_VIEW || 'calculator';           // one page per frame, chosen by app.py
+document.querySelectorAll('[data-page]').forEach(p=>{ p.hidden = p.dataset.page !== VIEW; });
+$('skyTabs').addEventListener('click', e=>{
+  const b = e.target.closest('[role=tab]'); if(!b) return;
+  document.querySelectorAll('#skyTabs [role=tab]').forEach(x=>x.setAttribute('aria-selected', x===b));
+  document.querySelectorAll('.ws-pane[data-tab]').forEach(x=>{ x.hidden = x.dataset.tab !== b.dataset.tab; });
+  document.querySelectorAll('#skyTabs [data-csv]').forEach(x=>{ x.hidden = x.dataset.csv !== b.dataset.tab; });
+  $('minorBtn').hidden = b.dataset.tab !== 'aspects';
+});
 
 // seeker setup
 const optPts = SEEK_PTS.map(p=>`<option value="${p[0]}">${p[1]}</option>`).join('');
@@ -1108,21 +1012,18 @@ $('skAsp').innerHTML = '<option value="major">Any major aspect</option>'+
 $('skA').value='Mars'; $('skB').value='Jupiter'; $('skAsp').value='major';
 (function(){
   const today=new Date(Date.now()+state.tz*3600e3), iso=d=>d.toISOString().slice(0,10);
-  $('skStart').value=iso(today);
+  $('skStart').value=(today.getUTCFullYear()-5)+'-01-01';     // enough past aspects to compare with the swings
   const end=new Date(today); end.setUTCFullYear(end.getUTCFullYear()+2); $('skEnd').value=iso(end);
 })();
-$('skGo').addEventListener('click',runSeek);
+$('seekForm').addEventListener('submit',runSeek);
 
 // init
 try{ const s=JSON.parse(localStorage.getItem('klang')||'null');
   if(s&&isFinite(s.lat)&&isFinite(s.lon)&&isFinite(s.tz)){ state.lat=s.lat; state.lon=s.lon; state.tz=s.tz; $('city').value=s.city||'custom'; }
   if(s&&s.hsys){ state.hsys=s.hsys; $('hsys').value=s.hsys; }
 }catch(e){}
-syncInputs(); setDTInput(); compute();
-let startPage = location.hash.slice(1);
-if(startPage!=='seeker' && startPage!=='calculator'){
-  try{ startPage = localStorage.getItem('klangPage') || 'calculator'; }catch(e){ startPage='calculator'; }
-}
-showPage(startPage==='seeker' ? 'seeker' : 'calculator');
+syncInputs(); setDTInput();
+if(VIEW==='calculator') compute();
+if(VIEW==='seeker') runSeek();
 })();
 </script>

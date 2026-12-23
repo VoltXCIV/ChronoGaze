@@ -115,7 +115,7 @@ def find_combo(eph: dict, names: list[str], orb: float = 3.0,
     """(overlaps of all conditions, {condition: its own periods}), each a start / end table in WIB
     over the whole ephemeris (1970-2051)."""
     if not names:
-        raise ValueError("pilih minimal satu kejadian")
+        raise ValueError("choose at least one event")
     parts = {n: active(eph, n, orb, phase_days) for n in names}
     both = None
     for iv in parts.values():
@@ -205,7 +205,7 @@ def evaluate_combo(tagged: pd.DataFrame, periods: pd.DataFrame, components: dict
     start, end = pd.Timestamp(start).normalize(), pd.Timestamp(end).normalize() + pd.Timedelta(days=1)
     data = tagged[(tagged["Date"] >= start) & (tagged["Date"] < end)].reset_index(drop=True)
     if len(data) < 5:
-        raise ValueError("rentang tanggal terlalu pendek (butuh minimal 5 bar)")
+        raise ValueError("the date range is too short (at least 5 bars are needed)")
     cal = _Calendar(data, tf)
     st = _Stretches(data, cal, window)
     per = periods[(periods["start"] >= start) & (periods["end"] < end)].reset_index(drop=True)

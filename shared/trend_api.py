@@ -28,7 +28,7 @@ def trend_for(code: str) -> dict:
     """Trend of `code`, downloading its price history first when there is none."""
     code = code.strip().upper()
     if not re.fullmatch(r"[A-Z0-9]{2,8}", code):
-        return {"trend": "", "since": "", "last": "", "error": True, "msg": "kode tidak valid"}
+        return {"trend": "", "since": "", "last": "", "error": True, "msg": "the code is not valid"}
     path = price_files().get(code)
     if path is None:
         with _lock:
@@ -37,7 +37,7 @@ def trend_for(code: str) -> dict:
                 res = download_prices([code], log=lambda _m: None)
                 if not res["ok"]:
                     return {"trend": "", "since": "", "last": "", "error": True,
-                            "msg": "TradingView tidak punya data harga"}
+                            "msg": "TradingView has no price data"}
                 path = PRICES_DIR / f"{code}.csv"
     key = (str(path), path.stat().st_mtime, holidays_version())
     if key not in _cache:

@@ -1,16 +1,11 @@
-// ChronoGaze patch: "Calendar" page (was "Aspect Calendar").
-// Uses the "Planet in Sign" sheet of Tag DB.xlsx (window.CHRONOGAZE_PLANET_SIGNS):
-// a planet standing in one of its listed signs favours the listed sectors and
-// commodities. Container 1 shows one chosen date (arrows step a day, the date
-// opens a calendar); container 2 is a month calendar: per day the Moon / Sun /
-// Mercury / Venus sign, aspects, stations, retrogrades and "Bounce Prediction"
-// (Astro Tested Event.xlsx); clicking one opens a popup with the details.
-// A planet counts for a day if it is in a listed sign at any time that day
-// (local day at the UTC offset chosen on the Calculator tab); when it changes
-// sign during the day the time is shown.
+// ChronoGaze: the Calendar page. Under the chart a month, beside it everything about the chosen day: its aspects and
+// stations with their "Bounce Prediction" (Astro Tested Event.xlsx), and the tags and tickers favoured by the Moon, the Sun
+// and the planets in their signs (Tag DB.xlsx, window.CHRONOGAZE_*).
+// A planet counts for a day if it is in a listed sign at any time that day (local day at the UTC offset of the Sky
+// Calculator); when it changes sign during the day the time is shown.
 (function () {
   const A = window.Astronomy;
-  const wrap = document.querySelector('.wrap');
+  if (!A) return;
   const RULES = window.CHRONOGAZE_PLANET_SIGNS || [];
   // IDX stocks and their tags ("IDX Tag" sheet); matched case-insensitively.
   const STOCKS = (window.CHRONOGAZE_IDX || []).map((x, i) => Object.assign({ i, lc: x.tags.map(t => t.toLowerCase()) }, x));
@@ -21,219 +16,107 @@
   const MOON_SIGNS = window.CHRONOGAZE_MOON_SIGNS || {};
   // "Sun in Sign" sheet: {"Aries": {element, bias: "a; b", winners: "c; d"}, ...}
   const SUN_SIGNS = window.CHRONOGAZE_SUN_SIGNS || {};
-  const EMITEN_SHOWN = 24;   // more are behind a "+N lainnya" button
-  if (!A || !wrap) return;
+  const CLOSED = new Set(window.CHRONOGAZE_CLOSED || []);   // BEI holidays, when they apply to the loaded data
+  const TICKERS_SHOWN = 14;   // more are behind a "+N more" button
 
   const SIGNS = ['Aries', 'Taurus', 'Gemini', 'Cancer', 'Leo', 'Virgo',
                  'Libra', 'Scorpio', 'Sagittarius', 'Capricorn', 'Aquarius', 'Pisces'];
   const SYM = { Sun: '☉', Moon: '☽', Mercury: '☿', Venus: '♀', Mars: '♂', Jupiter: '♃',
                 Saturn: '♄', Uranus: '♅', Neptune: '♆', Pluto: '♇' };
-  const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-  const WD = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'];
+  const WD = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
   const DAY = 864e5;
-  const EMPTY = 'Tidak ada planet di rasi yang tercatat di sheet Planet in Sign pada tanggal ini.';
   const pad = n => String(n).padStart(2, '0');
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const tz = () => { const e = document.getElementById('tz'); return e ? parseFloat(e.value) || 0 : 7; };
   const tzLabel = () => { const z = tz(); return z === 7 ? 'WIB' : z === 8 ? 'WITA' : z === 9 ? 'WIT' : 'UTC' + (z >= 0 ? '+' : '') + z; };
+  const icon = d => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
+  const LEFT = icon('M15 5l-7 7 7 7'), RIGHT = icon('M9 5l7 7-7 7'), CAL = icon('M4 6h16v14H4zM4 10h16M8 3v4M16 3v4');
 
   // ---------- page ----------
-  const page = document.createElement('div');
-  page.className = 'page';
-  page.id = 'page-acal';
-  page.innerHTML = `
-    <header>
-      <h1>Calendar</h1>
-    </header>
-    <section class="panel ac-one">
-      <div class="ac-nav">
-        <button type="button" class="ac-step" data-step="-1" aria-label="Hari sebelumnya">‹</button>
-        <button type="button" class="ac-date" id="acDateBtn" aria-label="Pilih tanggal"><span id="acDateTxt"></span>
-          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg></button>
-        <input type="date" id="acDate" class="ac-native" tabindex="-1" aria-hidden="true">
-        <button type="button" class="ac-step" data-step="1" aria-label="Hari berikutnya">›</button>
-      </div>
-      <div id="acOne"></div>
-    </section>
-    <section class="panel">
-      <div class="ac-nav">
-        <button type="button" class="ac-step" data-mstep="-1" aria-label="Bulan sebelumnya">‹</button>
-        <button type="button" class="ac-date" id="acMonthBtn" aria-label="Pilih bulan"><span id="acMonthTxt"></span>
-          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg></button>
-        <input type="month" id="acMonth" class="ac-native" tabindex="-1" aria-hidden="true">
-        <button type="button" class="ac-step" data-mstep="1" aria-label="Bulan berikutnya">›</button>
-      </div>
-      <div id="acCal" class="cal"></div>
-      <p class="ac-sub cal-key"><span class="cal-desk">Klik info di kotak tanggal untuk detailnya; klik angka tanggal untuk membukanya di atas.</span>
-        <span class="cal-mob">Tap tanggal untuk melihat agenda hari itu. Titik: <i class="dot pv"></i> Bounce Prediction · <i class="dot asp"></i> aspect · <i class="dot st"></i> station.</span>
-        Baris di atas kalender = posisi Sun, Mercury, Venus dan planet retrograde di awal bulan; di kotak tanggal mereka hanya muncul saat pindah rasi.
-        <span class="cal-ev sg">☽♏&#xFE0E;</span> planet di rasi ·
-        <span class="cal-ev asp">☉□&#xFE0E;♂&#xFE0E;</span> aspect (waktu exact) ·
-        <span class="cal-ev st">☿&#xFE0E;℞</span> / <span class="cal-ev st">☿&#xFE0E;D</span> station retrograde / direct ·
-        <span class="cal-ev rx">℞ ♃&#xFE0E;</span> sedang retrograde ·
-        <span class="cal-pv">★ 2</span> Bounce Prediction (Astro Tested Event); info yang terbukti diberi garis emas.</p>
-      <p class="note">Waktu dalam ${'<span id="acTz"></span>'}; posisi memakai zodiak tropis. "mulai"/"hingga" berarti planet
-        berpindah rasi pada jam tersebut di hari itu. ℞ = sedang retrograde.
-        <span class="ac-key gold">Emas</span> = Mercury retrograde: Emas ikut diuntungkan sepanjang periode retrograde
-        (jarang terjadi dan cukup akurat). <span class="ac-key weak">Baja</span> = tag kelas dua: tag Saturn yang
-        sama dengan Mars, dorongannya lebih lemah.<br>Warna kode emiten = liquidity tier:
-        <span class="ac-key tA">Tier A</span> <span class="ac-key tB">Tier B</span>
-        <span class="ac-key tC">Tier C</span> <span class="ac-key tD">Tier D</span>; emiten tanpa tier tidak ditampilkan.
-        Emiten berkilau emas dengan tanda ✦ diuntungkan Mercury retrograde (huruf kecil = tier-nya).</p>
-    </section>`;
-  wrap.insertBefore(page, wrap.firstChild);
+  document.body.insertAdjacentHTML('beforeend', `
+<section class="ws-under" data-page="calendar">
+  <div class="ws-head">
+    <span class="pick-date"><button type="button" class="quiet title" id="acMonthBtn" aria-label="Choose a month"><span id="acMonthTxt"></span>${CAL}</button>
+      <input type="month" id="acMonth" class="native" tabindex="-1" aria-hidden="true"></span>
+    <span class="row"><button type="button" class="quiet icon" data-mstep="-1" aria-label="Previous month">${LEFT}</button>
+      <button type="button" class="quiet" id="acToday">Today</button>
+      <button type="button" class="quiet icon" data-mstep="1" aria-label="Next month">${RIGHT}</button></span>
+  </div>
+  <div class="ws-pane">
+    <div id="acSum" class="cal-sum"></div>
+    <div id="acCal" class="cal"></div>
+    <div class="ws-pad cal-key">
+      <p class="ws-note"><span class="k"><span class="sym">☽♏&#xFE0E;</span> planet in or entering a sign</span><span class="k a-soft"><span class="sym">☉△&#xFE0E;♂&#xFE0E;</span> easy aspect</span>
+        <span class="k a-hard"><span class="sym">☉□&#xFE0E;♂&#xFE0E;</span> hard aspect, with its exact time</span>
+        <span class="k"><span class="sym">☿&#xFE0E;℞</span> <span class="sym">☿&#xFE0E;D</span> station retrograde, direct</span><span class="k au">★ bounce predictions; a gold underline marks a proven event</span></p>
+      <p class="ws-note"><span class="k">Liquidity tier: <span class="tk tA">A</span> <span class="tk tB">B</span> <span class="tk tC">C</span> <span class="tk tD">D</span></span>
+        Tickers without a tier are not shown.</p>
+      <p class="ws-note">The Sun, Mercury and Venus appear in a day only when they change sign; the line above the month says where they stand on the 1st.
+        <span class="au">✦</span> marks what benefits from Mercury retrograde: gold (Emas) rises with it for the whole period, which is rare and fairly reliable. Dimmed tags are second class:
+        Saturn tags shared with Mars push less. Times are <span id="acTz"></span>, tropical zodiac.</p>
+    </div>
+  </div>
+</section>
+<aside class="ws-side" data-page="calendar">
+  <div class="ws-head day-head">
+    <button type="button" class="quiet icon" data-step="-1" aria-label="Previous day">${LEFT}</button>
+    <span class="pick-date"><button type="button" class="quiet title" id="acDateBtn" aria-label="Choose a date"><span id="acDateTxt"></span>${CAL}</button>
+      <input type="date" id="acDate" class="native" tabindex="-1" aria-hidden="true"></span>
+    <button type="button" class="quiet icon" data-step="1" aria-label="Next day">${RIGHT}</button>
+  </div>
+  <div class="ws-tabs" role="tablist" id="acTabs">
+    <button type="button" role="tab" data-t="0" aria-selected="true">Aspects <span id="acStars"></span></button>
+    <button type="button" role="tab" data-t="1" aria-selected="false">Signs and tickers</button>
+  </div>
+  <div class="ws-pane" id="acEvents"></div>
+  <div class="ws-pane" id="acSigns" hidden></div>
+</aside>`);
 
   const css = document.createElement('style');
   css.textContent = `
-    .ac-nav{display:flex;align-items:center;justify-content:center;gap:6px;position:relative;margin-bottom:14px}
-    .ac-step{width:38px;height:38px;padding:0;font-size:22px;line-height:1;background:none;border-color:transparent;color:var(--accent)}
-    .ac-step:hover{background:var(--surface2)}
-    .ac-date{display:inline-flex;align-items:center;gap:10px;font-size:18px;font-weight:500;color:var(--accent);
-             background:none;border-color:transparent;padding:6px 12px;min-height:38px}
-    .ac-date:hover{background:var(--surface2)}
-    .ac-date svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round}
-    .ac-native{position:absolute;left:50%;bottom:0;width:1px;height:1px;opacity:0;pointer-events:none;border:0;padding:0}
-    .ac-items{display:grid;gap:10px}
-    .ac-item{background:var(--surface2);border-radius:10px;padding:12px 14px;display:grid;gap:8px}
-    .ac-head{font-size:14.5px;display:flex;flex-wrap:wrap;align-items:baseline;gap:6px}
-    .ac-head .sym{font-size:17px;color:var(--accent);width:20px;text-align:center}
-    .ac-head .when{font-family:var(--mono);font-size:12px;color:var(--muted)}
-    .ac-head .rx{color:var(--retro);font-weight:700}
-    .ac-row{display:grid;grid-template-columns:92px 1fr;gap:8px;align-items:start}
-    .ac-lab{font-size:12px;font-weight:600;color:var(--muted);padding-top:5px}
-    .ac-chips{display:flex;flex-wrap:wrap;gap:6px}
-    .ac-chips span{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:4px 10px;font-size:12.5px;font-weight:600}
-    /* Mercury retrograde: metallic gold (static gradient) and a star, so it never reads as flat Tier C yellow */
-    .ac-chips span.gold{background:linear-gradient(115deg,#A8740F 0%,#F3CF5E 22%,#FFF7D1 38%,#E9B73F 52%,#B07A12 74%,#F5D46A 100%);border:1px solid #8A6100;color:#2E2000;text-shadow:0 1px 0 rgba(255,250,220,.6);box-shadow:0 0 0 1px rgba(255,214,90,.25),0 1px 7px rgba(212,162,43,.55);font-weight:700}
-    .ac-chips span.gold::before{content:"✦ "}
-    .ac-chips span.weak{background:transparent;border-style:dashed;color:var(--muted);font-weight:500}
-    .ac-key{display:inline-block;border:1px solid var(--line);border-radius:6px;padding:0 6px;font-weight:600;font-size:11.5px}
-    .ac-key.gold{background:linear-gradient(115deg,#A8740F 0%,#F3CF5E 22%,#FFF7D1 38%,#E9B73F 52%,#B07A12 74%,#F5D46A 100%);border:1px solid #8A6100;color:#2E2000;text-shadow:0 1px 0 rgba(255,250,220,.6);box-shadow:0 0 0 1px rgba(255,214,90,.25),0 1px 7px rgba(212,162,43,.55)}
-    .ac-key.weak{border-style:dashed;color:var(--muted);font-weight:500}
-    .ac-note{font-size:12px;color:var(--muted)}
-    .ac-lab small{display:block;font-weight:500;font-size:11px}
-    .ac-chips.em span{font-family:var(--mono);font-size:12px;letter-spacing:.02em;color:#1F2430}
-    /* liquidity tier = chip background */
-    .ac-chips.em span.tA,.ac-key.tA{background:#CFE2FA;border-color:#9DBFEA}
-    .ac-chips.em span.tB,.ac-key.tB{background:#D2F0D7;border-color:#9DD4A8}
-    .ac-chips.em span.tC,.ac-key.tC{background:#FBF0B8;border-color:#E3CF73}
-    .ac-chips.em span.tD,.ac-key.tD{background:#F9D3D3;border-color:#E5A3A3}
-    .ac-chips.em span.weak{border-style:dashed;opacity:.5;font-weight:500}
-    .ac-chips.em span.gold{color:#2E2000}
-    .ac-chips.em span i{font-style:normal;font-size:9.5px;font-weight:700;opacity:.7;margin-left:3px;vertical-align:1px}
-    .ac-key.tA,.ac-key.tB,.ac-key.tC,.ac-key.tD{color:#1F2430;font-family:var(--mono)}
-    .ac-chips .ac-more{background:none;border:1px dashed var(--line);border-radius:8px;padding:3px 9px;font-size:12px;color:var(--accent);min-height:0}
-    .ac-chips .ac-rest{display:contents}
-    .ac-chips.em span[data-s]{cursor:pointer}
-    .ac-chips.em span.busy{opacity:.55;cursor:progress}
-    .ac-chips.em span[data-s]:hover{outline:2px solid var(--accent);outline-offset:1px}
-    /* hover bubble for an Emiten chip */
-    .ac-tip{position:fixed;z-index:50;width:290px;max-width:calc(100vw - 16px);box-sizing:border-box;pointer-events:none;
-      background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:10px 12px;
-      font-size:12.5px;line-height:1.4;box-shadow:0 8px 24px rgba(0,0,0,.35)}
-    .ac-tip .c{font-family:var(--mono);font-size:15px;font-weight:700}
-    .ac-tip .spin{display:inline-block;width:11px;height:11px;margin-right:6px;vertical-align:-1px;border:2px solid var(--line);border-top-color:var(--accent);border-radius:50%;animation:acspin .8s linear infinite}
-    @keyframes acspin{to{transform:rotate(360deg)}}
-    .ac-tip .n{color:var(--muted);font-size:11.5px;margin-bottom:6px}
-    .ac-tip .l{color:var(--muted);font-size:11px;font-weight:600;margin-top:7px;text-transform:uppercase;letter-spacing:.04em}
-    .ac-tip .tg{display:flex;flex-wrap:wrap;gap:4px;margin-top:3px}
-    .ac-tip .tg b{font-weight:500;border:1px solid var(--line);border-radius:6px;padding:1px 6px;font-size:11.5px}
-    .ac-tip .tg b.on{background:var(--accent-soft);border-color:var(--accent);font-weight:700}
-    .ac-tip .tg b.gold{background:linear-gradient(115deg,#A8740F 0%,#F3CF5E 22%,#FFF7D1 38%,#E9B73F 52%,#B07A12 74%,#F5D46A 100%);border-color:#8A6100;color:#2E2000;font-weight:700}
-    .ac-tip .tg b.weak{border-style:dashed;color:var(--muted)}
-    .ac-tip .tier{display:inline-block;font-family:var(--mono);font-weight:700;border-radius:6px;padding:0 7px;color:#1F2430}
-    .ac-tip .tr{font-weight:700}
-    .ac-tip .tr.t-up{color:#22a55b} .ac-tip .tr.t-down{color:#e5484d} .ac-tip .tr.t-side{color:#d29b0c} .ac-tip .tr.t-trans{color:#8e7cc3} .ac-tip .tr.t-none{color:var(--muted)}
-    .ac-tip .s{color:var(--muted);font-size:11.5px}
-    .ac-empty{color:var(--muted);font-size:13.5px;padding:10px 2px}
-    .ac-grp{margin-top:16px}
-    .ac-grp:first-child{margin-top:0}
-    .ac-grp > h3{margin:0 0 8px;font-size:12px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.05em}
-    .ac-item.agree{background:var(--accent-soft);border:1px solid var(--accent)}
-    .ac-item.agree .ac-head{font-weight:600}
-    .ac-src{font-size:11.5px;color:var(--muted)}
-    .ac-sub{margin:-6px 0 10px;font-size:12.5px;color:var(--muted)}
-    /* month calendar */
-    .cal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}
-    .cal-wd{font-size:11px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.05em;text-align:center;padding:2px 0 4px}
-    .cal-cell{min-height:118px;border:1px solid var(--line);border-radius:8px;padding:4px 5px 6px;display:flex;flex-direction:column;gap:4px;background:var(--surface);min-width:0}
-    .cal-cell.out{opacity:.7;cursor:pointer;background:none;border-style:dashed}
-    .cal-cell.out:hover{border-color:var(--accent)}
-    .cal-cell.out .cal-n{color:var(--muted);pointer-events:none}
-    .cal-cell.today{background:rgba(34,165,91,.20);border:2px solid #22a55b}
-    .cal-cell.today .cal-n{color:#22a55b}
-    .cal-cell.sel{box-shadow:0 0 0 2px var(--accent) inset}
-    .cal-top{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:2px 4px}
-    .cal-sum{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;gap:4px;font-size:12px;color:var(--muted);margin-bottom:4px}
-    .cal-dots{display:none;gap:3px;align-items:center;padding-left:4px}
-    .dot{display:inline-block;width:7px;height:7px;border-radius:50%;vertical-align:middle}
-    .dot.pv{background:#E9B73F;box-shadow:0 0 4px rgba(233,183,63,.8)} .dot.asp{background:#6FA8FF} .dot.st{background:var(--retro)}
-    .cal-mob{display:none}
-    .ag-list{display:grid;gap:6px;margin-top:4px}
-    .ag-row{display:flex;align-items:center;gap:8px;width:100%;text-align:left;min-height:0;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--surface2);color:var(--ink);font-size:13.5px;cursor:pointer}
-    .ag-row:hover{border-color:var(--accent)}
-    .ag-row .s{font-size:16px;min-width:58px;color:var(--accent)}
-    .ag-row .t{margin-left:auto;font-family:var(--mono);font-size:12px;color:var(--muted)}
-    .ag-row.pv{border-color:#D4A22B}
-    .ag-row.st .s,.ag-row.rx .s{color:var(--retro)}
-    .ag-back,.ag-open{background:none;border:1px solid var(--line);border-radius:8px;padding:5px 10px;min-height:0;font-size:12.5px;color:var(--accent);margin:0 6px 10px 0}
-    .cal-n{background:none;border:0;padding:1px 5px;min-height:0;font-family:var(--mono);font-size:13px;font-weight:700;color:var(--ink);border-radius:6px}
-    .cal-n:hover{background:var(--surface2)}
-    .cal-evs{display:flex;flex-wrap:wrap;gap:3px}
-    .cal-ev,.cal-pv{display:inline-flex;align-items:center;gap:1px;min-height:0;border:1px solid var(--line);border-radius:6px;padding:1px 5px;
-      font-size:12px;line-height:1.35;background:var(--surface2);color:var(--ink);white-space:nowrap;cursor:pointer}
-    .cal-ev small{font-family:var(--mono);font-size:9.5px;color:var(--muted);margin-left:2px}
-    .cal-ev:hover,.cal-pv:hover{outline:2px solid var(--accent);outline-offset:0}
-    .cal-ev.sg{color:var(--accent)}
-    .cal-ev.st{color:var(--retro);font-weight:700}
-    .cal-ev.rx{color:var(--retro);background:none;border-style:dashed}
-    .cal-ev.pv{border:1.5px solid #D4A22B;box-shadow:0 0 5px rgba(212,162,43,.55)}
-    .cal-pv{background:linear-gradient(115deg,#B07A12,#F3CF5E 45%,#E9B73F);border-color:#8A6100;color:#2E2000;font-weight:700;font-size:10px;padding:0 4px}
-    .cal-key .cal-ev,.cal-key .cal-pv{cursor:default;font-size:11.5px}
-    .cal-key .cal-ev:hover,.cal-key .cal-pv:hover{outline:0}
-    /* popup */
-    .ac-modal{position:fixed;inset:0;z-index:40;background:rgba(0,0,0,.55);display:flex;align-items:flex-start;justify-content:center;padding:28px 12px;overflow:auto}
-    .ac-modal[hidden]{display:none}
-    .ac-box{position:relative;width:min(720px,100%);background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:16px 18px 18px;box-shadow:0 16px 40px rgba(0,0,0,.45)}
-    .ac-box > h2{margin:0 34px 4px 0;font-size:17px}
-    .ac-box .ac-when{font-family:var(--mono);font-size:12px;color:var(--muted);margin-bottom:12px}
-    .ac-x{position:absolute;top:8px;right:8px;width:32px;height:32px;padding:0;font-size:20px;line-height:1;background:none;border-color:transparent;color:var(--muted)}
-    .ac-x:hover{background:var(--surface2);color:var(--ink)}
-    .pv-sec{margin-top:8px;border:1px solid var(--line);border-radius:10px;background:var(--surface2)}
-    .pv-sec > summary{cursor:pointer;list-style:none;display:flex;flex-wrap:wrap;align-items:baseline;gap:6px;padding:9px 12px;font-size:13.5px}
-    .pv-sec > summary::-webkit-details-marker{display:none}
-    .pv-sec > summary::before{content:"▸";color:var(--muted);width:12px;transition:transform .15s}
-    .pv-sec[open] > summary::before{transform:rotate(90deg)}
-    .pv-sec > summary:hover{background:var(--surface)}
-    .pv-sec > summary .pv-t{font-size:12px;font-weight:700;color:#D4A22B;text-transform:uppercase;letter-spacing:.05em}
-    .pv-sec > summary b{color:var(--ink)}
-    .pv-sec > summary .pv-w{font-family:var(--mono);font-size:12px;color:var(--muted)}
-    .pv-in{padding:0 12px 10px}
-    div.pv-sec{padding:9px 12px}
-    div.pv-sec.pv-full{padding:0}
-    .pv-full > .pv-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px;padding:9px 12px;font-size:13.5px}
-    .pv-full > .pv-head .pv-t{font-size:12px;font-weight:700;color:#D4A22B;text-transform:uppercase;letter-spacing:.05em}
-    .pv-full > .pv-head .pv-w{font-family:var(--mono);font-size:12px;color:var(--muted)}
-    .pv-tbl{width:100%;border-collapse:collapse;font-size:12.5px}
-    .pv-tbl th{text-align:left;font-size:11px;color:var(--muted);font-weight:600;padding:4px 6px;border-bottom:1px solid var(--line)}
-    .pv-tbl td{padding:5px 6px;border-bottom:1px solid var(--line);vertical-align:middle}
-    .pv-tbl td.num{font-family:var(--mono);text-align:right;white-space:nowrap}
-    .pv-tbl .ac-chips span{padding:2px 8px}
-    .pv-up{color:#22a55b;font-weight:700} .pv-down{color:#e5484d;font-weight:700}
-    .pv-none{font-size:12.5px;color:var(--muted)}
-    @media (max-width:760px){ .cal-cell{min-height:90px;padding:3px} .cal-ev,.cal-pv{font-size:10.5px;padding:0 3px} .cal-ev small{display:none} }
-    /* phone: compact boxes (date, Moon sign, dots); a tap opens the day's agenda */
-    @media (max-width:600px){
-      .cal{gap:2px} .cal-cell{min-height:62px;padding:3px 2px;gap:3px;cursor:pointer;border-radius:6px}
-      .cal-cell.today{border-width:2px}
-      .cal-evs .cal-ev:not(.moon),.cal-top .cal-pv{display:none}
-      .cal-evs{justify-content:center} .cal-ev.moon{font-size:11px;padding:0 3px;border:0;background:none}
-      .cal-top{justify-content:center} .cal-n{font-size:12px;padding:0 2px;pointer-events:none}
-      .cal-dots{display:flex;justify-content:center;padding:0}
-      .cal-wd{font-size:10px;letter-spacing:0}
-      .cal-desk{display:none} .cal-mob{display:inline}
-    }
-    @media (max-width:560px){ .ac-row{grid-template-columns:1fr;gap:4px} .ac-lab{padding-top:0} }`;
+    .title{display:inline-flex;align-items:center;gap:8px;font-size:13.5px;font-weight:600}.title .ic{color:var(--muted)}
+    .pick-date{position:relative}.native{position:absolute;left:50%;bottom:0;width:1px;height:1px;opacity:0;pointer-events:none;border:0;padding:0}
+    .day-head{flex-wrap:nowrap}
+    /* month */
+    .cal-sum{padding:6px 14px;font-size:12.5px;color:var(--muted)}
+    .ws-under[data-page=calendar] .ws-pane{position:relative}
+    .cal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));border-top:1px solid var(--thin)}
+    .cal>*{border-right:1px solid var(--thin);border-bottom:1px solid var(--thin)}.cal>:nth-child(7n){border-right:0}
+    .cal-wd{padding:4px 8px;color:var(--muted);font-size:12px}
+    .cal-cell{min-height:64px;padding:4px 7px 6px;display:flex;flex-direction:column;gap:3px;min-width:0;overflow:hidden;font-size:12.5px;cursor:pointer}
+    .cal-cell:hover{background:var(--surface2)}.cal-cell.out{color:var(--muted);background:var(--panel)}.cal-cell.out .cal-evs{opacity:.6}
+    .cal-cell.sel{background:var(--accent-soft);box-shadow:inset 0 0 0 1.5px var(--accent)}
+    .cal-top{display:flex;gap:7px;align-items:baseline;color:var(--muted)}.cal-n{font-size:14px;font-weight:600;color:var(--ink)}.out .cal-n{color:inherit}
+    .cal-cell.today .cal-n{color:var(--accent);text-decoration:underline;text-underline-offset:3px}
+    .cal-pv{margin-left:auto;color:var(--accent);white-space:nowrap}
+    .cal-evs{display:flex;flex-wrap:wrap;gap:2px 8px}.ev{white-space:nowrap;color:var(--muted)}.ev:hover{color:var(--ink)}
+    .ev .a-soft,.ev .a-hard,.ev .a-conj{font-size:13.5px}.ev.pv{box-shadow:inset 0 -1.5px var(--accent);color:var(--ink)}
+    .cal-shut{font-size:11.5px;color:var(--muted)}
+    .cal-key .k{display:inline-block;margin-right:16px}
+    /* the day */
+    .er{border-bottom:1px solid var(--thin)}.er>summary{list-style:none;cursor:pointer;display:flex;gap:9px;align-items:center;padding:7px 14px}
+    .er>summary::-webkit-details-marker{display:none}.er>summary:hover{background:var(--surface2)}
+    .er>summary::before{content:"";width:6px;height:6px;flex:none;border:solid var(--muted);border-width:0 1.5px 1.5px 0;transform:rotate(-45deg);transition:transform .15s}
+    .er[open]>summary::before{transform:rotate(45deg)}
+    .er .gg{min-width:52px;font-size:14px}.er .nm{flex:1;min-width:0}.er .in{padding:0 14px 12px}
+    .er table{margin-top:6px}.er :is(th,td){padding:4px 5px;white-space:normal;background:none;vertical-align:top;position:static}.er :is(th,td):first-child{padding-left:0}.er :is(th,td):last-child{padding-right:0}
+    .ci{display:grid;gap:7px}.ci+.ci{border-top:1px solid var(--thin);margin-top:10px;padding-top:10px}.cr{display:grid;gap:4px}
+    /* ticker: the dot is its liquidity tier */
+    .tk{font-size:12px;font-weight:500;display:inline-flex;align-items:center;gap:5px;padding:2px 7px;background:var(--bg);border:0;border-radius:4px;color:var(--ink);white-space:nowrap}
+    .tk::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--t)}
+    .tA{--t:#7FB2F0}.tB{--t:#6CC08E}.tC{--t:#FCB315}.tD{--t:#F07A88}
+    button.tk:hover{background:var(--line)}.tk.gold{box-shadow:inset 0 0 0 1px var(--accent);color:var(--accent)}.tk.weak{opacity:.62}.tk.busy{opacity:.5;cursor:progress}
+    .more{font-size:12px;padding:1px 8px;color:var(--accent);border-color:transparent}.rest{display:contents}
+    .tip{position:fixed;z-index:50;width:290px;max-width:calc(100vw - 16px);pointer-events:none;background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:10px 12px;
+      font-size:12.5px;line-height:1.4;box-shadow:0 8px 24px rgba(0,0,0,.4)}
+    .tip .l{color:var(--muted);font-size:12px;margin-top:7px}
+    .tip .tg{display:flex;flex-wrap:wrap;gap:4px;margin-top:3px}.tip .tg b{font-weight:400;border:1px solid var(--line);border-radius:10px;padding:0 7px;font-size:12px}
+    .tip .tg b.on,.tip .tg b.gold{background:var(--accent-soft);border-color:var(--accent)}.tip .tg b.weak{opacity:.62}
+    /* one column: the month first, then the day; small boxes keep the date, the Moon's sign and the number of predictions */
+    .narrow .ws-side[data-page=calendar]{order:3}
+    .narrow .cal-cell{min-height:56px;padding:4px;gap:0}.narrow .cal-top{flex-direction:column;gap:0;line-height:1.35}.narrow .cal-pv{margin:0}
+    .narrow :is(.cal-evs,.cal-shut){display:none}.narrow .cal-wd{padding:4px;font-size:11.5px}
+    .narrow .cal-dots{display:flex}.cal-dots{display:none;gap:3px;margin-top:auto}.cal-dots i{width:5px;height:5px;border-radius:50%;background:var(--asp-soft)}.cal-dots i.st{background:var(--retro)}`;
   document.head.appendChild(css);
 
   // ---------- astronomy ----------
@@ -289,15 +172,18 @@
     return out;
   }
 
-  // ---------- rendering ----------
+  // ---------- tags and tickers ----------
   const hm = date => { const l = new Date(date.getTime() + tz() * 3600e3); return `${pad(l.getUTCHours())}:${pad(l.getUTCMinutes())}`; };
+  const whenOf = seg => seg.from ? `from ${hm(seg.from)}` : seg.to ? `until ${hm(seg.to)}` : '';
+  const splitTags = str => String(str || '').split(';').map(x => x.trim()).filter(Boolean);
+  const uniq = list => { const seen = new Set(); return list.filter(t => { const k = t.toLowerCase(); return seen.has(k) ? false : seen.add(k); }); };
   // tags: [{t: text, c: '' | 'gold' | 'weak', title}]
-  const chips = list => `<div class="ac-chips">${list.map(x =>
-    `<span${x.c ? ` class="${x.c}"` : ''}${x.title ? ` title="${esc(x.title)}"` : ''}>${esc(x.t)}</span>`).join('')}</div>`;
-  // Stocks with at least one of the card's tags. A stock takes the best colour
-  // among its matching tags (gold > normal > grey); stronger and wider matches first.
+  const chips = list => `<div class="chips">${list.map(x =>
+    `<span class="chip${x.c === 'gold' ? ' on' : x.c ? ' weak' : ''}"${x.title ? ` title="${esc(x.title)}"` : ''}>${x.c === 'gold' ? '<span class="au">✦</span>' : ''}${esc(x.t)}</span>`).join('')}</div>`;
+  // Stocks with at least one of the card's tags. A stock takes the best rank
+  // among its matching tags (gold > normal > weak); stronger and wider matches first.
   const RANK = { gold: 3, '': 2, weak: 1 };
-  function emitenFor(tags) {
+  function tickersFor(tags) {
     const best = new Map();
     for (const x of tags) {
       const k = x.t.toLowerCase(), r = RANK[x.c || ''];
@@ -314,62 +200,25 @@
       b.hit.length - a.hit.length || a.st.code.localeCompare(b.st.code));
   }
   const CLS = { 3: 'gold', 2: '', 1: 'weak' };
-  function emitenChips(list) {
-    // Background = liquidity tier; a gold (Mercury retrograde) chip keeps its tier as a small letter.
-    // data-s = stock index, data-h = boosted tags as "tag:level|..." for the hover bubble
-    const chip = m => `<span class="${CLS[m.rank] === 'gold' ? 'gold' : `t${m.st.tier} ${CLS[m.rank]}`}" ` +
-      `data-s="${m.st.i}" data-h="${esc(m.hit.map((t, k) => t + ':' + m.lv[k]).join('|'))}">${esc(m.st.code)}` +
-      `${CLS[m.rank] === 'gold' ? `<i>${esc(m.st.tier)}</i>` : ''}</span>`;
-    const head = list.slice(0, EMITEN_SHOWN).map(chip).join('');
-    const rest = list.slice(EMITEN_SHOWN);
-    return `<div class="ac-chips em">${head}` + (rest.length
-      ? `<span class="ac-rest" hidden>${rest.map(chip).join('')}</span><button type="button" class="ac-more">+${rest.length} lainnya</button>`
-      : '') + '</div>';
+  // data-s = stock index, data-h = boosted tags as "tag:level|..." for the hover bubble
+  const tickerChip = (st, cls, tags) => `<button type="button" class="tk t${st.tier} ${cls}" data-s="${st.i}" data-h="${esc(tags)}">${cls === 'gold' ? '✦ ' : ''}${esc(st.code)}</button>`;
+  function tickerRow(list) {
+    if (!list.length) return '';
+    const chip = m => tickerChip(m.st, CLS[m.rank], m.hit.map((t, k) => t + ':' + m.lv[k]).join('|'));
+    const rest = list.slice(TICKERS_SHOWN);
+    return row(`Tickers <span class="num">${list.length}</span>`, `<div class="chips">${list.slice(0, TICKERS_SHOWN).map(chip).join('')}` + (rest.length
+      ? `<span class="rest" hidden>${rest.map(chip).join('')}</span><button type="button" class="more" data-n="${rest.length}">+${rest.length} more</button>` : '') + '</div>');
   }
-  function itemHtml(e) {
-    const r = e.rule;
-    const weak = weakTags(r.planet);
-    const weakTitle = `Tag yang sama dengan ${WEAKER_COPY_OF[r.planet]}; dorongan dari ${r.planet} lebih lemah`;
-    const tag = t => weak.has(t.toLowerCase()) ? { t, c: 'weak', title: weakTitle } : { t };
-    const sector = e.boostOnly ? [] : r.sector.map(tag);
-    const commodity = e.boostOnly ? [] : r.commodity.map(tag);
-    for (const t of e.boost || []) {
-      const i = commodity.findIndex(x => x.t.toLowerCase() === t.toLowerCase());
-      const g = { t, c: 'gold', title: `${r.planet} retrograde: ${t} ikut diuntungkan sepanjang periode retrograde` };
-      if (i >= 0) commodity[i] = g; else commodity.push(g);
-    }
-    const emiten = emitenFor([...sector, ...commodity]);
-    const when = e.from ? `mulai ${hm(e.from)}` : e.to ? `hingga ${hm(e.to)}` : '';
-    const head = e.boostOnly
-      ? `<b>${esc(r.planet)}</b> <span class="rx">℞ retrograde</span> <span class="when">in ${esc(e.sign)}</span>`
-      : `<b>${esc(r.planet)}</b> in <b>${esc(e.sign)}</b> ${e.retro ? '<span class="rx" title="Retrograde">℞</span>' : ''}` +
-        (when ? `<span class="when">${when}</span>` : '');
-    const note = RETRO_BOOST[r.planet] || WEAKER_COPY_OF[r.planet] ? '' : r.note;   // those two notes are drawn as colours
-    return `<div class="ac-item">
-      <div class="ac-head"><span class="sym">${SYM[r.planet] || '•'}&#xFE0E;</span>${head}</div>
-      ${emiten.length ? `<div class="ac-row"><span class="ac-lab">Emiten<small>${emiten.length}</small></span>${emitenChips(emiten)}</div>` : ''}
-      ${sector.length ? `<div class="ac-row"><span class="ac-lab">Sector</span>${chips(sector)}</div>` : ''}
-      ${commodity.length ? `<div class="ac-row"><span class="ac-lab">Commodity</span>${chips(commodity)}</div>` : ''}
-      ${note ? `<div class="ac-note">Catatan: ${esc(note)}</div>` : ''}
-    </div>`;
-  }
-  const blockHtml = list => list.length ? `<div class="ac-items">${list.map(itemHtml).join('')}</div>` : `<div class="ac-empty">${EMPTY}</div>`;
+  const row = (lab, html) => `<div class="cr"><span class="mu sm">${lab}</span>${html}</div>`;
+  const tagRow = (lab, tags) => tags.length ? row(lab, chips(tags)) : '';
+  const card = (head, ...rows) => `<div class="ci"><div class="row">${head}</div>${rows.join('')}</div>`;
+  const inSign = (body, sign, ...more) => `<span class="sym au">${SYM[body] || '•'}&#xFE0E;</span><b>${esc(body)} in ${esc(sign)}</b>${more.filter(Boolean).map(x => `<span class="mu sm">${x}</span>`).join('')}`;
 
-  // ---------- container 1: Moon in Sign, Sun in Sign, Planet in Sign + what all three agree on ----------
-  const splitTags = str => String(str || '').split(';').map(x => x.trim()).filter(Boolean);
-  const uniq = list => { const seen = new Set(); return list.filter(t => { const k = t.toLowerCase(); return seen.has(k) ? false : seen.add(k); }); };
-  const whenOf = seg => seg.from ? `mulai ${hm(seg.from)}` : seg.to ? `hingga ${hm(seg.to)}` : '';
-  const row = (lab, html) => `<div class="ac-row"><span class="ac-lab">${lab}</span>${html}</div>`;
-  const emRow = em => em.length ? `<div class="ac-row"><span class="ac-lab">Emiten<small>${em.length}</small></span>${emitenChips(em)}</div>` : '';
   function moonCards(t0, t1) {
     return signsDuring('Moon', t0, t1).map(seg => {
       const tags = splitTags(MOON_SIGNS[seg.sign]).map(t => ({ t }));
-      const w = whenOf(seg);
-      return { tags, html: `<div class="ac-item">
-        <div class="ac-head"><span class="sym">☽&#xFE0E;</span><b>Moon</b> in <b>${esc(seg.sign)}</b>${w ? `<span class="when">${w}</span>` : ''}</div>
-        ${emRow(emitenFor(tags))}
-        ${tags.length ? row('Sector', chips(tags)) : '<div class="ac-note">Tidak ada tag untuk rasi ini di sheet Moon in Sign.</div>'}
-      </div>` };
+      return { tags, html: card(inSign('Moon', seg.sign, whenOf(seg)), tickerRow(tickersFor(tags)), tagRow('Sector', tags),
+        tags.length ? '' : '<p class="mu">The Moon in Sign sheet has no tags for this sign.</p>') };
     });
   }
   function sunCards(t0, t1) {
@@ -377,31 +226,37 @@
       const info = SUN_SIGNS[seg.sign] || {};
       const bias = splitTags(info.bias).map(t => ({ t })), win = splitTags(info.winners).map(t => ({ t }));
       const tags = uniq([...bias, ...win].map(x => x.t)).map(t => ({ t }));
-      const w = whenOf(seg);
-      return { tags, html: `<div class="ac-item">
-        <div class="ac-head"><span class="sym">☉&#xFE0E;</span><b>Sun</b> in <b>${esc(seg.sign)}</b>${info.element ? ` <span class="when">${esc(info.element)}</span>` : ''}${w ? `<span class="when">${w}</span>` : ''}</div>
-        ${emRow(emitenFor(tags))}
-        ${bias.length ? row('Bias &amp; Basket', chips(bias)) : ''}
-        ${win.length ? row('5Y Winners', chips(win)) : ''}
-        ${!tags.length ? '<div class="ac-note">Tidak ada tag untuk rasi ini di sheet Sun in Sign.</div>' : ''}
-      </div>` };
+      return { tags, html: card(inSign('Sun', seg.sign, info.element ? esc(info.element) : '', whenOf(seg)), tickerRow(tickersFor(tags)),
+        tagRow('Bias and basket', bias), tagRow('Winners of the last 5 years', win),
+        tags.length ? '' : '<p class="mu">The Sun in Sign sheet has no tags for this sign.</p>') };
     });
   }
-  // Tags of one planet card (as drawn: weak / gold kept), so "agreed" can reuse them.
+  // Tags of one planet card (weak and gold marked), also used by "shared by all three".
   function planetTags(e) {
     const r = e.rule, weak = weakTags(r.planet);
-    const tag = t => weak.has(t.toLowerCase()) ? { t, c: 'weak' } : { t };
+    const tag = t => weak.has(t.toLowerCase())
+      ? { t, c: 'weak', title: `Shared with ${WEAKER_COPY_OF[r.planet]}; ${r.planet} pushes it less` } : { t };
     const sector = e.boostOnly ? [] : r.sector.map(tag);
     const commodity = e.boostOnly ? [] : r.commodity.map(tag);
     for (const t of e.boost || []) {
       const i = commodity.findIndex(x => x.t.toLowerCase() === t.toLowerCase());
-      if (i >= 0) commodity[i] = { t, c: 'gold' }; else commodity.push({ t, c: 'gold' });
+      const gold = { t, c: 'gold', title: `${t} benefits for the whole ${r.planet} retrograde` };
+      if (i >= 0) commodity[i] = gold; else commodity.push(gold);
     }
     return { sector, commodity };
   }
-  // Agreed = a tag in Moon in Sign AND Sun in Sign AND Planet in Sign of the day;
-  // an emiten agrees when it carries a tag from each of the three (may be different tags).
-  function agreedHtml(moon, sun, planets) {
+  function planetCard(e) {
+    const r = e.rule, { sector, commodity } = planetTags(e);
+    const rx = '<span class="au" title="Retrograde">℞</span>';
+    const head = e.boostOnly ? `<span class="sym au">${SYM[r.planet]}&#xFE0E;</span><b>${esc(r.planet)} retrograde</b>${rx}<span class="mu sm">in ${esc(e.sign)}</span>`
+      : inSign(r.planet, e.sign, e.retro ? rx : '', whenOf(e));
+    const note = RETRO_BOOST[r.planet] || WEAKER_COPY_OF[r.planet] ? '' : r.note;   // those two notes are drawn on the tags
+    return card(head, tickerRow(tickersFor([...sector, ...commodity])), tagRow('Sector', sector), tagRow('Commodity', commodity),
+      note ? `<p class="mu sm">${esc(note)}</p>` : '');
+  }
+  // Shared = a tag in Moon in Sign AND Sun in Sign AND Planet in Sign of the day;
+  // a ticker is shared when it carries a tag from each of the three (may be different tags).
+  function sharedHtml(moon, sun, planets) {
     const moonSet = new Set(moon.flatMap(c => c.tags.map(x => x.t.toLowerCase())));
     const sunSet = new Set(sun.flatMap(c => c.tags.map(x => x.t.toLowerCase())));
     const pt = planets.map(planetTags);
@@ -409,50 +264,37 @@
     const planetSet = new Set([...pSector, ...pComm].map(x => x.t.toLowerCase()));
     const all3 = t => moonSet.has(t) && sunSet.has(t) && planetSet.has(t);
     const commSet = new Set(pComm.map(x => x.t.toLowerCase()));
-    const agreedTags = uniq([...pSector, ...pComm].map(x => x.t).filter(t => all3(t.toLowerCase())));
-    const sector = agreedTags.filter(t => !commSet.has(t.toLowerCase())).map(t => ({ t }));
-    const commodity = agreedTags.filter(t => commSet.has(t.toLowerCase())).map(t => ({ t }));
+    const shared = uniq([...pSector, ...pComm].map(x => x.t).filter(t => all3(t.toLowerCase())));
+    const sector = shared.filter(t => !commSet.has(t.toLowerCase())).map(t => ({ t }));
+    const commodity = shared.filter(t => commSet.has(t.toLowerCase())).map(t => ({ t }));
     const allTags = [...pSector, ...pComm, ...moon.flatMap(c => c.tags), ...sun.flatMap(c => c.tags)];
-    const em = emitenFor(allTags).filter(m => {
+    const em = tickersFor(allTags).filter(m => {
       const lc = m.hit.map(t => t.toLowerCase());
       return lc.some(t => moonSet.has(t)) && lc.some(t => sunSet.has(t)) && lc.some(t => planetSet.has(t));
     });
-    const body = em.length || sector.length || commodity.length
-      ? `${emRow(em)}${sector.length ? row('Sector', chips(sector)) : ''}${commodity.length ? row('Commodity', chips(commodity)) : ''}`
-      : '<div class="ac-note">Tidak ada emiten, sector, atau commodity yang disepakati ketiga aspek pada tanggal ini.</div>';
-    return `<div class="ac-item agree">
-      <div class="ac-head"><span class="sym">✓</span>Disepakati Moon in Sign, Sun in Sign &amp; Planet in Sign</div>
-      ${body}
-      <div class="ac-src">Sector/commodity: tag yang ada di ketiga aspek. Emiten: punya tag dari ketiga aspek sekaligus.</div>
-    </div>`;
+    return (em.length || sector.length || commodity.length
+      ? `<div class="ci">${tickerRow(em)}${tagRow('Sector', sector)}${tagRow('Commodity', commodity)}</div>`
+      : '<p class="mu">No ticker, sector or commodity is shared by the three on this day.</p>') +
+      '<p class="ws-note" style="margin-top:8px">Sector and commodity: tags that all three have. Tickers: at least one tag from each of the three.</p>';
   }
-  function oneDayHtml(y, m, d) {
+  function signsHtml(y, m, d) {
     const s = dayStart(y, m, d);
     const t0 = A.MakeTime(s), t1 = A.MakeTime(new Date(s.getTime() + DAY));
     const planets = entriesFor(y, m, d), moon = moonCards(t0, t1), sun = sunCards(t0, t1);
-    const grp = (title, inner) => `<div class="ac-grp"><h3>${title}</h3>${inner}</div>`;
-    return grp('Disepakati ketiga aspek', `<div class="ac-items">${agreedHtml(moon, sun, planets)}</div>`) +
-      grp('Moon in Sign', `<div class="ac-items">${moon.map(c => c.html).join('')}</div>`) +
-      grp('Sun in Sign', `<div class="ac-items">${sun.map(c => c.html).join('')}</div>`) +
-      grp('Planet in Sign', blockHtml(planets)) +
-      grp('★ Bounce Prediction', provenDayHtml(y, m, d));
+    const block = (title, inner) => `<div class="block"><h3>${title}</h3>${inner}</div>`;
+    return block('Shared by Moon, Sun and planet signs', sharedHtml(moon, sun, planets)) +
+      block('Moon in sign', moon.map(c => c.html).join('')) +
+      block('Sun in sign', sun.map(c => c.html).join('')) +
+      block('Planet in sign', planets.length ? planets.map(planetCard).join('') : '<p class="mu">No planet stands in a sign listed on the Planet in Sign sheet on this day.</p>');
   }
 
   const $ = id => document.getElementById(id);
-  const label = (y, m, d) => `${pad(d)} ${MON[m]} ${String(y).slice(-2)}`;
+  const label = (y, m, d) => `${WD[new Date(Date.UTC(y, m, d)).getUTCDay()]} ${pad(d)}/${pad(m + 1)}/${pad(y % 100)}`;
   const parts = iso => { const p = iso.split('-').map(Number); return [p[0], p[1] - 1, p[2]]; };
   const isoOf = (y, m, d) => new Date(Date.UTC(y, m, d)).toISOString().slice(0, 10);
   const todayIso = () => new Date(Date.now() + tz() * 3600e3).toISOString().slice(0, 10);
 
-  function showOne() {
-    const v = $('acDate').value || todayIso();
-    const [y, m, d] = parts(v);
-    $('acDateTxt').textContent = label(y, m, d);
-    try { $('acOne').innerHTML = oneDayHtml(y, m, d); }
-    catch (e) { $('acOne').innerHTML = `<div class="ac-empty">Perhitungan gagal: ${esc(e.message)}</div>`; }
-    page.querySelectorAll('.cal-cell').forEach(el => el.classList.toggle('sel', el.dataset.d === v));
-  }
-  // ---------- container 2: month calendar ----------
+  // ---------- events ----------
   // Per day: Moon / Sun / Mercury / Venus in sign, every planet-aspect-planet at its exact
   // time, station retrograde / direct, the planets that are retrograde, and the "Bounce
   // Prediction" rows of Astro Tested Event.xlsx (window.CHRONOGAZE_PROVEN, by event name;
@@ -461,9 +303,10 @@
   const PROVEN = window.CHRONOGAZE_PROVEN || {};
   const BODIES = ['Sun', 'Moon', 'Mercury', 'Venus', 'Mars', 'Jupiter', 'Saturn', 'Uranus', 'Neptune', 'Pluto'];
   const ASPECTS = [['Conjunction', 0, '☌'], ['Sextile', 60, '✶'], ['Square', 90, '□'], ['Trine', 120, '△'], ['Opposition', 180, '☍']];
+  const ASP_CLS = { Conjunction: 'a-conj', Sextile: 'a-soft', Trine: 'a-soft', Square: 'a-hard', Opposition: 'a-hard' };
   const ZOD = ['♈', '♉', '♊', '♋', '♌', '♍', '♎', '♏', '♐', '♑', '♒', '♓'];
   const SIGN_BODIES = ['Moon', 'Sun', 'Mercury', 'Venus'];
-  const MONTHS = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+  const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
   const STEP_H = 3;   // sampling step (hours) for aspects and stations; refined by search
   const g = s => s + '&#xFE0E;';   // text (not emoji) glyph
   const zs = sign => g(ZOD[SIGNS.indexOf(sign)]);
@@ -525,7 +368,10 @@
     return { y, m, d, iso, t0, t1, signs, evs, rx, proven };
   }
 
+  // ---------- the month ----------
   let calY, calM, calDays = {};
+  const glyphs = x => x.type === 'aspect' ? `<span class="${ASP_CLS[x.asp]}">${g(SYM[x.p])}${g(x.sym)}${g(SYM[x.q])}</span>` : `<span class="dn">${g(SYM[x.body])}${x.rx ? '℞' : 'D'}</span>`;
+  const signName = (body, seg) => `${body} in ${seg.sign}`;
   function showMonth() {
     $('acTz').textContent = tzLabel();
     $('acMonthTxt').textContent = `${MONTHS[calM]} ${calY}`;
@@ -539,259 +385,157 @@
       // the grid also shows the end of last month and the start of next month (dimmed, with their events)
       const events = rangeEvents(calY, calM, 1 - first, nDays + tail);
       calDays = {};
-      let cells = '';
       for (let d = 1 - first; d <= nDays + tail; d++) {
         const [yy, mm, dd] = parts(isoOf(calY, calM, d));
         const info = dayInfo(yy, mm, dd, events);
         calDays[info.iso] = info;
-        cells += cellHtml(info, info.iso === today, info.iso === sel, d < 1 || d > nDays);
+        html += cellHtml(info, info.iso === today, info.iso === sel, d < 1 || d > nDays);
       }
-      html = sumHtml(calDays[isoOf(calY, calM, 1)]) + html + cells;
+      $('acSum').innerHTML = sumHtml(calDays[isoOf(calY, calM, 1)]);
     } catch (e) {
-      html += `<div class="ac-empty" style="grid-column:1/-1">Perhitungan gagal: ${esc(e.message)}</div>`;
+      $('acSum').innerHTML = `<span class="err">The calculation failed: ${esc(e.message)}</span>`;
     }
     $('acCal').innerHTML = html;
+    const now = $('acCal').querySelector('.sel') || $('acCal').querySelector('.today'), pane = $('acCal').parentElement;
+    pane.scrollTop = now ? now.offsetTop - $('acCal').offsetTop - 28 : 0;        // the week of the chosen day in view
   }
-  // Row above the grid: where Sun, Mercury and Venus stand and which planets are retrograde on
-  // the 1st (they change rarely, so the boxes show them only on the day they change).
+  // Line above the grid: where Sun, Mercury and Venus stand and which planets are retrograde on
+  // the 1st (they change rarely, so the days show them only when they change).
   function sumHtml(info) {
-    const chip = (cls, key, inner) => `<button type="button" class="cal-ev ${cls}" data-k="${key}">${inner}</button>`;
-    const signs = ['Sun', 'Mercury', 'Venus'].map(b => {
-      const nm = info.signs[b].map(sg => `${b} in ${sg.sign}`);
-      return chip('sg' + (nm.some(x => PROVEN[x]) ? ' pv' : ''), `sign:${b}`, `${g(SYM[b])}${info.signs[b].map(sg => zs(sg.sign)).join('›')}`);
-    }).join('');
-    const rx = info.rx.length ? chip('rx', 'rx', `℞ ${info.rx.map(b => g(SYM[b])).join('')}`) : '';
-    return `<div class="cal-sum" data-d="${info.iso}"><span>Awal bulan:</span>${signs}${rx}</div>`;
+    const signs = ['Sun', 'Mercury', 'Venus'].map(b =>
+      `<span class="ev${info.signs[b].some(sg => PROVEN[signName(b, sg)]) ? ' pv' : ''}">${g(SYM[b])}${info.signs[b].map(sg => zs(sg.sign)).join('›')}</span>`).join(' ');
+    return `On 1 ${MONTHS[calM]}: ${signs}${info.rx.length ? `, retrograde ${info.rx.map(b => g(SYM[b])).join(' ')}` : ''}`;
   }
-  // `out` = a date of the previous / next month filling the grid: dimmed; its info opens the
-  // popup as usual, a click anywhere else in the box moves to that month.
-  function cellHtml(info, isToday, isSel, out = false) {
+  // `out` = a date of the previous / next month filling the grid. data-k = the event of the day that a click opens.
+  function cellHtml(info, isToday, isSel, out) {
     const pv = nm => PROVEN[nm] ? ' pv' : '';
-    const chip = (cls, key, title, inner) =>
-      `<button type="button" class="cal-ev ${cls}" data-k="${key}" title="${esc(title)}">${inner}</button>`;
-    let evs = '';
-    for (const b of SIGN_BODIES) {
-      const segs = info.signs[b];
-      if (b !== 'Moon' && segs.length < 2) continue;   // Sun / Mercury / Venus: only on the day they change sign
-      const nm = segs.map(sg => `${b} in ${sg.sign}`);
-      const title = segs.map((sg, k) => `${b} in ${sg.sign}${whenOf(sg) ? ' ' + whenOf(sg) : ''}`).join(' · ');
-      evs += chip('sg' + (b === 'Moon' ? ' moon' : '') + (nm.some(x => PROVEN[x]) ? ' pv' : ''), `sign:${b}`, title,
-        `${g(SYM[b])}${segs.map(sg => zs(sg.sign)).join('›')}`);
-    }
-    info.evs.forEach((x, k) => {
-      evs += x.type === 'aspect'
-        ? chip('asp' + pv(x.name), `ev:${k}`, `${x.name} · ${hm(x.date)}`, `${g(SYM[x.p])}${g(x.sym)}${g(SYM[x.q])}<small>${hm(x.date)}</small>`)
-        : chip('st' + pv(x.name), `ev:${k}`, `${x.name} · ${hm(x.date)}`, `${g(SYM[x.body])}${x.rx ? '℞' : 'D'}<small>${hm(x.date)}</small>`);
-    });
-    const n = info.proven.length;
-    const dots = (n ? '<i class="dot pv"></i>' : '') + (info.evs.some(x => x.type === 'aspect') ? '<i class="dot asp"></i>' : '') +
-      (info.evs.some(x => x.type === 'station') ? '<i class="dot st"></i>' : '');
-    const cls = `${isToday ? ' today' : ''}${isSel ? ' sel' : ''}${out ? ' out' : ''}`;
-    return `<div class="cal-cell${cls}" data-d="${info.iso}"${out ? ` title="Buka ${MONTHS[info.m]} ${info.y}"` : ''}>
-      <div class="cal-top"><button type="button" class="cal-n" data-d="${info.iso}" title="Buka tanggal ini di atas">${info.d}</button>` +
-      (n ? `<button type="button" class="cal-pv" data-k="pv" title="${n} event dengan Bounce Prediction">★ ${n}</button>` : '') +
-      `</div><div class="cal-evs">${evs}</div><div class="cal-dots">${dots}</div></div>`;
+    const signs = SIGN_BODIES.filter(b => b === 'Moon' || info.signs[b].length > 1).map(b => {
+      const nm = info.signs[b].map(sg => signName(b, sg));
+      return `<span class="ev${nm.some(x => PROVEN[x]) ? ' pv' : ''}" data-k="${esc(nm.find(x => PROVEN[x]) || nm[0])}" title="${esc(info.signs[b].map(sg => `${signName(b, sg)} ${whenOf(sg)}`.trim()).join(', '))}">` +
+        `${g(SYM[b])}${info.signs[b].map(sg => zs(sg.sign)).join('›')}</span>`;
+    }).join(' ');
+    const evs = info.evs.map(x => `<span class="ev${pv(x.name)}" data-k="${esc(x.name)}" title="${esc(x.name)}, ${hm(x.date)}">${glyphs(x)} ${hm(x.date)}</span>`).join('');
+    const n = info.proven.length, shut = CLOSED.has(info.iso);
+    return `<div class="cal-cell${isToday ? ' today' : ''}${isSel ? ' sel' : ''}${out ? ' out' : ''}" role="button" tabindex="0" data-d="${info.iso}" ` +
+      `aria-label="${label(info.y, info.m, info.d)}, ${info.evs.length} aspects and stations, ${n} bounce predictions${shut ? ', BEI closed' : ''}">` +
+      `<div class="cal-top"><span class="cal-n">${info.d}</span><span>${signs}</span>${n ? `<span class="cal-pv">★ ${n}</span>` : ''}</div>` +
+      (shut ? '<div class="cal-shut">BEI closed</div>' : '') + `<div class="cal-evs">${evs}</div>` +
+      `<div class="cal-dots">${info.evs.map(x => `<i class="${x.type === 'station' ? 'st' : ''}"></i>`).slice(0, 5).join('')}</div></div>`;
   }
 
-  // ---- popup with the details of one info of a day
-  const modal = document.createElement('div');
-  modal.className = 'ac-modal'; modal.hidden = true;
-  modal.innerHTML = '<div class="ac-box" role="dialog" aria-modal="true"><button type="button" class="ac-x" aria-label="Tutup">×</button><div id="acModalBody"></div></div>';
-  page.appendChild(modal);
-  const closeModal = () => { modal.hidden = true; tipEl.hidden = true; tipFor = null; };
-  let modalIso = null, modalKey = null;
-  modal.addEventListener('click', e => {
-    if (e.target === modal || e.target.closest('.ac-x')) { closeModal(); return; }
-    const open = e.target.closest('.ag-open');
-    if (open) {
-      closeModal();
-      setDate(open.dataset.d);
-      page.querySelector('.ac-one').scrollIntoView({ behavior: 'smooth', block: 'start' });
-      return;
-    }
-    const k = e.target.closest('[data-k]');   // agenda rows and the "back" button
-    if (k) openModal(modalIso, k.dataset.k, modalKey === 'day');
-  });
-  document.addEventListener('keydown', e => { if (e.key === 'Escape' && !modal.hidden) closeModal(); });
-
-  const fmt = (v, nd = 1, sign = false) => v == null ? '–' : (sign && v > 0 ? '+' : '') + v.toFixed(nd);
-  const pct = (v, nd = 1) => v == null ? '–' : fmt(v, nd) + '%';
+  // ---------- the day ----------
+  const EVENT_TXT = { Conjunction: '0° apart', Sextile: '60° apart', Square: '90° apart', Trine: '120° apart', Opposition: '180° apart' };
+  const deg = l => `${Math.floor(l % 30)}° ${SIGNS[Math.floor(l / 30)]}`;
+  const num = (v, nd = 1, sign = false) => v == null ? '—' : (sign && v > 0 ? '+' : '') + CG.num(v, nd);
+  const pct = (v, nd = 1) => v == null ? '—' : num(v, nd) + '%';
   const codeChip = t => {
     const st = STOCKS.find(x => x.code === t);
-    return st ? `<div class="ac-chips em"><span class="t${st.tier}" data-s="${st.i}" data-h="">${esc(t)}</span></div>`
-              : `<b style="font-family:var(--mono)">${esc(t)}</b>`;
+    return st ? tickerChip(st, '', '') : `<b>${esc(t)}</b>`;
   };
   // "Bounce Prediction" table of one event: which tickers it moved, how often and which way.
-  // Container 1: every event of the chosen day that has Astro Tested Event rows, one table each.
-  function provenDayHtml(y, m, d) {
-    const info = dayInfo(y, m, d, rangeEvents(y, m, d, d));
-    if (!info.proven.length)
-      return '<div class="ac-empty">Tidak ada event pada tanggal ini yang tercatat di Astro Tested Event.</div>';
-    return info.proven.map(nm => provenHtml(nm, whenOfName(info, nm))).join('');
-  }
-  // Time label of an event of the day: exact time of an aspect / station, sign change time or "sepanjang hari".
-  function whenOfName(info, nm) {
-    const x = info.evs.find(e => e.name === nm);
-    if (x) return `exact ${hm(x.date)} ${tzLabel()}`;
-    const b = nm.split(' ')[0], seg = (info.signs[b] || []).find(sg => nm === `${b} in ${sg.sign}`);
-    return seg && whenOf(seg) ? `${whenOf(seg)} ${tzLabel()}` : 'sepanjang hari';
-  }
-  // full = always open (calendar popups); otherwise collapsed to one line (container 1).
-  function provenHtml(name, when = '', full = false) {
+  function provenHtml(name) {
     const rows = PROVEN[name];
-    if (!rows) return '';
+    if (!rows) return '<p class="mu sm">No ticker has a proven bounce for this event yet.</p>';
     const sign = rows[0].cat === 'In Sign';
-    const head = sign
-      ? '<tr><th>Ticker</th><th>Periode</th><th>% Trend berubah</th><th>Selama di rasi</th><th>Swing saat masuk</th></tr>'
-      : '<tr><th>Ticker</th><th>Sampel</th><th>% Swing</th><th>Kecenderungan</th><th>Lift</th></tr>';
+    const head = (sign ? ['Ticker', 'Periods', 'Trend changed', 'While in the sign', 'Swing on entry'] : ['Ticker', 'Samples', '% swing', 'Tendency', 'Lift'])
+      .map((h, i) => `<th${i === 1 || i === 2 || i === 4 ? ' class="r"' : ''}>${h}</th>`).join('');
     const body = rows.map(r => {
-      const note = r.note ? `<div class="pv-none">${esc(r.note)}</div>` : '';
+      const note = r.note ? `<div class="mu sm">${esc(r.note)}</div>` : '';
       if (sign) {
         const up = (r.up ?? 50) >= 50;
-        return `<tr><td>${codeChip(r.t)}${note}</td><td class="num">${fmt(r.per, 0)}</td><td class="num">${pct(r.tr)}</td>` +
-          `<td><span class="${up ? 'pv-up' : 'pv-down'}">${up ? '▲' : '▼'} naik ${fmt(r.up, 0)}% periode</span> · rata² ${fmt(r.chg, 2, true)}%</td>` +
-          `<td class="num">${pct(r.sw)}</td></tr>`;
+        return `<tr><td>${codeChip(r.t)}${note}</td><td class="r">${num(r.per, 0)}</td><td class="r">${pct(r.tr)}</td>` +
+          `<td><span class="${up ? 'up' : 'dn'}">${up ? '▲' : '▼'} up in ${num(r.up, 0)}%</span>, average ${num(r.chg, 2, true)}%</td><td class="r">${pct(r.sw)}</td></tr>`;
       }
       const low = (r.sl ?? 0) > (r.sh ?? 0);
-      const how = low
-        ? `<span class="pv-up">▲ jadi bottom ${fmt(r.sl, 0)}%</span> · lalu naik rata² ${fmt(r.ml, 1, true)}%`
-        : `<span class="pv-down">▼ jadi top ${fmt(r.sh, 0)}%</span> · lalu turun rata² ${fmt(r.mh, 1, true)}%`;
-      return `<tr><td>${codeChip(r.t)}${note}</td><td class="num">${fmt(r.n, 0)}</td><td class="num">${pct(r.sw)}</td><td>${how}</td><td class="num">${fmt(r.lift, 2)}×</td></tr>`;
+      const how = low ? `<span class="up">▲ low ${num(r.sl, 0)}%</span>, then ${num(r.ml, 1, true)}%`
+        : `<span class="dn">▼ high ${num(r.sh, 0)}%</span>, then ${num(r.mh, 1, true)}%`;
+      return `<tr><td>${codeChip(r.t)}${note}</td><td class="r">${num(r.n, 0)}</td><td class="r">${pct(r.sw)}</td><td>${how}</td><td class="r">${num(r.lift, 2)}×</td></tr>`;
     }).join('');
-    const expl = sign
-      ? '% Trend berubah = dari semua periode di rasi ini, berapa persen trend-nya berubah. Selama di rasi = Open hari pertama → Close hari terakhir.'
-      : '% Swing = seberapa sering ada swing high/low dalam ±1 hari dari event. Kecenderungan = swing yang paling sering (top/bottom) dan rata-rata gerak harga ke swing berikutnya. Lift = dibanding hari biasa.';
-    // collapsed: only "Bounce Prediction <event> <time>"; click to see the tickers
-    const title = `<span class="pv-t">★ Bounce Prediction</span> <b>${esc(name)}</b>${when ? ` <span class="pv-w">${esc(when)}</span>` : ''}`;
-    const inner = `<div class="pv-in"><table class="pv-tbl"><thead>${head}</thead><tbody>${body}</tbody></table>
-      <div class="ac-src" style="margin-top:6px">Dari Astro Tested Event (hasil backtest). ${expl}</div></div>`;
-    return full ? `<div class="pv-sec pv-full"><div class="pv-head">${title}</div>${inner}</div>`
-                : `<details class="pv-sec"><summary>${title}</summary>${inner}</details>`;
+    return `<table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>`;
   }
-  const noProven = names => names.some(nm => PROVEN[nm]) ? ''
-    : '<div class="pv-sec"><span class="pv-none">★ Bounce Prediction: belum ada ticker di Astro Tested Event yang terbukti untuk event ini.</span></div>';
-  const EVENT_TXT = { Conjunction: 'konjungsi (0°)', Sextile: 'sextile (60°)', Square: 'square (90°)', Trine: 'trine (120°)', Opposition: 'oposisi (180°)' };
-
-  const isPhone = () => matchMedia('(max-width:600px)').matches;
-  function agendaHtml(info) {
-    const row = (cls, key, s, txt, t) =>
-      `<button type="button" class="ag-row ${cls}" data-k="${key}"><span class="s">${s}</span><span>${txt}</span>${t ? `<span class="t">${t}</span>` : ''}</button>`;
-    const signs = SIGN_BODIES.map(b => {
-      const segs = info.signs[b], nm = segs.map(sg => `${b} in ${sg.sign}`);
-      return row(nm.some(x => PROVEN[x]) ? 'pv' : '', `sign:${b}`, `${g(SYM[b])}${segs.map(sg => zs(sg.sign)).join('›')}`,
-        `${b} in ${segs.map(sg => esc(sg.sign)).join(' → ')}`, segs.length > 1 ? hm(segs[0].to) : '');
-    }).join('');
-    const evs = info.evs.map((x, k) => x.type === 'aspect'
-      ? row(PROVEN[x.name] ? 'pv' : '', `ev:${k}`, `${g(SYM[x.p])}${g(x.sym)}${g(SYM[x.q])}`, esc(x.name), hm(x.date))
-      : row('st' + (PROVEN[x.name] ? ' pv' : ''), `ev:${k}`, `${g(SYM[x.body])}${x.rx ? '℞' : 'D'}`, esc(x.name), hm(x.date))).join('');
-    const rx = info.rx.length ? row('rx', 'rx', `℞`, `Sedang retrograde: ${info.rx.join(', ')}`, '') : '';
-    const pv = info.proven.length ? row('pv', 'pv', '★', `Bounce Prediction (${info.proven.length} event)`, '') : '';
-    return `<button type="button" class="ag-open" data-d="${info.iso}">Buka tanggal ini di atas</button>
-      <div class="ac-grp"><h3>Rasi</h3><div class="ag-list">${signs}</div></div>` +
-      (evs ? `<div class="ac-grp"><h3>Aspect &amp; station</h3><div class="ag-list">${evs}</div></div>` : '') +
-      (rx || pv ? `<div class="ac-grp"><h3>Lainnya</h3><div class="ag-list">${pv}${rx}</div></div>` : '');
+  const isOpen = {};          // event name -> opened or closed by hand on this day
+  function eventRow(name, sym, when, text) {
+    const rows = PROVEN[name];
+    return `<details class="er" data-k="${esc(name)}"${isOpen[name] ? ' open' : ''}><summary><span class="gg">${sym}</span><span class="nm">${esc(name)}</span>` +
+      (rows ? `<span class="au sm">★ ${rows.length} ticker${rows.length > 1 ? 's' : ''}</span>` : '') + `<span class="mu">${when}</span></summary>` +
+      `<div class="in"><p class="mu">${text}</p>${provenHtml(name)}</div></details>`;
   }
-
-  function openModal(iso, key, fromAgenda = false) {
-    const info = calDays[iso];
-    if (!info) return;
-    modalIso = iso; modalKey = key;
-    const day = `${label(info.y, info.m, info.d)} · ${WD[new Date(Date.UTC(info.y, info.m, info.d)).getUTCDay()]}`;
-    let title = '', when = day, body = '';
-    if (key.startsWith('sign:')) {
-      const b = key.slice(5), segs = info.signs[b];
-      title = `${g(SYM[b])} ${b} in ${segs.map(sg => esc(sg.sign)).join(' → ')}`;
-      when += segs.length > 1 ? ` · pindah rasi ${hm(segs[0].to)} ${tzLabel()}` : '';
-      if (b === 'Moon') body = `<div class="ac-items">${moonCards(info.t0, info.t1).map(c => c.html).join('')}</div>`;
-      else if (b === 'Sun') body = `<div class="ac-items">${sunCards(info.t0, info.t1).map(c => c.html).join('')}</div>`;
-      else {
-        const items = entriesFor(info.y, info.m, info.d).filter(e => e.rule.planet === b);
-        body = items.length ? `<div class="ac-items">${items.map(itemHtml).join('')}</div>`
-          : `<div class="ac-empty">${b} in ${segs.map(sg => esc(sg.sign)).join(' / ')} tidak tercatat di sheet Planet in Sign.</div>`;
+  function eventsHtml(info) {
+    const at = (b, date) => { const t = A.MakeTime(date); return `${b} ${deg(lon(b, t))}${retro(b, t) ? ' ℞' : ''}`; };
+    const evs = info.evs.map(x => eventRow(x.name, glyphs(x), hm(x.date), x.type === 'aspect'
+      ? `${EVENT_TXT[x.asp]}: ${at(x.p, x.date)}, ${at(x.q, x.date)}.`
+      : `Stops and ${x.rx ? 'starts to move backwards' : 'moves forwards again'} at ${deg(lon(x.body, A.MakeTime(x.date)))}.` +
+        (x.body === 'Mercury' && x.rx ? ' Gold (Emas) benefits while Mercury is retrograde.' : ''))).join('');
+    const signs = SIGN_BODIES.flatMap(b => info.signs[b].map(sg => eventRow(signName(b, sg), `${g(SYM[b])}${zs(sg.sign)}`, whenOf(sg) || 'all day',
+      'What this sign favours is under Signs and tickers.'))).join('');
+    const mid = A.MakeTime(new Date(info.t0.date.getTime() + DAY / 2));
+    const rx = info.rx.map(b => `${b} (${deg(lon(b, mid))})`).join(', ');
+    return (evs || '<p class="mu ws-pad">No aspect or station on this day.</p>') + signs +
+      `<div class="ws-pad"><p class="ws-note"><span class="au">℞</span> Retrograde: ${rx || 'none'}.${info.rx.includes('Mercury') ? ' Gold (Emas) benefits for the whole Mercury retrograde.' : ''}</p>` +
+      `<p class="ws-note">Times are ${tzLabel()}. ★ lists the tickers whose own backtest passed (Astro Tested Event). % swing: how often a high or low falls within ±1 day of the event. Tendency: the usual kind of
+        swing and the average move to the next one. Lift compares with an ordinary day. For a sign: "Trend changed" counts the periods whose trend changed, and "While in the sign" runs from the Open of the first day to the Close of the last.</p></div>`;
+  }
+  let shownIso = '';
+  // open: the event to open; without it the first proven event of a new day opens
+  function showDay(open) {
+    const v = $('acDate').value || todayIso(), [y, m, d] = parts(v);
+    $('acDateTxt').textContent = label(y, m, d);
+    try {
+      const info = calDays[v] || dayInfo(y, m, d, rangeEvents(y, m, d, d));
+      if (v !== shownIso) {
+        for (const k in isOpen) delete isOpen[k];
+        const first = info.evs.map(x => x.name).find(n => PROVEN[n]) || info.proven[0];
+        if (first && !open) isOpen[first] = true;
       }
-      const names = segs.map(sg => `${b} in ${sg.sign}`);
-      body += `<div class="ac-grp">${names.map(nm => provenHtml(nm, whenOfName(info, nm), true)).join('')}${noProven(names)}</div>`;
-    } else if (key.startsWith('ev:')) {
-      const x = info.evs[+key.slice(3)];
-      if (x.type === 'aspect') {
-        title = `${g(SYM[x.p])}${g(x.sym)}${g(SYM[x.q])} ${esc(x.name)}`;
-        const lp = lon(x.p, A.MakeTime(x.date)), lq = lon(x.q, A.MakeTime(x.date));
-        const pos = (b, l) => `${b} ${Math.floor(l % 30)}° ${SIGNS[Math.floor(l / 30)]}${retro(b, A.MakeTime(x.date)) ? ' ℞' : ''}`;
-        body = `<div class="ac-item"><div class="ac-head">${esc(x.p)} dan ${esc(x.q)} membentuk ${EVENT_TXT[x.asp]}.</div>
-          <div class="ac-note">Posisi saat exact: ${esc(pos(x.p, lp))} · ${esc(pos(x.q, lq))}</div></div>`;
-      } else {
-        title = `${g(SYM[x.body])}${x.rx ? '℞' : 'D'} ${esc(x.name)}`;
-        const l = lon(x.body, A.MakeTime(x.date));
-        body = `<div class="ac-item"><div class="ac-head">${esc(x.body)} ${x.rx ? 'berhenti lalu mulai bergerak mundur (retrograde)' : 'berhenti lalu kembali bergerak maju (direct)'}
-          di ${Math.floor(l % 30)}° ${SIGNS[Math.floor(l / 30)]}.</div>` +
-          (x.body === 'Mercury' && x.rx ? '<div class="ac-note">Selama Mercury retrograde, <span class="ac-key gold">Emas</span> ikut diuntungkan.</div>' : '') + '</div>';
-      }
-      when += ` · exact ${hm(x.date)} ${tzLabel()}`;
-      body += `<div class="ac-grp">${provenHtml(x.name, whenOfName(info, x.name), true)}${noProven([x.name])}</div>`;
-    } else if (key === 'rx') {
-      title = '℞ Sedang retrograde';
-      const mid = A.MakeTime(new Date(info.t0.date.getTime() + DAY / 2));
-      body = `<div class="ac-items">${info.rx.map(b => {
-        const l = lon(b, mid);
-        return `<div class="ac-item"><div class="ac-head"><span class="sym">${g(SYM[b])}</span><b>${b}</b> <span class="rx">℞</span> in <b>${SIGNS[Math.floor(l / 30)]}</b> <span class="when">${Math.floor(l % 30)}°</span></div>` +
-          (b === 'Mercury' ? '<div class="ac-note"><span class="ac-key gold">Emas</span> ikut diuntungkan sepanjang Mercury retrograde.</div>' : '') + '</div>';
-      }).join('')}</div>`;
-    } else if (key === 'pv') {
-      title = `★ Bounce Prediction (${info.proven.length} event)`;
-      body = info.proven.map(nm => provenHtml(nm, whenOfName(info, nm), true)).join('');
-    } else if (key === 'day') {
-      title = 'Agenda';
-      body = agendaHtml(info);
-    }
-    const back = fromAgenda && key !== 'day' ? '<button type="button" class="ag-back" data-k="day">‹ Kembali ke agenda</button>' : '';
-    $('acModalBody').innerHTML = `${back}<h2>${title}</h2><div class="ac-when">${when}</div>${body}`;
-    modal.hidden = false;
-    modal.scrollTop = 0;
+      if (open) isOpen[open] = true;
+      $('acStars').textContent = info.proven.length ? `★ ${info.proven.length}` : '';
+      $('acEvents').innerHTML = eventsHtml(info);
+      $('acSigns').innerHTML = signsHtml(y, m, d);
+    } catch (e) { $('acEvents').innerHTML = `<p class="err ws-pad">The calculation failed: ${esc(e.message)}</p>`; }
+    if (v !== shownIso) { $('acEvents').scrollTop = 0; $('acSigns').scrollTop = 0; }
+    shownIso = v;
+    document.querySelectorAll('.cal-cell').forEach(el => el.classList.toggle('sel', el.dataset.d === v));
+    try { sessionStorage.setItem('cg.cursor', JSON.stringify({ view: 'calendar', d: v })); } catch (e) {}   // a line on the chart
+    const row = open && [...$('acEvents').querySelectorAll('.er')].find(x => x.dataset.k === open);
+    if (row) { setTab(0); row.scrollIntoView({ block: 'nearest' }); }
   }
-
-  function setDate(iso) {
+  function setDate(iso, open) {
     $('acDate').value = iso;
-    showOne();
-    page.querySelectorAll('.cal-cell').forEach(el => el.classList.toggle('sel', el.dataset.d === iso));
+    const [y, m] = parts(iso);
+    if (y !== calY || m !== calM) { calY = y; calM = m; showMonth(); }
+    showDay(open);
+  }
+  function setTab(i) {
+    document.querySelectorAll('#acTabs button').forEach((b, k) => b.setAttribute('aria-selected', k === i));
+    $('acEvents').hidden = i !== 0; $('acSigns').hidden = i !== 1;
   }
 
-  page.querySelectorAll('.ac-step').forEach(b => b.addEventListener('click', () => {
+  const side = document.querySelector('.ws-side[data-page=calendar]'), under = document.querySelector('.ws-under[data-page=calendar]');
+  $('acTabs').addEventListener('click', e => { const b = e.target.closest('button'); if (b) setTab(+b.dataset.t); });
+  $('acEvents').addEventListener('toggle', e => { if (e.target.dataset.k) isOpen[e.target.dataset.k] = e.target.open; }, true);
+  side.querySelectorAll('[data-step]').forEach(b => b.addEventListener('click', () => {
     const [y, m, d] = parts($('acDate').value || todayIso());
     setDate(isoOf(y, m, d + +b.dataset.step));
   }));
-  $('acDateBtn').addEventListener('click', () => { try { $('acDate').showPicker(); } catch (e) { $('acDate').focus(); } });
-  $('acDate').addEventListener('change', showOne);
-  page.addEventListener('click', e => {
-    const b = e.target.closest('.ac-more');
-    if (!b) return;
-    const rest = b.previousElementSibling, open = rest.hidden;
-    rest.hidden = !open;
-    b.textContent = open ? 'Sembunyikan' : `+${rest.children.length} lainnya`;
-  });
-  $('acCal').addEventListener('click', e => {
+  const choose = id => { try { $(id).showPicker(); } catch (e) { $(id).focus(); } };
+  $('acDateBtn').addEventListener('click', () => choose('acDate'));
+  $('acDate').addEventListener('change', () => setDate($('acDate').value || todayIso()));
+  $('acToday').addEventListener('click', () => setDate(todayIso()));
+  function openCell(e) {
     const cell = e.target.closest('.cal-cell');
-    if (isPhone() && cell && !cell.classList.contains('out')) { openModal(cell.dataset.d, 'day'); return; }   // phone: day agenda
+    if (!cell) return;
     const k = e.target.closest('[data-k]');
-    if (k) { openModal(k.closest('[data-d]').dataset.d, k.dataset.k); return; }
-    const out = e.target.closest('.cal-cell.out');
-    if (out) {
-      [calY, calM] = parts(out.dataset.d);
-      showMonth();
-      return;
-    }
-    const n = e.target.closest('.cal-n');
-    if (n) {
-      setDate(n.dataset.d);
-      page.querySelector('.ac-one').scrollIntoView({ behavior: 'smooth', block: 'start' });
-      return;
-    }
-  });
-  page.querySelectorAll('[data-mstep]').forEach(b => b.addEventListener('click', () => {
+    setDate(cell.dataset.d, k ? k.dataset.k : '');
+    if (document.documentElement.classList.contains('narrow')) side.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+  $('acCal').addEventListener('click', openCell);
+  $('acCal').addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('.cal-cell')) { e.preventDefault(); openCell(e); } });
+  under.querySelectorAll('[data-mstep]').forEach(b => b.addEventListener('click', () => {
     const t = new Date(Date.UTC(calY, calM + +b.dataset.mstep, 1));
     calY = t.getUTCFullYear(); calM = t.getUTCMonth();
     showMonth();
   }));
-  $('acMonthBtn').addEventListener('click', () => { try { $('acMonth').showPicker(); } catch (e) { $('acMonth').focus(); } });
+  $('acMonthBtn').addEventListener('click', () => choose('acMonth'));
   $('acMonth').addEventListener('change', () => {
     const v = $('acMonth').value;
     if (!/^\d{4}-\d{2}$/.test(v)) return;
@@ -799,13 +543,12 @@
     showMonth();
   });
 
-  // ---- hover bubble on an Emiten chip: code, all its tags, boosted tags, liquidity tier, trend
-  const TIER_BG = { A: '#CFE2FA', B: '#D2F0D7', C: '#FBF0B8', D: '#F9D3D3' };
-  const TIER_TXT = { A: 'paling likuid', B: 'likuid', C: 'cukup likuid', D: 'kurang likuid' };
-  const TREND = { Uptrend: ['t-up', '▲ Uptrend'], Downtrend: ['t-down', '▼ Downtrend'], Sideways: ['t-side', '▬ Sideways'], Transition: ['t-trans', '⇄ Transition'], '': ['t-none', 'Tanpa trend'] };
+  // ---- hover bubble on a ticker: code, all its tags, boosted tags, liquidity tier, trend
+  const TIER_TXT = { A: 'most liquid', B: 'liquid', C: 'fairly liquid', D: 'less liquid' };
+  const TREND = { Uptrend: ['up', '▲ Uptrend'], Downtrend: ['dn', '▼ Downtrend'], Sideways: ['au', '▬ Sideways'], Transition: ['tl', '⇄ Transition'], '': ['mu', 'No trend'] };
   const dmy = iso => iso ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(2, 4)}` : '';
   const tipEl = document.createElement('div');
-  tipEl.className = 'ac-tip'; tipEl.hidden = true;
+  tipEl.className = 'tip'; tipEl.hidden = true;
   document.body.appendChild(tipEl);
   function tipHtml(chip) {
     const st = STOCKS[+chip.dataset.s];
@@ -814,40 +557,45 @@
     const boosted = st.tags.filter(t => lv.has(t.toLowerCase()));
     const tr = TRENDS[st.code];
     let trend;
-    if (!tr) trend = '<span class="s">Belum ada data trend di Tag DB (diperbarui setiap hari 16.10 WIB).</span>';
-    else if (!tr.trend) trend = '<span class="s">Belum ada data harga untuk menghitung trend.</span>';
+    if (!tr) trend = '<span class="mu">Not in Tag DB yet (updated every day at 16:10 WIB).</span>';
+    else if (!tr.trend) trend = '<span class="mu">No price data to work out a trend.</span>';
     else {
       const [c, t] = TREND[tr.trend] || TREND[''];
-      trend = `<span class="tr ${c}">${t}</span>` + (tr.since ? ` <span class="s">sejak ${dmy(tr.since)}</span>` : '') +
-              `<div class="s">Data harga s/d ${dmy(tr.last)}${tr.updated ? ` · diperbarui ${dmy(tr.updated)} ${esc(tr.updated.slice(11, 16))}` : ''}</div>`;
+      trend = `<b class="${c}">${t}</b>` + (tr.since ? ` <span class="mu">since ${dmy(tr.since)}</span>` : '') +
+              `<div class="mu">Prices until ${dmy(tr.last)}${tr.updated ? `, updated ${dmy(tr.updated)} ${esc(tr.updated.slice(11, 16))}` : ''}</div>`;
     }
-    return `<div class="c">${esc(st.code)}</div><div class="n">${esc(st.name)}</div>` +
-      `<div class="l">Tag emiten</div><div class="tg">${st.tags.map(t => `<b class="${lv.has(t.toLowerCase()) ? cls(lv.get(t.toLowerCase())) : ''}">${esc(t)}</b>`).join('')}</div>` +
-      `<div class="l">Tag yang sedang boost</div><div class="tg">${boosted.map(t => `<b class="${cls(lv.get(t.toLowerCase()))}">${esc(t)}</b>`).join('')}</div>` +
-      `<div class="l">Likuiditas</div><div><span class="tier" style="background:${TIER_BG[st.tier] || '#ddd'}">Tier ${esc(st.tier)}</span> <span class="s">${TIER_TXT[st.tier] || ''}</span></div>` +
-      `<div class="l">Trend saat ini</div><div>${trend}</div>` +
-      `<div class="s" style="margin-top:7px">Klik untuk unduh seluruh data harga ${esc(st.code)} dan jalankan Backtest.</div>`;
+    return `<b>${esc(st.code)}</b> <span class="mu">${esc(st.name)}</span>` +
+      `<div class="l">Tags</div><div class="tg">${st.tags.map(t => `<b class="${lv.has(t.toLowerCase()) ? cls(lv.get(t.toLowerCase())) : ''}">${esc(t)}</b>`).join('')}</div>` +
+      (boosted.length ? `<div class="l">Favoured now</div><div class="tg">${boosted.map(t => `<b class="${cls(lv.get(t.toLowerCase()))}">${esc(t)}</b>`).join('')}</div>` : '') +
+      `<div class="l">Liquidity</div><div>Tier ${esc(st.tier)} <span class="mu">${TIER_TXT[st.tier] || ''}</span></div>` +
+      `<div class="l">Trend now</div><div>${trend}</div>` +
+      `<div class="mu" style="margin-top:7px">Click to load all prices of ${esc(st.code)} and run Event Backtest.</div>`;
   }
   function placeTip(e) {
-    const pad = 14, w = tipEl.offsetWidth, h = tipEl.offsetHeight;
-    let x = e.clientX + pad, y = e.clientY + pad;
-    if (x + w > innerWidth - 8) x = e.clientX - w - pad;
-    if (y + h > innerHeight - 8) y = e.clientY - h - pad;
-    tipEl.style.left = Math.max(8, x) + 'px'; tipEl.style.top = Math.max(8, y) + 'px';
+    const gap = 14, w = tipEl.offsetWidth, h = tipEl.offsetHeight;
+    let x = e.clientX + gap, y = e.clientY + gap;
+    if (x + w > innerWidth - 8) x = e.clientX - w - gap;
+    if (y + h > innerHeight - 8) y = e.clientY - h - gap;
+    x = Math.max(8, x); y = Math.max(8, y);
+    // the chart covers its own corner of this page: stay beside it or below it
+    const u = under.getBoundingClientRect();
+    if (x < u.right && y < u.top && !document.documentElement.classList.contains('narrow')) { if (innerWidth - u.right >= w + 8) x = u.right + 4; else y = u.top + 4; }
+    tipEl.style.left = x + 'px'; tipEl.style.top = y + 'px';
   }
   let tipFor = null;
-  page.addEventListener('mousemove', e => {
-    const chip = e.target.closest('.ac-chips.em span[data-s]');
-    if (!chip) { if (tipFor) { tipEl.hidden = true; tipFor = null; } return; }
+  const noTip = () => { tipEl.hidden = true; tipFor = null; };
+  document.addEventListener('mousemove', e => {
+    const chip = e.target.closest('.tk[data-s]');
+    if (!chip) { if (tipFor) noTip(); return; }
     if (chip !== tipFor) { tipFor = chip; tipEl.innerHTML = tipHtml(chip); tipEl.hidden = false; }
     placeTip(e);
   });
-  page.addEventListener('mouseleave', () => { tipEl.hidden = true; tipFor = null; });
-  window.addEventListener('scroll', () => { tipEl.hidden = true; tipFor = null; }, true);
+  document.addEventListener('mouseleave', noTip);
+  window.addEventListener('scroll', noTip, true);
 
-  // ---- click on an Emiten chip: ChronoGaze downloads that stock's full price history,
-  // loads it in the chart and opens Astronomy · Backtest with a run. The page talks to
-  // Streamlit through a hidden text input in the sidebar (same origin as this iframe):
+  // ---- click on a ticker: ChronoGaze downloads that stock's full price history,
+  // loads it in the chart and opens Event Backtest with a run. The page talks to
+  // Streamlit through a hidden text input (same origin as this iframe):
   // it writes "CODE|nonce" and presses Enter.
   function sendToApp(code) {
     let doc;
@@ -860,13 +608,19 @@
     inp.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true }));
     return true;
   }
-  page.addEventListener('click', e => {
-    const chip = e.target.closest('.ac-chips.em span[data-s]');
+  side.addEventListener('click', e => {
+    const more = e.target.closest('.more');
+    if (more) {
+      const rest = more.previousElementSibling, open = rest.hidden;
+      rest.hidden = !open;
+      more.textContent = open ? 'Show fewer' : `+${more.dataset.n} more`;
+      return;
+    }
+    const chip = e.target.closest('.tk[data-s]');
     if (!chip) return;
-    const code = STOCKS[+chip.dataset.s].code;
-    tipEl.hidden = true; tipFor = null;
-    if (sendToApp(code)) {
-      page.querySelectorAll('.ac-chips.em span.busy').forEach(x => x.classList.remove('busy'));
+    noTip();
+    if (sendToApp(STOCKS[+chip.dataset.s].code)) {
+      side.querySelectorAll('.tk.busy').forEach(x => x.classList.remove('busy'));
       chip.classList.add('busy');
     }
   });
@@ -874,5 +628,5 @@
   $('acDate').value = todayIso();
   [calY, calM] = parts(todayIso());
   showMonth();
-  showOne();
+  showDay();
 })();

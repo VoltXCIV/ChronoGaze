@@ -219,7 +219,7 @@ def run_universe(trigger: str = "manual", tag_db: Path = TAG_DB_PATH, data_dir: 
     and PermissionError when the workbook is open in Excel (the progress then holds the error)."""
     now = now or (lambda: pd.Timestamp.now("UTC").tz_localize(None) + pd.Timedelta(hours=7))
     if not _lock.acquire(blocking=False):
-        raise RuntimeError("Universe Backtest sedang berjalan.")
+        raise RuntimeError("A Universe Backtest is already running.")
     try:
         stamp = now().strftime("%Y-%m-%d %H:%M")
         files = file_tags(tag_db)
@@ -253,7 +253,7 @@ def run_universe(trigger: str = "manual", tag_db: Path = TAG_DB_PATH, data_dir: 
             tested.add(e["ticker"])
             if i % SAVE_EVERY == 0:
                 flush()
-        _progress.update(done=len(files), current="menyimpan…")
+        _progress.update(done=len(files), current="saving…")
         tags = {e["ticker"]: e["tags"] for e in files.values()}
         sheets = {EVENT_SHEET: pool(parts["event"], tags, ["event", "kind"], EVENT_SUMS),
                   SIGN_SHEET: pool(parts["sign"], tags, ["planet", "sign"], SIGN_SUMS),
@@ -267,7 +267,7 @@ def run_universe(trigger: str = "manual", tag_db: Path = TAG_DB_PATH, data_dir: 
         _progress.update(running=False, last=summary)
         return summary
     except Exception as exc:
-        _progress.update(running=False, error=("Tutup Astro Tested Event.xlsx di Excel lalu jalankan lagi."
+        _progress.update(running=False, error=("Close Astro Tested Event.xlsx in Excel and run again."
                                                if isinstance(exc, PermissionError) else str(exc)))
         raise
     finally:

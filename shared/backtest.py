@@ -447,7 +447,7 @@ def run_backtest(tagged: pd.DataFrame, start, end, window: int = 1, threshold: f
     start, end = pd.Timestamp(start).normalize(), pd.Timestamp(end).normalize()
     data = tagged[(tagged["Date"] >= start) & (tagged["Date"] < end + pd.Timedelta(days=1))].reset_index(drop=True)
     if len(data) < 5:
-        raise ValueError("rentang tanggal terlalu pendek (butuh minimal 5 bar)")
+        raise ValueError("the date range is too short (at least 5 bars are needed)")
     eph = eph if eph is not None else load_ephemeris()
     events = find_events(eph, start, end)
     cal = _calendar(data, tf)

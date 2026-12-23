@@ -67,7 +67,7 @@ def _walk_steps(tagged: pd.DataFrame, history: int) -> tuple[list, list]:
         if len(same) >= 2:
             steps.append((pts[s][0], pts[s + 1][0], kind, np.array(same), pts[s - 1][0]))
     if not steps:
-        raise ValueError("Swing terlalu sedikit untuk backtest (butuh minimal 2 swing high dan 2 swing low).")
+        raise ValueError("Too few swings for a backtest (at least 2 swing highs and 2 swing lows are needed).")
     return pts, steps
 
 
@@ -246,7 +246,7 @@ def run_tg_backtest(tagged: pd.DataFrame, history: int = HISTORY) -> dict:
         options.append({"tw": tw, "top1": top1, "topn": topn, "steps": len(steps)})
     usable = [o for o in options if fits[o["tw"]]]
     if not usable:
-        raise ValueError("Belum ada proyeksi yang kena swing berikutnya; swing terlalu sedikit untuk backtest.")
+        raise ValueError("No projection has met a later swing yet; there are too few swings for a backtest.")
     tw = max(usable, key=lambda o: (o["topn"], o["top1"], -TOL_OPTIONS.index(o["tw"])))["tw"]
     fit = fits[tw]
 

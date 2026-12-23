@@ -42,7 +42,7 @@ def test_another_process_running(tmp_path):
     import os
     p = _paths(tmp_path)
     p["lock_path"].write_text(str(os.getpid()))
-    with pytest.raises(RuntimeError, match="proses lain"):
+    with pytest.raises(RuntimeError, match="another process"):
         ic.collect("tes", {}, _load, **p)
 
 

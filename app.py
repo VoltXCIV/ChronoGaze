@@ -7,6 +7,8 @@ interactive candlestick chart drawn with TradingView's open-source Lightweight
 Charts library, with the Time Geometry and Astronomy tools below it.
 """
 import json
+import re
+from collections.abc import Sequence
 from contextlib import contextmanager
 import uuid
 from html import escape as html_escape
@@ -21,7 +23,7 @@ from shared.activity_log import distinct as log_distinct, log_event, now_wib, re
 from shared.auth import (MIN_PASSWORD, ROLE_ADMIN, ROLE_USER, ROLE_VIP, ROLES, client_ip, create_account,
                          is_admin, load_devices, load_users, logout, require_login, reset_device, role_of, roles_of,
                          set_device_lock, set_role, update_account)
-from shared import astro_tested, universe
+from shared import astro_tested, english, universe
 from shared import combo_backtest, combo_search
 from shared.chart_focus import bar_spans, event_spans
 from shared.backtest import (DB_PATH as BACKTEST_DB, KIND_ASPECT, NEXT_MIN_PCT, SIGN_BODIES, SIGNS, TZ_MT5, WIB_OFFSET,
@@ -29,7 +31,7 @@ from shared.backtest import (DB_PATH as BACKTEST_DB, KIND_ASPECT, NEXT_MIN_PCT, 
                              times_to_wib)
 from shared.csv_loader import load_ohlc_csv
 from shared.ephemeris import DB_PATH as EPHEMERIS_DB, load_ephemeris
-from shared.candle_calendar import (PATTERN_DAYS as CANDLE_PATTERN_DAYS, future_candles, future_count, is_intraday,
+from shared.candle_calendar import (future_candles, future_count, is_intraday,
                                     timeline as candle_timeline)
 from shared.market_holidays import (holidays_version, load_ihsg_holidays, parse_dates, save_ihsg_holidays, trades_on_weekends,
                                     trading_bars)
@@ -53,7 +55,8 @@ from shared.trend_update import (RETRY_MINUTES as TREND_RETRY, SCHEDULE as TREND
                                  update_trends as trend_update_run)
 from shared.tickers import DEFAULT_TICKER, find_ticker, ticker_list
 from shared.version import version_label
-from shared.theme import APP_CSS, CSS_VARS, FONT_LINK, RAISED, TOKENS, page_css
+from shared import parts, sky, table, workspace
+from shared.theme import APP_CSS, CSS_VARS, FONT_LINK, TOKENS, page_css
 from shared.swing_detector import (TAG_SWING_HIGH, TAG_SWING_LOW, denoised_swings, mother_candle_mask,
                                    swing_moves, tag_bars)
 
@@ -69,104 +72,14 @@ TOOL_HEIGHT = 1100
 TABLE_MAX_ROWS = 20_000      # rows of the data table under the chart (Styler limit)
 TIME_GEOMETRY_PAGE = TOOLS[0][1]
 ASTRONOMY_PAGE = TOOLS[1][1]
-# Small scripts added to the Astronomy page (the page file itself is unchanged).
+# Scripts added to the Astronomy page: the date fields on every view, the rest on the view they are for.
 ASTRO_PATCH_DATES = (ASTRONOMY_PAGE.parent / "patch_dates.js").read_text(encoding="utf-8")
 ASTRO_PATCH_MOON_SECTORS = (ASTRONOMY_PAGE.parent / "patch_moon_sectors.js").read_text(encoding="utf-8")
 ASTRO_PATCH_RETROGRADE = (ASTRONOMY_PAGE.parent / "patch_retrograde.js").read_text(encoding="utf-8")
 ASTRO_PATCH_ASPECT_CALENDAR = (ASTRONOMY_PAGE.parent / "patch_aspect_calendar.js").read_text(encoding="utf-8")
-# Seeker: call the two pickers "Planet A" / "Planet B" instead of "Point A" / "Point B".
-SEEKER_LABELS_JS = ("<script>[['skA','Planet A'],['skB','Planet B']].forEach(([id,t])=>{"
-                    "const l=document.querySelector('label[for='+id+']');if(l)l.textContent=t;});</script>")
-
-# The Astronomy page is shown once per sub-tab, each time trimmed by CSS to one job.
-# The calculations still run in full; only what is displayed changes.
-_ASTRO_COMMON_CSS = """
-[hidden] { display:none !important; }  /* the artifact wrapper used to supply this */
-.side, footer { display:none !important; }
-.shell { grid-template-columns:1fr !important; }
-"""
-ASTRO_VIEWS = [
-    ("Calendar", "calendar", 1100, _ASTRO_COMMON_CSS + """
-#page-calculator, #page-seeker { display:none !important; }
-"""),
-    ("Aspect Seeker", "seeker", 900, _ASTRO_COMMON_CSS),
-    ("Retrograde", "retrograde", 900, _ASTRO_COMMON_CSS + """
-#page-calculator, #page-seeker { display:none !important; }
-"""),
-    ("Event Backtest", "backtest", 0, ""),   # native Streamlit, see render_backtest()
-    ("Combo Backtest", "combo", 0, ""),   # native, see render_combo()
-    ("Universe Backtest", "universe", 0, ""),     # native: the administrator's last Universe Backtest
-    ("Sky Calculator", "calculator", 1100, _ASTRO_COMMON_CSS + """
-#page-calculator > header, .hero,
-section.panel:has(#planets), section.panel:has(#timeInfo) { display:none !important; }
-.grid2 { grid-template-columns:1fr !important; }
-/* natal chart: keep only the Aspects table (and the minor-aspects toggle) */
-#horo > .sec-head, #horo .field:has(#hsys), #transitBtn, #horo .horo-grid,
-#horo > div:has(#placements), #transitWrap, #horoNote { display:none !important; }
-#horo::before { content:"Aspects"; font-family:var(--serif); font-size:26px; line-height:1.15; }
-/* order: moon phases, upcoming events, input, aspects */
-#page-calculator > .grid2 { order:1; }
-#page-calculator > section.panel:has(#events) { order:2; }
-#page-calculator > #ctl { order:3; position:static; }
-#page-calculator > #horo { order:4; }
-"""),
-]
-
-
-# Seeker: extra column telling whether a swing formed within ±1 calendar day of
-# each exact aspect date, and the move from that swing to the next one.
-# __SWINGS__ is replaced by the JSON from seeker_swing_payload() (or null).
-SEEKER_SWING_JS = r"""
-<style>
-.sg-hi{color:var(--accent);font-weight:700}.sg-lo{color:#2196f3;font-weight:700}
-.sg-none{color:var(--muted)}td.sg-col{font-family:var(--sans);white-space:nowrap}
-</style>
-<script>
-(function(){
-const SG = __SWINGS__;
-const MON = {Jan:0,Feb:1,Mar:2,Apr:3,May:4,Jun:5,Jul:6,Aug:7,Sep:8,Oct:9,Nov:10,Dec:11};
-const MNAME = Object.keys(MON);
-const tbl = document.getElementById('seekResults');
-const iso = (y,m,d) => new Date(Date.UTC(y,m,d)).toISOString().slice(0,10);
-const num = (x,dg) => x.toLocaleString('id-ID',{maximumFractionDigits:dg});
-const short = s => { const p=s.split('-'); return +p[2]+' '+MNAME[+p[1]-1]; };
-function describe(e){
-  const hi = e.type==='SH';
-  const head = `<span class="${hi?'sg-hi':'sg-lo'}">${hi?'^':'v'}</span> ${short(e.date)}`;
-  if(e.next_price==null) return head+` · <span class="sg-none">swing ${hi?'low':'high'} berikutnya belum terbentuk</span>`;
-  const sign = e.change>=0?'+':'−';
-  return head+` <b>${sign}${num(Math.abs(e.pct),2)}%</b> (${sign}${num(Math.abs(e.change),2)}) · ${e.bars} bar`;
-}
-function cellFor(y,m,d){
-  if(!SG) return '<span class="sg-none">No Data</span>';
-  const lo = iso(y,m,d-1), hi = iso(y,m,d+1);
-  const hits = SG.moves.filter(e => e.date>=lo && e.date<=hi);
-  if(hits.length) return hits.map(describe).join('<br>');
-  const covered = lo>=SG.first && hi<=SG.known_until;
-  return `<span class="sg-none">${covered?'No Effect':'No Data'}</span>`;
-}
-function decorate(){
-  const head = tbl.querySelector('thead tr');
-  if(!head || head.querySelector('.sg-col')) return;
-  // placed right after Date and Time so it is visible without scrolling sideways
-  head.cells[1].insertAdjacentHTML('afterend',
-    `<th class="l sg-col">Swing ±1 hari${SG?' · '+SG.name:''}</th>`);
-  tbl.querySelectorAll('tbody tr').forEach(tr => {
-    if(tr.cells.length < 2) return;   // "no aspect found" message row
-    const m = tr.cells[0].textContent.match(/(\d{1,2}) ([A-Z][a-z]{2}) (\d{4})/);
-    const html = m && (m[2] in MON) ? cellFor(+m[3], MON[m[2]], +m[1]) : '—';
-    tr.cells[1].insertAdjacentHTML('afterend', `<td class="l sg-col">${html}</td>`);
-  });
-  // column order: ... Swing | Planet A | Aspect | Planet B ... (the page puts Aspect first)
-  tbl.querySelectorAll('tr').forEach(tr => {
-    if(tr.cells.length > 4) tr.insertBefore(tr.cells[4], tr.cells[3]);
-  });
-}
-new MutationObserver(decorate).observe(tbl, {childList:true});
-decorate();
-})();
-</script>
-"""
+# Name and view of the pages of the Astronomy group, in the order of the menu.
+ASTRO_VIEWS = [("Calendar", "calendar"), ("Aspect Seeker", "seeker"), ("Retrograde", "retrograde"), ("Event Backtest", "backtest"),
+               ("Combo Backtest", "combo"), ("Universe Backtest", "universe"), ("Sky Calculator", "calculator")]
 
 
 def seeker_swing_payload() -> dict | None:
@@ -232,33 +145,41 @@ def proven_events() -> dict:
         return {}
 
 
-def astronomy_view(html: str, page: str, css: str) -> str:
-    """Add view CSS and the view's scripts; `page` is calendar, seeker, retrograde or calculator."""
-    html = html.replace("<style>", page_css("astronomy") + "\n<style>", 1)
-    extra = f"<script>{ASTRO_PATCH_DATES}</script>"
+def bei_closed() -> list[str]:
+    """BEI holidays for the Calendar, when they apply to the loaded data."""
+    if "df" not in st.session_state or not has_bei_holidays(st.session_state["name"], st.session_state["market"]):
+        return []
+    return [pd.Timestamp(d).strftime("%Y-%m-%d") for d in load_ihsg_holidays()]
+
+
+def retro_payload() -> dict | None:
+    """How the loaded data moved in the retrogrades of Mercury and Venus, from its last Event Backtest."""
+    bt = st.session_state.get("backtest")
+    if not bt or bt["name"] != st.session_state.get("name") or bt["result"]["retro"].empty:
+        return None
+    return {"name": bt["name"], "rows": retro_figures(bt["result"]["retro"], report_pip(bt["name"]))}
+
+
+def astronomy_view(page: str) -> str:
+    """The Astronomy page file as one view: calendar, seeker, retrograde or calculator, with the data it needs."""
+    mtime = tag_db_mtime()
+    data, script = {}, ""
     if page == "seeker":
-        data = json.dumps(seeker_swing_payload()).replace("</", "<\\/")
-        extra += SEEKER_SWING_JS.replace("__SWINGS__", data) + SEEKER_LABELS_JS
+        data = {"SWINGS": seeker_swing_payload()}
     elif page == "retrograde":
-        extra += f"<script>{ASTRO_PATCH_RETROGRADE}</script>"
+        data, script = {"RETRO": retro_payload()}, ASTRO_PATCH_RETROGRADE
     elif page == "calendar":
-        rules = json.dumps(planet_sign_tags(tag_db_mtime())).replace("</", "<\\/")
-        stocks = json.dumps(idx_tags(tag_db_mtime())).replace("</", "<\\/")
-        trends = json.dumps(stock_trends(tag_db_mtime())).replace("</", "<\\/")
-        moon = json.dumps(moon_sign_tags(tag_db_mtime())).replace("</", "<\\/")
-        sun = json.dumps(sun_sign_tags(tag_db_mtime())).replace("</", "<\\/")
-        proven = json.dumps(proven_events()).replace("</", "<\\/")
-        extra += f"<script>window.CHRONOGAZE_MOON_SIGNS={moon};window.CHRONOGAZE_SUN_SIGNS={sun};window.CHRONOGAZE_PROVEN={proven};"
-        extra += f"window.CHRONOGAZE_PLANET_SIGNS={rules};window.CHRONOGAZE_IDX={stocks};window.CHRONOGAZE_TRENDS={trends};{ASTRO_PATCH_ASPECT_CALENDAR}</script>"
-    elif not LIMITED:   # a User's Calculator has no Moon in Sign / favoured sectors box
-        sectors = json.dumps(moon_sign_tags(tag_db_mtime())).replace("</", "<\\/")
-        extra += f"<script>window.CHRONOGAZE_SECTORS={sectors};{ASTRO_PATCH_MOON_SECTORS}</script>"
-    if page in ("retrograde", "calendar"):   # own page, built by the patch; nothing to switch to
-        return html.replace("<style>", f"<style>{css}</style>\n<style>", 1) + extra
-    open_page = (f"<script>document.querySelector('.navbtn[data-page=\"{page}\"]').click();"
-                 + ("document.getElementById('skGo').click();" if page == "seeker" else "")
-                 + "window.scrollTo(0,0);</script>")
-    return html.replace("<style>", f"<style>{css}</style>\n<style>", 1) + extra + open_page
+        data = {"PLANET_SIGNS": planet_sign_tags(mtime), "MOON_SIGNS": moon_sign_tags(mtime), "SUN_SIGNS": sun_sign_tags(mtime),
+                "IDX": idx_tags(mtime), "TRENDS": stock_trends(mtime), "PROVEN": proven_events(), "CLOSED": bei_closed()}
+        script = ASTRO_PATCH_ASPECT_CALENDAR
+    elif not LIMITED:   # a User's Sky Calculator has no favoured sectors
+        data, script = {"SECTORS": moon_sign_tags(mtime)}, ASTRO_PATCH_MOON_SECTORS
+    given = f'window.CG_VIEW="{page}";' + "".join(f"window.CHRONOGAZE_{k}={json.dumps(v)};".replace("</", "<\\/") for k, v in data.items())
+    html = ASTRONOMY_PAGE.read_text(encoding="utf-8")
+    html = html.replace("<style>", f"{page_css('astronomy')}<script>{given}</script>\n<style>", 1)
+    return html + f"<script>{ASTRO_PATCH_DATES}</script>" + (f"<script>{script}</script>" if script else "")
+
+
 # Number of most recent swing highs (and, separately, swing lows) sent to Time Geometry.
 TG_LAST_N = 10
 # Time Geometry has two calendars: IHSG skips BEI holidays, Global does not.
@@ -332,8 +253,9 @@ def inject_before_first_script(html: str, payload: dict, name: str = "CHRONOGAZE
 LWC_URL = "https://unpkg.com/lightweight-charts@4.2.0/dist/lightweight-charts.standalone.production.js"
 CHART_HEIGHT = 640
 CHART_PAGE = ROOT / "modules" / "chart" / "chart.html"
+CHART_LINES = ROOT / "modules" / "chart" / "lines.js"
 
-st.set_page_config(page_title="ChronoGaze Chart", layout="wide")
+st.set_page_config(page_title="ChronoGaze", page_icon=str(ROOT / "assets" / "logo-icon.png"), layout="wide")
 st.markdown(APP_CSS, unsafe_allow_html=True)
 
 
@@ -420,8 +342,7 @@ def backtest_bars(df: pd.DataFrame, name: str, market: str) -> pd.DataFrame:
 
 
 def empty_bars_note(n: int) -> str:
-    return (f"{idn(n, '{:,}')} bar kosong (Open = High = Low = Close dan volume 0) tidak ikut dihitung."
-            if n else "")
+    return f"{idn(n, '{:,}')} empty bars (Open = High = Low = Close, volume 0) are left out." if n else ""
 
 
 def market_days(df: pd.DataFrame, name: str, market: str) -> frozenset[int]:
@@ -569,12 +490,13 @@ def bt_next_min() -> float:
 def backtest_next_marks(name: str) -> list[dict]:
     """Next dates of every event of this data's last backtest (enough samples), for the
     chart, which keeps those at or above its own % input:
-    [{"date": "YYYY-MM-DD", "time": "HH:MM", "event": ..., "pct": 94.7}, ...]."""
+    [{"date": "YYYY-MM-DD", "time": "HH:MM", "event", "kind", "pct": 94.7, "samples", "high", "low"}, ...]."""
     bt = st.session_state.get("backtest")
     if not bt or bt["name"] != name or bt.get("next") is None:
         return []
     return [{"date": r.date.strftime("%Y-%m-%d"), "time": r.time.strftime("%H:%M"),
-             "event": r.event, "pct": round(float(r.pct_swing), 1)} for r in visible_events(bt["next"]).itertuples()]
+             "event": r.event, "kind": r.kind, "pct": round(float(r.pct_swing), 1), "samples": int(r.samples),
+             "high": round(float(r.pct_high)), "low": round(float(r.pct_low))} for r in visible_events(bt["next"]).itertuples()]
 
 
 def strong_event_dates(summary: pd.DataFrame, min_samples: int) -> pd.DataFrame:
@@ -640,41 +562,37 @@ def render_chart(df: pd.DataFrame, title: str) -> None:
          "uploaded": MARKETS[st.session_state["market"]] if st.session_state.get("uploaded") else "",
          "swings": swings, "mother": mother.nonzero()[0].tolist(), "denoiseMax": DENOISE_MAX,
          "moonSeries": moon_series, "moonMarkers": moon_markers,
-         "sunSegs": sun_segs, "sunInfo": sun_info, "btNext": backtest_next_marks(st.session_state["name"]) if is_daily(df) else [], "btNextMin": bt_next_min(),
+         "sunSegs": sun_segs, "sunInfo": sun_info, "market": MARKETS[market], "today": f"{now_wib():%Y-%m-%d}",
          "tf": tf or ("D" if native == "D" else ""), "tfNative": native,
          "tfIntraday": INTRADAY if tv_symbol(st.session_state["name"]) else {}}
     ).replace("</", "<\\/")
     html = (CHART_PAGE.read_text(encoding="utf-8")
             .replace("__PAYLOAD__", payload)
-            .replace("__HEIGHT__", str(CHART_HEIGHT))
+            .replace("__LINES__", CHART_LINES.read_text(encoding="utf-8"))
             .replace("__FONTS__", FONT_LINK)
             .replace("__THEME__", CSS_VARS)
             .replace("__LWC_URL__", LWC_URL))
-    components.html(html, height=CHART_HEIGHT + 4)
+    components.html(html, height=CHART_HEIGHT)       # the workspace gives the frame its real height
 
 
-def send_chart_focus(focus: dict | None) -> None:
-    """Tell the chart above which candles to highlight: {"label", "spans": [[first, last] ...], "sel": index
-    of the clicked detail row or None}; None clears it.
+def send_chart_state(focus: dict | None = None) -> None:
+    """Tell the chart what the page under it shows. focus = {"label", "spans": [[first, last] ...], "notes": [text ...],
+    "sel": index of the clicked row or None}: the candles to mark; None marks nothing. The next dates of the backtest's
+    events, their % limit and the open page always go along.
 
-    It travels through sessionStorage ('cg.focus', this browser tab only), so the chart keeps its zoom and
-    is not sent again. A changed "sel" makes the chart scroll to that span."""
-    payload = json.dumps({"title": chart_name(), **(focus or {"spans": []})}).replace("</", "<\\/")
+    It travels through sessionStorage ('cg.focus', this browser tab only), so the chart keeps its zoom and is not sent
+    again. A changed "sel" makes the chart scroll to that span."""
+    marks = backtest_next_marks(st.session_state["name"]) if is_daily(st.session_state["df"]) else []
+    payload = json.dumps({"title": chart_name(), "view": st.session_state.get("nav_sel"), "next": marks, "min": bt_next_min(),
+                          **(focus or {"spans": []})}).replace("</", "<\\/")
     components.html(f"<script>try {{ sessionStorage.setItem('cg.focus', {json.dumps(payload)}); }} catch (e) {{}}</script>",
                     height=0)
     global focus_sent
     focus_sent = True
 
 
-def picked_row(event, n: int) -> int | None:
-    """Row of the detail (oldest first) clicked in its table, which lists the n rows newest first."""
-    cells = event.selection.cells
-    return n - 1 - int(cells[0][0]) if cells and int(cells[0][0]) < n else None
-
-
-
 # ---------------------------------------------------------------- backtest
-TREND_LABEL = {"": "Tanpa trend"}
+TREND_LABEL = {"": "No trend"}
 
 
 @st.cache_resource
@@ -694,13 +612,12 @@ TZ_CHOICES = [TZ_MT5] + list(range(-12, 15))
 
 def _tz_label(h) -> str:
     if h == TZ_MT5:
-        return "Server MT5 · UTC+2/+3 (ikut DST New York)"
-    return "UTC+7 · WIB" if h == WIB_OFFSET else f"UTC{h:+d}"
+        return "MT5 server, UTC+2/+3 (New York DST)"
+    return "UTC+7, WIB" if h == WIB_OFFSET else f"UTC{h:+d}"
 
 
 def _default_tz(name: str):
     """MetaTrader export names look like XAUUSD_M5_202507100855_202612080310: server time."""
-    import re
     return TZ_MT5 if re.search(r"_(M|H|D|W|MN)\d+_\d{12}_\d{12}", name, re.I) else WIB_OFFSET
 
 
@@ -748,277 +665,467 @@ def not_daily(df: pd.DataFrame) -> bool:
     return bar_timeframe(df["Date"]) != pd.Timedelta(days=1)
 
 
+def tf_text(label: str) -> str:
+    """timeframe_label() as the app shows it: "5 menit" (also stored with every run) -> "5 minutes"."""
+    n, _, unit = label.partition(" ")
+    name = {"detik": "second", "menit": "minute", "jam": "hour", "hari": "day", "minggu": "week", "bulan": "month"}.get(unit)
+    return f"{n} {name}{'' if n == '1' else 's'}" if name else label
+
+
 def timeframe_warning(df: pd.DataFrame, most_samples: int | None = None, min_samples: int = 0) -> None:
     """Outside daily candles: the result may not be optimal, or the data is too short to conclude anything
     (no event reached the minimum sample; `most_samples` = the most frequent event's)."""
     if not not_daily(df):
         return
-    span = f"{_dmy(df['Date'].iloc[0])} – {_dmy(df['Date'].iloc[-1])}, {idn(len(df), '{:,}')} candle"
+    span = f"{_dmy(df['Date'].iloc[0])} to {_dmy(df['Date'].iloc[-1])}, {idn(len(df), '{:,}')} candles"
     if most_samples is not None and most_samples < min_samples:
-        st.error(f"🚫 **Data terlalu pendek untuk disimpulkan** ({span}). Event yang paling sering hanya terjadi "
-                 f"{most_samples} kali, di bawah minimal {min_samples} sampel, jadi tidak ada event yang lolos. "
-                 "Pakai timeframe **Daily** untuk backtest astro.")
+        text = (f"<b>Too little data to conclude anything</b> ({span}). The most frequent event happened only {most_samples} times, below the "
+                f"minimum of {min_samples} samples, so no event passes. Use the daily timeframe for this backtest.")
     else:
-        st.warning(f"⚠️ **Hasil mungkin tidak optimal** karena tidak memakai chart **Daily**: 1 candle = "
-                   f"{timeframe_label(bar_timeframe(df['Date']))} ({span}).")
+        text = (f"<b>Not on daily candles.</b> 1 candle = {tf_text(timeframe_label(bar_timeframe(df['Date'])))} ({span}). The result may be "
+                "less reliable than on a daily chart.")
+    parts.html(parts.verdict(text, warn=True), pad=True)
 
 
-def render_backtest() -> None:
-    """Backtest tab: swing hit rate around planet aspects, moon phases and stations.
-
-    It runs at the timeframe picked in the chart. Outside daily candles (`beta`) the window counts
-    candles; intraday results are not marked on the chart."""
-    key, state = "bt", "backtest"
-    st.markdown("#### Backtest astro × swing")
-    if "df" not in st.session_state:
-        st.info("Load data dulu lewat **📂 Load Data** di sidebar. Backtest memakai data chart yang sedang ditampilkan.")
-        return
-    df, name = st.session_state["df"], st.session_state["name"]
-    beta = not_daily(df)
-    tf = bar_timeframe(df["Date"]) if beta else pd.Timedelta(days=1)
-    intraday = tf < pd.Timedelta(days=1)
-    tf_name = timeframe_label(tf)
-    if beta:
-        st.caption(f"Mengikuti timeframe chart: **1 candle = {tf_name}**. Jendela waktu, trend, dan periode dihitung "
-                   "dalam candle sebesar ini, jadi hasilnya tidak bisa dibandingkan langsung dengan Daily."
-                   + ("" if intraday else " Jendela ±1 candle di sini sudah mencakup 3 candle penuh, jadi % swing yang "
-                      "tinggi itu wajar; lihat kolom **Lift**."))
-    first, last = df["Date"].iloc[0].date(), df["Date"].iloc[-1].date()
-    ukey = f"{name}_{active_tf()}_{first}_{last}"   # the form starts afresh for another timeframe
-    with st.form(f"{key}_form_{ukey}"):
-        # three groups (what data, which swings, what the report keeps), two short-labelled inputs each,
-        # so labels never wrap and every input lines up; columns stack on narrow screens
-        g = st.columns(3, gap="large")
-        with g[0]:
-            st.markdown("**Periode data**")
-            start = st.date_input("Mulai", value=first, min_value=first, max_value=last, format="DD/MM/YYYY",
-                                  key=f"{key}_start_{ukey}")
-            end = st.date_input("Sampai", value=last, min_value=first, max_value=last, format="DD/MM/YYYY",
-                                key=f"{key}_end_{ukey}")
-            tz = WIB_OFFSET
-            if intraday and active_tf() not in INTRADAY:   # an uploaded file; TradingView's are WIB already
-                tz = st.selectbox("Zona waktu data", TZ_CHOICES, index=TZ_CHOICES.index(_default_tz(name)),
-                                  format_func=_tz_label, key=f"{key}_tz_{ukey}",
-                                  help="Zona jam pada file data. Waktu event dihitung dalam WIB, jadi jam candle "
-                                       "digeser ke WIB sebelum dicocokkan. Data Yahoo saham BEI sudah WIB. Export "
-                                       "MetaTrader 5 (mis. XAUUSD_M5_…) memakai jam server broker; kebanyakan broker "
-                                       "= jam New York + 7 (UTC+3 saat musim panas AS, UTC+2 saat musim dingin).")
-        with g[1]:
-            st.markdown("**Swing**")
-            period = int(st.number_input(
-                "Denoised Swing (candle)", min_value=1, max_value=DENOISE_MAX, value=BT_DEFAULTS["period"], step=1, key=f"{key}_period_{ukey}",
-                help="Swing yang dipakai backtest. 1 = Swing biasa. Angka lebih besar menyaring swing kecil: "
-                     "hanya swing yang tetap muncul setelah setiap N candle digabung jadi satu yang dihitung. "
-                     "Trend di laporan Retrograde dan in Sign juga dibaca dari swing ini."))
-            if beta:
-                window = st.number_input(
-                    "Jendela waktu (± candle)", min_value=0, max_value=500, value=BT_DEFAULTS["window"], step=1, key=f"{key}_window_{ukey}",
-                    help=f"Swing dihitung terjadi saat event bila ada swing dalam ± sekian candle ({tf_name} per candle) "
-                         "dari candle tempat event jatuh. 0 = hanya candle itu sendiri.")
-            else:
-                window = st.number_input("Jendela waktu (± hari)", min_value=0, max_value=10, value=BT_DEFAULTS["window"], step=1,
-                                         help="Swing dihitung terjadi saat event bila ada swing dalam ± hari kalender ini.")
-        with g[2]:
-            st.markdown("**Filter laporan**")
-            threshold = st.number_input("Minimal % swing", min_value=0, max_value=100, value=BT_DEFAULTS["threshold"], step=5,
-                                        key=f"{key}_thr_{ukey}", help="Event lolos bila persentase kejadian yang punya swing minimal sebesar ini.")
-            min_samples = st.number_input("Minimal sampel", min_value=1, max_value=1000, value=BT_DEFAULTS["min_samples"], step=1,
-                                          key=f"{key}_min_{ukey}", help="Event yang terjadi lebih sedikit dari ini tidak lolos filter.")
-        b = st.columns([1, 3])
-        go = b[0].form_submit_button("▶ Jalankan backtest", type="primary", use_container_width=True)
-        b[1].caption(f"Data tersedia {first:%d/%m/%Y} – {last:%d/%m/%Y}. Hasil setiap run otomatis disimpan "
-                     f"di `{BACKTEST_DB.relative_to(ROOT).as_posix()}`.")
-    if go:
-        log_activity("Astronomy Backtest",
-                     f"{name} · {start:%d/%m/%y}–{end:%d/%m/%y}" + (f" · {tf_name}" if beta else ""))
-        if end <= start:
-            st.error("Tanggal akhir harus setelah tanggal mulai.")
-            return
-        first_time = not EPHEMERIS_DB.exists()
-        with loading("Membangun database posisi planet (sekali saja, ±1 menit)…" if first_time
-                     else "Menjalankan backtest astrologi…"):
-            try:
-                st.session_state[state] = astro_backtest(df, name, st.session_state["market"], beta, start, end,
-                                                         window, threshold, min_samples, period, tz)
-            except Exception as exc:
-                st.error(f"Backtest gagal: {exc}")
-                return
-        if not intraday:
-            st.rerun()   # so the chart above draws the next event dates
-    bt = st.session_state.get(state)
-    if not bt or bt["name"] != name:
-        st.caption("Atur periode, swing, dan filter, lalu tekan **Jalankan backtest**.")
-        return
-    meta, stats = bt["result"]["meta"], bt["result"]["summary"]
-    timeframe_warning(df, int(stats["samples"].max()) if len(stats) else 0, meta["min_samples"])
-    if note := empty_bars_note(meta.get("empty_bars", 0)):
-        st.caption(note)
-    show_backtest_report(bt["result"], bt["run_id"], name, df)
-    show_next_events(bt.get("next"), meta, on_chart=not intraday)
+KIND_NAMES = {"Aspek": "Aspect", "Fase bulan": "Moon phase", "Stasiun": "Station", "Masuk rasi": "Enters sign", "Planet in Sign": "Planet in sign"}
+CLICK_HINT = "Click a row to see it on the chart."
+SIGN_STAY = {"Mars": "1,5 to 2 months (about 7 months when it turns retrograde)", "Jupiter": "1 year", "Saturn": "2,5 years"}
+SIGN_SYMBOL = dict(zip(SIGNS, "♈♉♊♋♌♍♎♏♐♑♒♓"))
+TREND_NOTE = ("Trend uses swing structure (Dow theory): higher highs and higher lows make an uptrend, lower highs and lower lows a "
+              "downtrend. A trend lasts until a reversal: an uptrend ends when a bar closes below its last higher low, a downtrend "
+              "when one closes above its last lower high; then it is Transition until a new pattern forms. Sideways means the last 4 "
+              "swings are mixed within a 10% range. Swings within 0,3% of each other count as equal. The trend of a bar only uses "
+              "swings already formed before it.")
+PASSED = lambda ok: ("Passed", 1) if ok else ("—", 0)
 
 
-def show_next_events(nxt: pd.DataFrame | None, meta: dict, on_chart: bool = True) -> None:
-    """Table of the next dates of the events with swing % >= bt_next_min() (also marked on the chart,
-    except for intraday candles)."""
-    lim = bt_next_min()
-    st.markdown(f"**Tanggal kejadian berikutnya** · event dengan swing ≥ {idn(lim, '{:g}')}% "
-                f"dan ≥ {meta['min_samples']} sampel" + (", ditandai ◆ di chart" if on_chart else ""))
-    st.caption("Batas % swing diubah lewat kotak input di bawah indikator **Event Backtest** pada chart."
-               + ("" if on_chart else " Hasil timeframe intraday tidak ditandai di chart."))
-    if nxt is None:
-        st.caption("Jalankan backtest lagi untuk menghitung tanggal kejadian berikutnya.")
-        return
-    nxt = visible_events(nxt)
-    nxt = nxt[nxt["pct_swing"] >= lim]
-    if nxt.empty:
-        st.info(f"Tidak ada event dengan swing ≥ {idn(lim, '{:g}')}% pada run ini.")
-        return
-    today = (pd.Timestamp.utcnow().tz_localize(None) + pd.Timedelta(hours=7)).normalize()
-    st.dataframe(pd.DataFrame({
-        "Tanggal (WIB)": [_dmy(t, True) for t in nxt["time"]],
-        "Hari lagi": [(d - today).days for d in nxt["date"]],
-        "Event": nxt["event"], "Jenis": nxt["kind"],
-        "% Swing": [idn(x, "{:.1f}%") for x in nxt["pct_swing"]],
-        "% High / % Low": [f"{idn(h, '{:.0f}')} / {idn(l, '{:.0f}')}" for h, l in zip(nxt["pct_high"], nxt["pct_low"])],
-        "Sampel": nxt["samples"]}), hide_index=True, use_container_width=True)
-    if on_chart:
-        st.caption(f"Dicari sampai {3} tahun ke depan. Chart hanya punya bar kosong ±{MOON_FUTURE_DAYS} hari ke depan, "
-                   "jadi tanggal yang lebih jauh hanya ada di tabel ini.")
-    else:
-        st.caption(f"Dicari sampai {3} tahun ke depan.")
+def families() -> list[str]:
+    """The kinds of report, as tabs: events, retrograde periods, and one per planet in sign."""
+    return ["Phases and stations" if LIMITED else "Aspects and phases", "Retrograde", *(f"{b} in sign" for b in SIGN_BODIES)]
 
 
-def _pct_col(label: str, fmt: str = "%.1f%%", help: str | None = None):
-    return st.column_config.NumberColumn(label, format=fmt, help=help)
+def swing_cell(tag, day=None) -> tuple[str, str]:
+    """"High 23/12/26" or "Low ..." for a table's swing column; "No swing" without one."""
+    if tag not in (TAG_SWING_HIGH, TAG_SWING_LOW):
+        return "No swing", ""
+    side = "High" if tag == TAG_SWING_HIGH else "Low"
+    return (f"{side} {day}" if day else side), side
 
 
-# Event table columns: (DataFrame column, header lines, number format, tooltip).
-# A custom HTML table so long headers can wrap onto two lines and the table stays slim.
-EVENT_COLUMNS = [
-    ("Tag", ["Tag"], None, None),                  # Universe Backtest, tab Event
-    ("Event", ["Event"], None, None),
-    ("Jenis", ["Jenis"], None, None),
-    ("Ticker", ["Ticker"], "{:,.0f}", "Ticker ber-Tag ini yang mengalami event."),
-    ("Ticker lolos", ["Ticker", "lolos"], "{:,.0f}", "Ticker yang lolos sendiri: % swing > 70% dengan ≥ 10 sampel."),
-    ("Sampel", ["Sampel"], "{:,.0f}", "Berapa kali event ini terjadi dan diuji."),
-    ("Swing", ["Swing"], "{:,.0f}", "Berapa kejadian yang punya swing dalam jendela."),
-    ("% Swing", ["%", "Swing"], "{:.1f}%", None),
-    ("% High", ["%", "High"], "{:.1f}%", "Porsi swing high di antara swing yang terjadi."),
-    ("% Low", ["%", "Low"], "{:.1f}%", "Porsi swing low di antara swing yang terjadi."),
-    ("Rata² SH → SL", ["Rata²", "SH → SL"], "{:+.2f}%", "Rata-rata perubahan dari High swing high ke Low swing low berikutnya."),
-    ("Rata² SL → SH", ["Rata²", "SL → SH"], "{:+.2f}%", "Rata-rata perubahan dari Low swing low ke High swing high berikutnya."),
-    ("Lift", ["Lift"], "{:.2f}×", "% Swing dibanding peluang swing pada hari biasa. Di atas 1 = lebih sering dari kebetulan."),
-    ("Lolos", ["Lolos"], None, None),
-]
+def time_cell(t, clock: bool = True) -> tuple[str, float | None]:
+    return _dmy(t, clock), None if t is None or pd.isna(t) else pd.Timestamp(t).timestamp()
 
 
-def event_table(view: pd.DataFrame, max_height: int = 420) -> None:
-    """Sortable event table with two-line headers (click a header to sort)."""
-    from html import escape
-    cols = [c for c in EVENT_COLUMNS if c[0] in view.columns]
-    head = "".join(
-        f'<th data-i="{i}" class="{"num" if fmt else "txt"}"'
-        f'{f" title={chr(34)}{escape(tip)}{chr(34)}" if tip else ""}>{"<br>".join(escape(x) for x in lines)}'
-        f'<span class="ar"></span></th>'
-        for i, (_, lines, fmt, tip) in enumerate(cols))
-    body = []
-    for _, row in view.iterrows():
-        cells = []
-        for key, _, fmt, _ in cols:
-            v = row[key]
-            if isinstance(v, (bool,)) or key == "Lolos":
-                cells.append(f'<td class="ok" data-v="{int(bool(v))}">{"✓" if v else ""}</td>')
-            elif fmt:
-                missing = v is None or pd.isna(v)
-                cls = "num" + (" neg" if not missing and key.startswith("Rata") and v < 0 else
-                               " pos" if not missing and key.startswith("Rata") and v > 0 else "")
-                shown = "—" if missing else (pips_text(row[key + " pips"], v, fmt) if key + " pips" in view.columns
-                                             else idn(v, fmt))
-                cells.append(f'<td class="{cls}" data-v="{"" if missing else float(v)}">{shown}</td>')
-            else:
-                cells.append(f'<td data-v="{escape(str(v))}">{escape(str(v))}</td>')
-        body.append("<tr>" + "".join(cells) + "</tr>")
-    height = min(max_height, 62 + 33 * len(view))
-    html = f"""<style>
-    {CSS_VARS}
-    html,body{{margin:0;background:var(--bg);color:var(--ink);font:14px var(--sans)}}
-    .wrap{{height:{height - 2}px;overflow:auto;border:1px solid var(--line);border-radius:8px}}
-    table{{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}}
-    th{{position:sticky;top:0;background:var(--card);color:var(--muted);font-weight:600;font-size:13px;line-height:1.2;
-        padding:7px 8px;border-bottom:1px solid var(--line);cursor:pointer;user-select:none;vertical-align:bottom;white-space:nowrap}}
-    th:hover{{color:var(--ink)}}
-    th.txt{{text-align:left}} th.num{{text-align:right}}
-    th .ar{{font-size:10px;margin-left:3px;color:var(--accent)}}
-    td{{padding:6px 8px;border-bottom:1px solid var(--line);white-space:nowrap}}
-    td.num{{text-align:right}} td.ok{{text-align:center;color:var(--up)}}
-    td.pos{{color:var(--up)}} td.neg{{color:var(--down)}}
-    tr:hover td{{background:var(--hover)}}
-    </style>
-    <div class="wrap"><table><thead><tr>{head}</tr></thead><tbody>{''.join(body)}</tbody></table></div>
-    <script>
-    const tb=document.querySelector('tbody'), ths=[...document.querySelectorAll('th')];
-    let col=-1, dir=1;
-    ths.forEach(th=>th.addEventListener('click',()=>{{
-      const i=+th.dataset.i; dir = col===i ? -dir : (th.classList.contains('num') ? -1 : 1); col=i;
-      const key=tr=>tr.children[i].dataset.v, num=th.classList.contains('num')||i===ths.length-1;
-      [...tb.rows].sort((a,b)=>{{
-        const x=key(a), y=key(b);
-        if(x==='') return 1; if(y==='') return -1;      // empty values always last
-        return (num ? (+x - +y) : x.localeCompare(y)) * dir;
-      }}).forEach(r=>tb.appendChild(r));
-      ths.forEach(t=>t.querySelector('.ar').textContent='');
-      th.querySelector('.ar').textContent = dir>0 ? '▲' : '▼';
-    }}));
-    </script>"""
-    components.html(html, height=height)
+def move_cell(pct, start=None, end=None, pip: tuple[float, str] | None = None) -> tuple[str, float | None]:
+    """A price change: "+2,10%", for a Global ticker "+1.234 pips (+2,10%)"."""
+    if pct is None or pd.isna(pct):
+        return "—", None
+    return (pips_text((end - start) / pip[0], pct) if pip and pd.notna(start) and pd.notna(end) else idn(pct, "{:+.2f}%")), float(pct)
+
+
+def trend_text(x) -> str:
+    return "—" if x is None else TREND_LABEL.get(x, x)
 
 
 @st.fragment
-def show_backtest_report(result: dict, run_id: int, name: str, df: pd.DataFrame) -> None:
-    """The report under the form. A fragment: picking a sign or a detail row redraws only the report,
-    not the chart, which is told what to highlight (send_chart_focus)."""
-    m, summary, hits, retro = result["meta"], result["summary"], result["hits"], result["retro"]
-    if LIMITED:   # no planet aspects for a User; the counts follow what is shown
-        summary, hits = visible_events(summary), visible_events(hits)
-        m = {**m, "event_types": len(summary), "occurrences": int(summary["samples"].sum()),
-             "passed": int(summary["passed"].sum())}
-    tf_min = m.get("timeframe_min", 1440)
-    intraday = tf_min < 1440
-    beta = m.get("beta", False)
-    window = f"jendela ±{m['window']} {'candle' if beta else 'hari'}"
-    st.divider()
-    st.markdown(f"##### Laporan backtest · {name}")
-    st.caption(f"Run #{run_id} · {_dmy(m['start'])} – {_dmy(m['end'])} · {idn(m['bars'], '{:,}')} bar"
-               + (f" × {m['timeframe']}" if beta else "") + " · "
-               f"{idn(m['swings'], '{:,}')} swing ({swing_source_label(m.get('denoise', 1))}) · "
-               + (f"zona data {_tz_label(m['tz'])} · " if intraday and "tz" in m else "") +
-               f"{window} · filter ≥{m['threshold']:g}% swing dan ≥{m['min_samples']} sampel · "
-               f"tersimpan di `{BACKTEST_DB.relative_to(ROOT).as_posix()}`")
-    k = st.columns(3)
-    k[0].metric("Jenis Event Astrology Diuji", idn(m['event_types'], "{:,}"))
-    k[1].metric("Event Diuji", idn(m['occurrences'], "{:,}"))
-    k[2].metric("Lolos filter", idn(m['passed'], "{:,}"))
+def render_backtest() -> None:
+    """Event Backtest: how often a swing came around planet aspects, moon phases, stations, retrograde periods and planets
+    in sign. The reports go under the chart; the samples of the chosen one, the coming dates and the settings beside it.
 
-    pip = report_pip(name)   # Global market: changes also in pips
-    if pip:
-        st.caption(f"Perubahan harga ditulis dalam pips dan persen. 1 pip {name}: {pip[1]}.")
-    bodies = SIGN_BODIES   # every planet in Sign, for every role
-    tabs = st.tabs(["🌙 Fase bulan & stasiun" if LIMITED else "🔭 Aspek & fase", "℞ Retrograde"]
-                   + [f"{SIGN_TAB_ICON[b]} {b} in Sign" for b in bodies], key=f"bt_tabs_{run_id}", on_change="rerun")
-    picks = []   # per tab: (label, detail rows, clicked row) or None
-    with tabs[0]:
-        picks.append(show_event_section(summary, hits, run_id, intraday, pip))
-    with tabs[1]:
-        picks.append(show_retro_section(retro, pip, run_id))
-    for tab, body in zip(tabs[2:], bodies):
-        with tab:
-            picks.append(show_sign_section(result, body, run_id, pip))
-    pick = next((p for tab, p in zip(tabs, picks) if tab.open), None)
-    send_chart_focus(chart_focus(pick, m, df) if pick else None)
+    It runs at the timeframe picked in the chart. Outside daily candles the window counts candles; intraday results have
+    no coming dates on the chart. A fragment: choosing a report or a row redraws the two panels, never the chart, which is
+    told what to highlight (send_chart_state)."""
+    df, name = st.session_state["df"], st.session_state["name"]
+    bt = st.session_state.get("backtest")
+    if not bt or bt["name"] != name:
+        with workspace.under():
+            parts.html(parts.note("<b>No result for this data yet.</b> There may be too few bars. Check the test settings beside "
+                                  "the chart, then press Run backtest."), pad=True)
+        with workspace.side():
+            parts.tabs("bt_side0", ["Test settings"])
+            with workspace.pane("bt_side"):
+                backtest_form(df, name)
+        send_chart_state(None)
+        return
+    result, meta, pip = bt["result"], bt["result"]["meta"], report_pip(name)
+    summary, hits = visible_events(result["summary"]), visible_events(result["hits"])
+    fam = parts.opened("bt_fam", len(families()))
+    if fam == 0:
+        report = event_report(summary, hits, bt.get("next"), meta, pip)
+    elif fam == 1:
+        report = retro_report(result["retro"], pip)
+    else:
+        report = sign_report(result, SIGN_BODIES[fam - 2], pip)
+    full = st.session_state.get("bt_full", False) and fam != 1 and report["samples"] is not None
+    with workspace.under():
+        if full:
+            with parts.head("bt_full", f"{report['label']}, every sample"):
+                all_columns_button("Back to the list")
+            with workspace.pane("bt_all"):
+                draw_samples(report, full=True)
+        else:
+            parts.tabs("bt_fam", families())
+            with workspace.pane("bt_list"):
+                backtest_warning(df, meta, summary)
+                report["list"]()
+                parts.html(parts.note(run_line(bt, summary)), pad=True)
+    with workspace.side():
+        tab = parts.tabs("bt_side", ["Samples", "Next dates", "Test settings"])
+        if tab == 0 and report["samples"] is not None:
+            with parts.head("bt_smp", report["label"]):
+                if fam != 1:
+                    all_columns_button("Show the list" if full else "All columns")
+            with workspace.pane("bt_side"):
+                parts.html(report["facts"], pad=True)
+                draw_samples(report)
+        elif tab == 1:
+            next_dates(bt.get("next"), meta, on_chart=meta.get("timeframe_min", 1440) >= 1440)
+        else:
+            with workspace.pane("bt_side"):
+                if tab == 2:
+                    backtest_form(df, name)
+                else:
+                    parts.html(parts.note("Nothing to list here."), pad=True)
+    focus = None
+    if report["samples"] is not None and len(report["samples"]):
+        sel = table.chosen(report["key"], range(len(report["samples"])), first=False)
+        focus = {**chart_focus((report["label"], report["samples"], sel), meta, df), "notes": report["notes"]}
+        st.session_state["smp_state"] = f"sel_{report['key']}"
+    send_chart_state(focus)
+
+
+def all_columns_button(label: str) -> None:
+    """Switches the panel under the chart between the list and every column of the chosen row's samples."""
+    st.button(label, key=f"bt_full_{label[:4]}", type="tertiary",
+              icon=":material/open_in_full:" if label == "All columns" else ":material/arrow_back:",
+              on_click=lambda: st.session_state.update(bt_full=not st.session_state.get("bt_full", False)))
+
+
+def draw_samples(report: dict, full: bool = False) -> None:
+    """The samples of a report, newest first: the short table for the side panel, or all columns for the panel under the
+    chart. Both share one selection, the row the chart highlights."""
+    cols, rows = report["all" if full else "short"]
+    n = len(rows)
+    table.table(f"{report['key']}{'_all' if full else ''}", cols, rows[::-1], pick=True, first=False, state=report["key"],
+                ids=range(n - 1, -1, -1), panel=not full, csv=report["csv"] if full else "", empty="No complete period in this data.")
+    parts.html(report["note"], pad=True)
+
+
+def run_line(bt: dict, summary: pd.DataFrame) -> str:
+    m = bt["result"]["meta"]
+    beta = m.get("beta", False)
+    tz = f"data time zone {_tz_label(m['tz'])}, " if m.get("timeframe_min", 1440) < 1440 and "tz" in m else ""
+    pip = report_pip(bt["name"])
+    return (f"Run #{bt['run_id']}, {_dmy(m['start'])} to {_dmy(m['end'])}, {idn(m['bars'], '{:,}')} bars"
+            + (f" of {tf_text(m['timeframe'])}" if beta else "")
+            + f", {idn(m['swings'], '{:,}')} swings ({swing_source_label(m.get('denoise', 1))}), {tz}"
+            f"window ±{m['window']} {'candles' if beta else 'days'}, filter ≥{m['threshold']:g}% swing and ≥{m['min_samples']} samples. "
+            f"Saved in {BACKTEST_DB.relative_to(ROOT).as_posix()}. {empty_bars_note(m.get('empty_bars', 0))}"
+            + (f" Price changes are in pips and percent. 1 pip of {html_escape(bt['name'])}: {html_escape(pip[1])}." if pip else ""))
+
+
+def backtest_warning(df: pd.DataFrame, meta: dict, summary: pd.DataFrame) -> None:
+    timeframe_warning(df, int(summary["samples"].max()) if len(summary) else 0, meta["min_samples"])
+
+
+def event_report(summary: pd.DataFrame, hits: pd.DataFrame, nxt: pd.DataFrame | None, meta: dict, pip) -> dict:
+    """Aspects, moon phases and stations: the list of events and the occurrences of the chosen one."""
+    shown = summary.sort_values("passed", ascending=False, kind="stable") if len(summary) else summary
+    events, hide = shown["event"].tolist(), [not p for p in shown["passed"]]
+    at = {}
+    if pip and len(hits):    # Global market: the average change also in pips
+        moves = hits.assign(pips=(pd.to_numeric(hits["next_price"]) - pd.to_numeric(hits["price"])) / pip[0])
+        at = moves.groupby(["event", "swing"])["pips"].mean().to_dict()
+
+    def average(e, pct, tag):
+        return (pips_text(at.get((e, tag)), pct) if pip else idn(pct, "{:+.2f}%"), float(pct)) if pd.notna(pct) else ("—", None)
+
+    def draw_list() -> None:
+        rows = [[r.event, KIND_NAMES.get(r.kind, r.kind), parts.num(r.samples), parts.num(r.swings), parts.num(r.pct_swing, "{:.1f}%"),
+                 parts.num(r.pct_high, "{:.1f}%"), parts.num(r.pct_low, "{:.1f}%"), average(r.event, r.avg_move_high, TAG_SWING_HIGH),
+                 average(r.event, r.avg_move_low, TAG_SWING_LOW), parts.num(r.lift, "{:.2f}×"), PASSED(r.passed)]
+                for r in shown.itertuples()]
+        table.table("bt_ev", EVENT_COLS, rows, ids=events, pick=True, extra=hide, more="Show events that did not pass",
+                    csv=f"{st.session_state['name']} events", info=parts.metrics([
+                        ("Event types tested", idn(len(summary), "{:,}")), ("Events tested", idn(int(summary["samples"].sum()), "{:,}")),
+                        ("Passed the filter", idn(int(summary["passed"].sum()), "{:,}"), "", True)]),
+                    empty="No event passes the filter. Lower the minimum % swing or samples in Test settings.")
+        parts.html(parts.note("% high and % low are shares of the swings that happened. Average high → low runs from a swing high to the "
+                              "next swing low, average low → high from a swing low to the next swing high. Lift compares with an ordinary "
+                              "day."), pad=True)
+    i = table.chosen("bt_ev", events, extra=hide)
+    if i is None:
+        return {"label": "", "samples": None, "list": draw_list}
+    e = shown.iloc[i]
+    occ = hits[hits["event"] == e["event"]].reset_index(drop=True)
+    clock = meta.get("timeframe_min", 1440) < 1440
+    moves = [move_cell(o.pct, o.price, o.next_price, pip) for o in occ.itertuples()]
+    full = [[time_cell(o.time), swing_cell(o.swing), time_cell(o.swing_date, clock), parts.num(o.price, "{:,.2f}"),
+             time_cell(o.next_date, clock), parts.num(o.next_price, "{:,.2f}"), move, parts.num(o.bars)]
+            for o, move in zip(occ.itertuples(), moves)]
+    short = [[time_cell(o.time), swing_cell(o.swing, _dmy(o.swing_date)), move] for o, move in zip(occ.itertuples(), moves)]
+    coming = nxt[nxt["event"] == e["event"]] if nxt is not None and len(nxt) else ()
+    days = (coming["date"].iloc[0] - today_wib()).days if len(coming) else None
+    return {"label": e["event"], "key": slug("smp", e["event"]), "samples": occ, "list": draw_list, "csv": f"{st.session_state['name']} {e['event']}",
+            "short": ([table.col("Event (WIB)"), table.col("Swing", "swing"), table.col("Change", "sign")], short),
+            "all": ([table.col("Event (WIB)"), table.col("Swing", "swing"), table.col("Swing date"), table.col("Swing price", "num"),
+                     table.col("Next swing"), table.col("Next price", "num"), table.col("Change", "sign"), table.col("Bars", "num")], full),
+            "notes": [f"{s[1][0]}{'' if s[2][0] == '—' else ', then ' + s[2][0]}" for s in short],
+            "facts": parts.facts([
+                ("Swing rate", f'<b class="cg-au cg-big">{idn(e["pct_swing"], "{:.1f}%")}</b>'),
+                ("Samples", f"{idn(e['swings'], '{:,}')} swings in {idn(e['samples'], '{:,}')}"),
+                ("High / low", f"{parts.num(e['pct_high'], '{:.1f}%')[0]} / {parts.num(e['pct_low'], '{:.1f}%')[0]}"),
+                ("Average high → low", parts.signed(*average(e["event"], e["avg_move_high"], TAG_SWING_HIGH))),
+                ("Average low → high", parts.signed(*average(e["event"], e["avg_move_low"], TAG_SWING_LOW))),
+                ("Lift over an ordinary day", parts.num(e["lift"], "{:.2f}×")[0]),
+                ("Next date", f"{_dmy(coming['time'].iloc[0], True)}, in {days} days" if len(coming)
+                 else "—" if e["samples"] < meta["min_samples"] or nxt is None else f"Beyond {NEXT_YEARS} years")]),
+            "note": parts.note(f"{idn(len(occ), '{:,}')} occurrences tested, {idn(int((occ['swing'] != '').sum()), '{:,}')} with a swing. Those "
+                               f"without a swing still count as samples. {CLICK_HINT}")}
+
+
+def slug(*words) -> str:
+    """The words as one key for a widget."""
+    return re.sub(r"\W+", "_", "_".join(str(w) for w in words))
+
+
+EVENT_COLS = [table.col("Event"), table.col("Kind", "mute"), table.col("Samples", "num", "How often this event happened and was tested."),
+              table.col("Swings", "num", "Occurrences with a swing inside the window."), table.col("% swing", "bar"),
+              table.col("% high", "num", "Share of swing highs among the swings that happened."),
+              table.col("% low", "num", "Share of swing lows among the swings that happened."),
+              table.col("Avg high → low", "sign", "Average change from a swing high to the next swing low."),
+              table.col("Avg low → high", "sign", "Average change from a swing low to the next swing high."),
+              table.col("Lift", "num", "% swing compared with an ordinary day. Above 1 means more often than chance."), table.col("Passed", "ok")]
+NEXT_YEARS = 3               # how far next_occurrences looks ahead
+
+
+def today_wib() -> pd.Timestamp:
+    return (pd.Timestamp.utcnow().tz_localize(None) + pd.Timedelta(hours=WIB_OFFSET)).normalize()
+
+
+def period_tables(g: pd.DataFrame, pip, first: Sequence = (), last: Sequence = (), clock: bool = True) -> tuple[list, list]:
+    """(short, all) tables of stays or retrograde periods. `first` / `last`: more columns as (column, cells) pairs, put
+    before and after those every period has."""
+    open_ = _open_col(g)
+    moves = [move_cell(p, a, b, pip) for p, a, b in zip(g["change_pct"], open_, g["close_end"])]
+    base = [(table.col("Start (WIB)"), [time_cell(t) for t in g["start"]]), (table.col("End (WIB)"), [time_cell(t) for t in g["end"]]),
+            (table.col("Bars", "num"), [parts.num(b) for b in g["bars"]]), (table.col("First open", "num"), [parts.num(x, "{:,.2f}") for x in open_]),
+            (table.col("Last close", "num"), [parts.num(x, "{:,.2f}") for x in g["close_end"]]), (table.col("Change", "sign"), moves)]
+    trend = [(table.col("Trend start", "trend"), [trend_text(t) for t in g["trend_start"]]),
+             (table.col("Trend end", "trend"), [trend_text(t) for t in g["trend_end"]])]
+    whole = [*first, *base, *(p for p in last if p[0]["n"].startswith("Swing")), *trend, *(p for p in last if not p[0]["n"].startswith("Swing"))]
+    short = [*first, (table.col("Start"), [time_cell(t, clock) for t in g["start"]]), base[2], base[5]]
+    turn = lambda pairs: ([c for c, _ in pairs], [list(r) for r in zip(*(cells for _, cells in pairs))])
+    return turn(short), turn(whole)
+
+
+def period_notes(g: pd.DataFrame, pip) -> list[str]:
+    return [f"{move_cell(p, a, b, pip)[0]} in {n} {'bar' if n == 1 else 'bars'}"
+            for p, a, b, n in zip(g["change_pct"], _open_col(g), g["close_end"], g["bars"])]
+
+
+CHANGED = lambda g: (table.col("Trend changed"), ["Yes" if x else "No" for x in g["trend_changed"]])
+
+
+def retro_report(retro: pd.DataFrame, pip) -> dict:
+    """Every retrograde period of Mercury and Venus that lies whole inside the data."""
+    if retro.empty:
+        return {"label": "", "samples": None,
+                "list": lambda: parts.html(parts.note("No complete retrograde period in this range."), pad=True)}
+    old = "open_start" not in retro.columns
+    retro = retro.reset_index(drop=True)
+    planets = retro["planet"].unique().tolist()
+    short, whole = period_tables(retro, pip, first=[(table.col("Planet"), retro["planet"].tolist())], clock=False, last=[
+        (table.col("Trend path", "trend"), [" → ".join(trend_text(x) for x in p) for p in retro["trend_path"]]), CHANGED(retro)])
+    report = {"label": "Mercury and Venus retrograde" if len(planets) > 1 else f"{planets[0]} retrograde", "key": "smp_retro",
+              "samples": retro, "short": short, "all": whole, "csv": f"{st.session_state['name']} retrograde", "notes": [
+                  f"{p}: {n}" for p, n in zip(retro["planet"], period_notes(retro, pip))],
+              "note": parts.note(f"Change runs from the Open of the first bar to the Close of the last bar. {CLICK_HINT}"),
+              "facts": parts.metrics(retro_figures(retro, pip), "one")}
+
+    def draw_list() -> None:
+        if old:
+            parts.html(parts.verdict("This is an older run that measured from Close to Close. Run the backtest again to measure from "
+                                     "Open to Close.", warn=True), pad=True)
+        draw_samples({**report, "note": parts.note(f"Change runs from the Open of the first bar to the Close of the last bar. {CLICK_HINT} "
+                                                   f"{TREND_NOTE} The path shows every trend passed inside the period.")}, full=True)
+    return {**report, "list": draw_list}
+
+
+def retro_figures(retro: pd.DataFrame, pip) -> list[tuple]:
+    out = []
+    for planet in retro["planet"].unique():
+        g = retro[retro["planet"] == planet]
+        avg = g["change_pct"].mean()
+        shown = pips_text(((g["close_end"] - _open_col(g)) / pip[0]).mean(), avg) if pip else idn(avg, "{:+.2f}%")
+        share = lambda x: f"{100 * x.mean():.0f}%"
+        out.append((f"{planet} ℞, {len(g)} periods, average change", parts.signed(shown, avg),
+                    f"Up {share(g['change_pct'] > 0)}, down {share(g['change_pct'] < 0)}, trend changed in {share(g['trend_changed'])}"))
+    return out
+
+
+SIGN_COLS = [table.col("Sign"), table.col("Periods", "num", "⚠ marks fewer periods than the minimum samples."), table.col("Bars / period", "num"),
+             table.col("Avg change", "sign"), table.col("Median", "sign"), table.col("% up", "num"), table.col("% down", "num"),
+             table.col("Swing H / L", "num"), table.col("Trend changed", "num"),
+             table.col("Entry samples", "num", "The moment the planet enters the sign, judged like any other event."),
+             table.col("% swing on entry", "num"), table.col("High / low on entry", "num"), table.col("Lift on entry", "num"), table.col("Passed", "ok")]
+
+
+def sign_report(result: dict, body: str, pip) -> dict:
+    """One planet in the twelve signs, and its stays in the chosen sign."""
+    nothing = lambda text: {"label": "", "samples": None, "list": lambda: parts.html(parts.note(text), pad=True)}
+    summ, meta = result.get("sign_summary"), result["meta"]
+    if summ is None or body not in set(summ["planet"]):
+        return nothing(f"This run is older than {body} in sign. Run the backtest again to include it.")
+    summ, stays = summ[summ["planet"] == body], result["signs"]
+    stays = stays[stays["planet"] == body] if len(stays) else stays
+    if summ["periods"].sum() == 0:
+        stay = SIGN_STAY.get(body)
+        return nothing(f"No complete period of {body} in a sign in this range."
+                       + (f" {body} stays about {stay} in one sign, and the data must contain both its entry and its exit." if stay else ""))
+    min_n, signs = int(meta["min_samples"]), summ["sign"].tolist()
+    mean_p = med_p = {}
+    if pip and len(stays):
+        by = ((stays["close_end"] - stays["open_start"]) / pip[0]).groupby(stays["sign"])
+        mean_p, med_p = by.mean().to_dict(), by.median().to_dict()
+    change = lambda r, col, p: (pips_text(p.get(r["sign"]), r[col]) if p else idn(r[col], "{:+.2f}%"), float(r[col])) if pd.notna(r[col]) else ("—", None)
+
+    def draw_list() -> None:
+        rows = []
+        for i, (_, r) in enumerate(summ.iterrows()):
+            few = r["periods"] < min_n
+            entry = "—" if pd.isna(r["ingress_pct_high"]) else f"{idn(r['ingress_pct_high'], '{:.0f}')} / {idn(r['ingress_pct_low'], '{:.0f}')}"
+            rows.append([(f"{SIGN_SYMBOL[r['sign']]}\ufe0e {r['sign']}", i), (("⚠ " if few else "") + idn(r["periods"], "{:,}"), int(r["periods"])),
+                         parts.num(r["avg_bars"], "{:.1f}"), change(r, "avg_change", mean_p), change(r, "median_change", med_p),
+                         parts.num(r["pct_up"], "{:.0f}%"), parts.num(r["pct_down"], "{:.0f}%"),
+                         (f"{r['swings_high']} / {r['swings_low']}", int(r["swings_high"])), parts.num(r["pct_trend_changed"], "{:.0f}%"),
+                         parts.num(r["ingress_samples"]), parts.num(r["ingress_pct_swing"], "{:.1f}%"),
+                         (entry, None if entry == "—" else float(r["ingress_pct_high"])), parts.num(r["ingress_lift"], "{:.2f}×"),
+                         PASSED(r["ingress_passed"])])
+        figures = [("Periods tested", idn(int(summ["periods"].sum()), "{:,}"), f"{idn(stays['days'].mean(), '{:.1f}')} days each on average")]
+        best = summ.dropna(subset=["avg_change"])
+        if len(best):
+            for word, r in (("Best", best.loc[best["avg_change"].idxmax()]), ("Worst", best.loc[best["avg_change"].idxmin()])):
+                figures.append((f"{word} average, {r['sign']}", change(r, "avg_change", mean_p)[0], f"{r['periods']} periods"))
+        table.table(f"bt_sign_{body}", SIGN_COLS, rows, ids=signs, pick=True, csv=f"{st.session_state['name']} {body} in sign",
+                    info=parts.metrics(figures))
+        unit = "candles" if meta.get("beta") else "days"
+        rule = ("A daily bar belongs to the sign {b} is in at 12:00 WIB" if meta.get("timeframe_min", 1440) == 1440
+                else "A candle belongs to the sign {b} is in at its middle (WIB)").format(b=body)
+        parts.html(parts.note(f"Click a sign to list its periods and see them on the chart. The entry columns judge the moment {body} enters the "
+                              f"sign like any other event: is there a swing within ±{meta['window']} {unit}? Passed means it meets the minimum % swing "
+                              "and samples. Change runs from the Open of the first bar to the Close of the last. "
+                              f"{rule}; periods without a trading bar, such as the Moon over a weekend, are left out. ⚠ means fewer than {min_n} "
+                              "periods, so the result is less reliable."), pad=True)
+    i = table.chosen(f"bt_sign_{body}", signs)
+    r = summ.iloc[i]
+    g = stays[stays["sign"] == r["sign"]].reset_index(drop=True)
+    short, whole = period_tables(g, pip, last=[
+        (table.col("Swing H / L", "num"), [(f"{h} / {l}", int(h)) for h, l in zip(g["swings_high"], g["swings_low"])]), CHANGED(g)])
+    lift = parts.num(r["ingress_lift"], "{:.2f}×")[0]
+    return {"label": f"{body} in {r['sign']}", "key": slug("smp", body, r["sign"]), "samples": g, "list": draw_list, "short": short, "all": whole,
+            "csv": f"{st.session_state['name']} {body} in {r['sign']}", "notes": period_notes(g, pip),
+            "facts": parts.facts([
+                ("Average change", f'<b class="cg-big">{parts.signed(*change(r, "avg_change", mean_p))}</b>'),
+                ("Median change", parts.signed(*change(r, "median_change", med_p))),
+                ("Periods", f"{idn(r['periods'], '{:,}')}, {parts.num(r['avg_bars'], '{:.1f}')[0]} bars each"),
+                ("Up / down", f"{parts.num(r['pct_up'], '{:.0f}%')[0]} / {parts.num(r['pct_down'], '{:.0f}%')[0]}"),
+                ("Swing highs / lows", f"{r['swings_high']} / {r['swings_low']}"),
+                ("Trend changed", parts.num(r["pct_trend_changed"], "{:.0f}%")[0]),
+                ("Swing on entry", f"{parts.num(r['ingress_pct_swing'], '{:.1f}%')[0]} of {r['ingress_samples']} entries"), ("Lift on entry", lift)]),
+            "note": parts.note(f"{CLICK_HINT} {TREND_NOTE}")}
+
+
+def next_dates(nxt: pd.DataFrame | None, meta: dict, on_chart: bool) -> None:
+    """The coming date of every event whose swing rate reaches the limit; the chart marks the same ones."""
+    st.session_state["bt_limit"] = bt_next_min()
+    with parts.body("bt_limit"):
+        st.number_input("Events with swing of at least (%)", min_value=0.0, max_value=100.0, step=5.0, format="%g", key="bt_limit",
+                        on_change=lambda: st.session_state.update(bt_next_min=float(st.session_state["bt_limit"])))
+    with workspace.pane("bt_side"):
+        note = ('The same limit as "Next events" on the chart, where these dates are marked ◆. ' if on_chart
+                else "Results of an intraday timeframe are not marked on the chart. ")
+        note += (f"Only events with at least {meta['min_samples']} samples. The search covers the next {NEXT_YEARS} years; each event shows its "
+                 "first date.")
+        if nxt is None:
+            parts.html(parts.note("Run the backtest again to work out the coming dates."), pad=True)
+            return
+        nxt = visible_events(nxt)
+        nxt, today = nxt[nxt["pct_swing"] >= bt_next_min()], today_wib()
+        rows = "".join(
+            f'<div class="cg-li"><b><span class="cg-ev">◆</span> {_dmy(r.time, True)}</b><b class="cg-ev">{idn(r.pct_swing, "{:.1f}%")}</b>'
+            f'<span>{html_escape(r.event)} <span class="cg-mu">{KIND_NAMES.get(r.kind, r.kind)}</span></span><span class="cg-mu">in {idn((r.date - today).days, "{:,}")} days</span>'
+            f'<span class="cg-mu cg-sm">High {idn(r.pct_high, "{:.0f}")}% / low {idn(r.pct_low, "{:.0f}")}%</span><span class="cg-mu cg-sm">{r.samples} samples</span></div>'
+            for r in nxt.itertuples())
+        parts.html(rows or parts.note(f"No event reaches {idn(bt_next_min(), '{:g}')}% swing in this run. Lower the limit."), pad=not rows)
+        parts.html(parts.note(note), pad=True)
+
+
+def backtest_form(df: pd.DataFrame, name: str) -> None:
+    """The settings of the test. They start from the last run on this data."""
+    beta, tf = not_daily(df), bar_timeframe(df["Date"])
+    intraday = tf < pd.Timedelta(days=1)
+    first, last = df["Date"].iloc[0].date(), df["Date"].iloc[-1].date()
+    ukey = f"{name}_{active_tf()}_{first}_{last}"   # the form starts afresh for another timeframe
+    kept = {**BT_DEFAULTS, "start": first, "end": last, "tz": _default_tz(name), **st.session_state.get("bt_kept", {}).get(ukey, {})}
+    unit = "candles" if beta else "days"
+    with parts.body("bt_form"):
+        if beta:
+            parts.html(parts.note(f"This follows the chart's timeframe: <b>1 candle = {tf_text(timeframe_label(tf))}</b>. The window, trend and "
+                                  "periods count these candles, so the result cannot be compared with a daily one."
+                                  + ("" if intraday else " A window of ±1 candle already covers 3 whole candles, so a high % swing is normal; "
+                                     "look at the Lift column.")))
+        with st.form(f"bt_form_{ukey}"):
+            c = st.columns(2)
+            start = c[0].date_input("From", value=kept["start"], min_value=first, max_value=last, format="DD/MM/YYYY")
+            end = c[1].date_input("To", value=kept["end"], min_value=first, max_value=last, format="DD/MM/YYYY")
+            c = st.columns(2)
+            period = int(c[0].number_input("Denoised swing (candles)", min_value=1, max_value=DENOISE_MAX, value=kept["period"], step=1,
+                                           help="1 is the ordinary swing. A larger number leaves out small swings: only those that remain after every N "
+                                                "candles are merged into one count. The trend is read from the same swings."))
+            window = c[1].number_input(f"Time window (± {unit})", min_value=0, max_value=500 if beta else 10, value=kept["window"], step=1,
+                                       help="A swing counts when it falls within this many " + unit + " of the event. 0 means the event's own bar only.")
+            c = st.columns(2)
+            threshold = c[0].number_input("Minimum % swing", min_value=0, max_value=100, value=kept["threshold"], step=5,
+                                          help="An event passes when at least this share of its occurrences had a swing.")
+            min_samples = c[1].number_input("Minimum samples", min_value=1, max_value=1000, value=kept["min_samples"], step=1,
+                                            help="An event that happened less often does not pass.")
+            tz = WIB_OFFSET
+            if intraday and active_tf() not in INTRADAY:   # an uploaded file; TradingView's are WIB already
+                tz = st.selectbox("Time zone of the data", TZ_CHOICES, index=TZ_CHOICES.index(kept["tz"]), format_func=_tz_label, help=TZ_HELP)
+            run = st.form_submit_button("Run backtest", type="primary", icon=":material/play_arrow:", width="stretch")
+        parts.html(parts.note(f"Data available from {_dmy(first)} to {_dmy(last)}. Every run is saved in {BACKTEST_DB.relative_to(ROOT).as_posix()}."))
+        if not run:
+            return
+        log_activity("Astronomy Backtest", f"{name} · {start:%d/%m/%y}–{end:%d/%m/%y}" + (f" · {timeframe_label(tf)}" if beta else ""))
+        if end <= start:
+            st.error("The end date must be after the start date.")
+            return
+        with loading("Building the planet position database (once, about 1 minute)…" if not EPHEMERIS_DB.exists() else "Running the backtest…"):
+            try:
+                st.session_state["backtest"] = astro_backtest(df, name, st.session_state["market"], beta, start, end, window, threshold,
+                                                              min_samples, period, tz)
+            except Exception as exc:
+                st.error(f"The backtest failed: {exc}")
+                return
+        st.session_state.setdefault("bt_kept", {})[ukey] = {"start": start, "end": end, "period": period, "window": window,
+                                                            "threshold": threshold, "min_samples": min_samples, "tz": tz}
+        st.session_state["tab_bt_side"] = 0
+        st.rerun(scope="app")
+
+
+TZ_HELP = ("The clock used in the file. Events are in WIB, so candle times are moved to WIB before they are matched. Yahoo data of BEI "
+           "stocks is WIB already. MetaTrader 5 exports (such as XAUUSD_M5_…) use the broker's server time; most brokers run on New York "
+           "time + 7 hours (UTC+3 in the US summer, UTC+2 in winter).")
+
+
+def _open_col(df: pd.DataFrame) -> pd.Series:
+    # runs saved before the switch to Open -> Close only have close_start
+    return df["open_start"] if "open_start" in df.columns else df["close_start"]
 
 
 def chart_focus(pick: tuple[str, pd.DataFrame, int | None], meta: dict, df: pd.DataFrame) -> dict:
-    """The open tab's detail rows as chart spans: the bars of each stay or retrograde period, or the
+    """The open report's samples as chart spans: the bars of each stay or retrograde period, or the
     candles tested around each occurrence of an event."""
     label, rows, sel = pick
     tz = meta.get("tz", WIB_OFFSET)
@@ -1031,236 +1138,16 @@ def chart_focus(pick: tuple[str, pd.DataFrame, int | None], meta: dict, df: pd.D
     return {"label": label, "sel": sel, "spans": spans}
 
 
-CLICK_HINT = "Klik salah satu baris untuk menggeser chart ke waktu itu."
-
-
-SIGN_TAB_ICON = {"Moon": "☽", "Sun": "☉", "Mercury": "☿", "Venus": "♀", "Mars": "♂", "Jupiter": "♃", "Saturn": "♄"}
-SIGN_STAY = {"Mars": "1,5–2 bulan (bisa ±7 bulan saat retrograde)", "Jupiter": "1 tahun", "Saturn": "2,5 tahun"}
-SIGN_SYMBOL = dict(zip(SIGNS, "♈♉♊♋♌♍♎♏♐♑♒♓"))
-TREND_NOTE = ("Trend (teori Dow): Uptrend = swing high terakhir HH dan swing low terakhir HL; Downtrend = LH dan "
-              "LL. Trend bertahan sampai ada reversal: Uptrend berakhir saat Close di bawah HL terakhir, "
-              "Downtrend saat Close di atas LH terakhir; setelah itu Transition sampai pola baru terbentuk. "
-              "Sideways = 4 swing terakhir campur (HH/LH/HL/LL) dalam range ≤10%. Swing yang beda ≤0,3% "
-              "dianggap equal (EH/EL) dan netral. Trend di suatu bar hanya memakai swing yang sudah "
-              "terbentuk sebelum bar itu.")
-
-
-def show_event_section(summary: pd.DataFrame, hits: pd.DataFrame, run_id: int, intraday: bool = False,
-                       pip: tuple[float, str] | None = None) -> tuple | None:
-    st.markdown("**Event dengan swing ≥ filter** · " + ("fase bulan, stasiun Mercury/Venus" if LIMITED
-                else "aspek planet, fase bulan, stasiun Mercury/Venus"))
-    show_all = st.toggle("Tampilkan semua event (termasuk yang tidak lolos)", key=f"bt_all_{run_id}")
-    table = summary if show_all else summary[summary["passed"]]
-    if table.empty:
-        st.info("Tidak ada event yang lolos filter. Coba turunkan filter % swing atau sampel minimal.")
-        return
-    view = pd.DataFrame({
-        "Event": table["event"], "Jenis": table["kind"], "Sampel": table["samples"],
-        "Swing": table["swings"], "% Swing": table["pct_swing"], "% High": table["pct_high"],
-        "% Low": table["pct_low"], "Rata² SH → SL": table["avg_move_high"],
-        "Rata² SL → SH": table["avg_move_low"], "Lift": table["lift"], "Lolos": table["passed"]})
-    if pip:   # average move in pips, from each occurrence's swing prices
-        h = hits.assign(pips=(pd.to_numeric(hits["next_price"]) - pd.to_numeric(hits["price"])) / pip[0])
-        avg = h.groupby(["event", "swing"])["pips"].mean()
-        look = lambda tag: [avg.get((e, tag), np.nan) for e in table["event"]]
-        view["Rata² SH → SL pips"] = look(TAG_SWING_HIGH)
-        view["Rata² SL → SH pips"] = look(TAG_SWING_LOW)
-    event_table(view)
-    st.download_button("⬇ Download CSV", view.to_csv(index=False).encode("utf-8"),
-                       file_name=f"backtest_{run_id}_events.csv", mime="text/csv", key=f"bt_csv_{run_id}")
-    st.caption("% High / % Low = porsi swing high / swing low di antara swing yang terjadi. "
-               "SH → SL = perubahan dari High swing high ke Low swing low berikutnya; "
-               "SL → SH = dari Low swing low ke High swing high berikutnya.")
-    pick = st.selectbox("Rincian kejadian untuk event", table["event"].tolist(), key=f"bt_pick_{run_id}")
-    occ = hits[hits["event"] == pick]
-    return pick, occ, show_occurrences(occ, intraday, pip, key=f"bt_occ_{run_id}_{pick}")
-
-
-def show_occurrences(occ: pd.DataFrame, intraday: bool = False, pip: tuple[float, str] | None = None,
-                     key: str | None = None) -> int | None:
-    """Table of an event's occurrences; returns the clicked one."""
-    sw_label = {TAG_SWING_HIGH: "^ Swing high", TAG_SWING_LOW: "v Swing low", "": "—"}
-    # text columns so a missing value reads "—" instead of "None"
-    num = lambda x, fmt="{:,.2f}": "—" if x is None or pd.isna(x) else idn(x, fmt)
-    ev = st.dataframe(pd.DataFrame({
-        "Waktu event (WIB)": [_dmy(t, True) for t in occ["time"]],
-        "Swing": occ["swing"].map(sw_label),
-        "Tanggal swing": [_dmy(x, intraday) for x in occ["swing_date"]],
-        "Harga swing": [num(x) for x in occ["price"]],
-        "Swing berikutnya": [_dmy(x, intraday) for x in occ["next_date"]],
-        "Harga berikutnya": [num(x) for x in occ["next_price"]],
-        "Perubahan": ([pips_text((n - p) / pip[0] if pd.notna(n) and pd.notna(p) else None, x)
-                       for p, n, x in zip(pd.to_numeric(occ["price"]), pd.to_numeric(occ["next_price"]), occ["pct"])]
-                      if pip else [num(x, "{:+.2f}%") for x in occ["pct"]]),
-        "Bar": [num(x, "{:.0f}") for x in occ["bars"]]}).iloc[::-1],
-        hide_index=True, use_container_width=True, key=key, on_select="rerun", selection_mode="single-cell")
-    st.caption(f"{len(occ)} kejadian diuji, {int((occ['swing'] != '').sum())} dengan swing. "
-               f"Kejadian tanpa swing tetap dihitung sebagai sampel. {CLICK_HINT}")
-    return picked_row(ev, len(occ))
-
-
-def change_col(start: pd.Series, end: pd.Series, pct: pd.Series, pip: tuple[float, str] | None):
-    """A Perubahan column: the % numbers, or "+N pips (+x%)" text for Global data."""
-    if not pip:
-        return pct
-    return [pips_text((e - s) / pip[0], x) for s, e, x in zip(start, end, pct)]
-
-
-def _open_col(df: pd.DataFrame) -> pd.Series:
-    # runs saved before the switch to Open -> Close only have close_start
-    return df["open_start"] if "open_start" in df.columns else df["close_start"]
-
-
-def show_retro_section(retro: pd.DataFrame, pip: tuple[float, str] | None = None, run_id: int = 0) -> tuple | None:
-    st.markdown("**Periode retrograde Mercury & Venus** · perubahan = Open bar pertama → Close bar terakhir")
-    if retro.empty:
-        st.info("Tidak ada periode retrograde yang utuh di dalam rentang ini.")
-        return
-    if "open_start" not in retro.columns:
-        st.warning("Hasil ini dari run lama (Close → Close). Tekan **Jalankan backtest** lagi untuk menghitung Open → Close.")
-    planets = retro["planet"].unique().tolist()
-    for col, planet in zip(st.columns(len(planets)), planets):
-        g = retro[retro["planet"] == planet]
-        avg_pips = ((g["close_end"] - _open_col(g)) / pip[0]).mean() if pip else None
-        col.metric(f"{planet} ℞ · {len(g)} periode · rata-rata perubahan",
-                   pips_text(avg_pips, g['change_pct'].mean()) if pip else idn(g['change_pct'].mean(), "{:+.2f}%"),
-                   help="Rata-rata perubahan dari Open bar pertama ke Close bar terakhir periode retrograde.")
-        col.caption(f"Naik {100 * (g['change_pct'] > 0).mean():.0f}% · turun {100 * (g['change_pct'] < 0).mean():.0f}% · "
-                    f"trend berubah {100 * g['trend_changed'].mean():.0f}% periode")
-    tl = lambda x: TREND_LABEL.get(x, x)
-    ev = st.dataframe(idn_styler(pd.DataFrame({
-        "Planet": retro["planet"],
-        "Mulai (WIB)": [_dmy(t, True) for t in retro["start"]],
-        "Selesai (WIB)": [_dmy(t, True) for t in retro["end"]],
-        "Bar": retro["bars"], "Open awal": _open_col(retro), "Close akhir": retro["close_end"],
-        "Perubahan": change_col(_open_col(retro), retro["close_end"], retro["change_pct"], pip),
-        "Trend awal": retro["trend_start"].map(tl), "Trend akhir": retro["trend_end"].map(tl),
-        "Perjalanan trend": [" → ".join(tl(x) for x in p) for p in retro["trend_path"]],
-        "Trend berubah": retro["trend_changed"].map({True: "Ya", False: "Tidak"})}).iloc[::-1],
-        {**({} if pip else {"Perubahan": "{:+.2f}%"}), "Open awal": "{:,.2f}", "Close akhir": "{:,.2f}"}),
-        hide_index=True, use_container_width=True, key=f"bt_retro_{run_id}", on_select="rerun",
-        selection_mode="single-cell")
-    st.caption(f"{CLICK_HINT} {TREND_NOTE}")
-    return "Retrograde " + " & ".join(planets), retro, picked_row(ev, len(retro))
-
-
-def show_sign_section(result: dict, body: str, run_id: int, pip: tuple[float, str] | None = None) -> tuple | None:
-    if "sign_summary" not in result:
-        st.info("Run ini dibuat sebelum fitur *in Sign* ada. Tekan **Jalankan backtest** lagi untuk menghitungnya.")
-        return
-    summ = result["sign_summary"]
-    if body not in set(summ["planet"]):
-        st.info(f"Run ini dibuat sebelum {body} in Sign dihitung. Tekan **Jalankan backtest** lagi untuk menghitungnya.")
-        return
-    summ = summ[summ["planet"] == body]
-    stays = result["signs"]
-    stays = stays[stays["planet"] == body] if len(stays) else stays
-    st.markdown(f"**{body} in Sign** · setiap periode {body} berada di satu rasi; "
-                "perubahan = Open bar pertama → Close bar terakhir periode")
-    if summ["periods"].sum() == 0:
-        stay = SIGN_STAY.get(body)
-        st.info(f"Tidak ada periode {body} in Sign yang utuh di dalam rentang ini."
-                + (f" {body} tinggal ±{stay} di satu rasi, jadi rentang data harus mencakup masuk dan keluarnya."
-                   if stay else ""))
-        return
-    best = summ.dropna(subset=["avg_change"])
-    k = st.columns(3)
-    k[0].metric("Periode diuji", idn(int(summ["periods"].sum()), "{:,}"),
-                help=f"Rata-rata {idn(stays['days'].mean(), '{:.1f}')} hari per periode.")
-    if len(best):
-        up, dn = best.loc[best["avg_change"].idxmax()], best.loc[best["avg_change"].idxmin()]
-        stay_pips = ((stays["close_end"] - stays["open_start"]) / pip[0]).groupby(stays["sign"]).mean() \
-            if pip and len(stays) else None
-        avg_txt = lambda r: (pips_text(stay_pips.get(r["sign"]), r["avg_change"]) if stay_pips is not None
-                             else idn(r["avg_change"], "{:+.2f}%"))
-        k[1].metric(f"Rata-rata terbaik · {SIGN_SYMBOL[up['sign']]} {up['sign']}", avg_txt(up))
-        k[2].metric(f"Rata-rata terburuk · {SIGN_SYMBOL[dn['sign']]} {dn['sign']}", avg_txt(dn))
-    view = pd.DataFrame({
-        "Rasi": [f"{SIGN_SYMBOL[s]} {s}" for s in summ["sign"]],
-        "Periode": summ["periods"], "Bar/periode": summ["avg_bars"],
-        "Rata² perubahan": summ["avg_change"], "Median": summ["median_change"],
-        "% Naik": summ["pct_up"], "% Turun": summ["pct_down"],
-        "Swing H / L": [f"{h} / {l}" for h, l in zip(summ["swings_high"], summ["swings_low"])],
-        "% Trend berubah": summ["pct_trend_changed"],
-        "Sampel ingress": summ["ingress_samples"], "% Swing saat masuk": summ["ingress_pct_swing"],
-        "% High / Low saat masuk": [("—" if pd.isna(h) else f"{idn(h, '{:.0f}')} / {idn(l, '{:.0f}')}")
-                                    for h, l in zip(summ["ingress_pct_high"], summ["ingress_pct_low"])],
-        "Lift masuk": summ["ingress_lift"],
-        "Lolos": summ["ingress_passed"].map({True: "✓", False: ""})})
-    # ⚠️ next to a period count below the minimum sample size; the CSV keeps the plain number
-    min_n = int(result["meta"]["min_samples"])
-    shown = view.assign(Periode=[f"{idn(n, '{:,}')} ⚠️" if n < min_n else idn(n, "{:,}") for n in summ["periods"]])
-    if pip and len(stays):   # Global: average / median change also in pips
-        sp = ((stays["close_end"] - stays["open_start"]) / pip[0]).groupby(stays["sign"])
-        mean_p, med_p = sp.mean(), sp.median()
-        shown["Rata² perubahan"] = [pips_text(mean_p.get(s), x) for s, x in zip(summ["sign"], summ["avg_change"])]
-        shown["Median"] = [pips_text(med_p.get(s), x) for s, x in zip(summ["sign"], summ["median_change"])]
-    pct_fmt = {} if pip and len(stays) else {"Rata² perubahan": "{:+.2f}%", "Median": "{:+.2f}%"}
-    # a click on a sign's row picks that sign for the detail below (and so for the chart highlight);
-    # picking one in the box instead gives the table a new key, which clears its old selected cell
-    pick_key, ver_key = f"bt_sign_pick_{run_id}_{body}", f"bt_sign_ver_{run_id}_{body}"
-    table_key = f"bt_signs_{run_id}_{body}_{st.session_state.get(ver_key, 0)}"
-    signs = summ["sign"].tolist()
-
-    def pick_clicked_sign() -> None:
-        cells = st.session_state[table_key].selection.cells
-        if cells:
-            st.session_state[pick_key] = signs[int(cells[0][0])]
-
-    def clear_clicked_sign() -> None:
-        st.session_state[ver_key] = st.session_state.get(ver_key, 0) + 1
-
-    st.dataframe(idn_styler(shown, {
-        "Bar/periode": "{:.1f}", **pct_fmt, "% Naik": "{:.0f}%",
-        "% Turun": "{:.0f}%", "% Trend berubah": "{:.0f}%",
-        "% Swing saat masuk": "{:.1f}%", "Lift masuk": "{:.2f}×"}),
-        hide_index=True, use_container_width=True, key=table_key, on_select=pick_clicked_sign,
-        selection_mode="single-cell")
-    tf_min = result["meta"].get("timeframe_min", 1440)
-    bar_rule = ("Sebuah bar harian dihitung milik rasi tempat {b} berada pada jam 12:00 WIB" if tf_min == 1440 else
-                "Sebuah candle dihitung milik rasi tempat {b} berada di tengah candle itu (WIB)").format(b=body)
-    st.caption(f"Klik salah satu rasi untuk melihat rincian periodenya di bawah dan di chart. Kolom *saat masuk* menilai momen {body} masuk rasi seperti event lain: ada swing dalam "
-               f"±jendela {'candle' if result['meta'].get('beta') else 'hari'}? Lolos = memenuhi filter % swing dan sampel minimal. "
-               f"{bar_rule}; periode tanpa bar bursa (mis. Moon di akhir pekan) "
-               f"tidak dihitung. ⚠️ = jumlah periode di bawah sampel minimal ({min_n}), hasilnya kurang bisa dipercaya.")
-    st.download_button("⬇ Download CSV", view.to_csv(index=False).encode("utf-8"),
-                       file_name=f"backtest_{run_id}_{body.lower()}_in_sign.csv", mime="text/csv",
-                       key=f"bt_sign_csv_{run_id}_{body}")
-
-    pick = st.selectbox(f"Rincian periode {body} di rasi", SIGNS, key=pick_key, on_change=clear_clicked_sign,
-                        format_func=lambda s: f"{SIGN_SYMBOL[s]} {s}")
-    g = stays[stays["sign"] == pick]
-    if g.empty:
-        st.caption("Tidak ada periode untuk rasi ini.")
-        return
-    tl = lambda x: TREND_LABEL.get(x, x)
-    ev = st.dataframe(idn_styler(pd.DataFrame({
-        "Masuk (WIB)": [_dmy(t, True) for t in g["start"]],
-        "Keluar (WIB)": [_dmy(t, True) for t in g["end"]],
-        "Bar": g["bars"], "Open awal": g["open_start"], "Close akhir": g["close_end"],
-        "Perubahan": change_col(g["open_start"], g["close_end"], g["change_pct"], pip),
-        "Swing H / L": [f"{h} / {l}" for h, l in zip(g["swings_high"], g["swings_low"])],
-        "Trend awal": g["trend_start"].map(tl), "Trend akhir": g["trend_end"].map(tl),
-        "Trend berubah": g["trend_changed"].map({True: "Ya", False: "Tidak"})}).iloc[::-1],
-        {**({} if pip else {"Perubahan": "{:+.2f}%"}), "Open awal": "{:,.2f}", "Close akhir": "{:,.2f}"}),
-        hide_index=True, use_container_width=True, key=f"bt_stays_{run_id}_{body}_{pick}", on_select="rerun",
-        selection_mode="single-cell")
-    st.caption(f"{CLICK_HINT} {TREND_NOTE}")
-    return f"{body} in {pick}", g, picked_row(ev, len(g))
-
-
 # ---------------------------------------------------------------- combination backtest
 COMBO_MAX = 4                # conditions in one combination
 COMBO_START = ["Moon in Sagittarius", "Sun in Taurus"]
-COMBO_PICK, COMBO_FIND = "✋ Pilih sendiri", "🔎 Cari otomatis"
 COMBO_KINDS = [combo_backtest.KIND_SIGN, combo_backtest.KIND_RETRO, combo_backtest.KIND_PHASE, combo_backtest.KIND_ASPECT]
-COMBO_TARGETS = {"swing": "Swing (high atau low)", "high": "Swing high", "low": "Swing low",
-                 "change": "Perubahan harga tidak biasa"}
+COMBO_TARGETS = {"swing": "Swing (high or low)", "high": "Swing high", "low": "Swing low", "change": "Unusual price change"}
 COMBO_ROWS = 100             # candidates listed
-COMBO_DEFAULTS = {"combo_mode": COMBO_PICK, "combo_kinds": COMBO_KINDS, "combo_target": "swing", "combo_three": False,
+COMBO_DEFAULTS = {"combo_kinds": COMBO_KINDS, "combo_target": "swing", "combo_three": False,
                   "combo_names": COMBO_START, "combo_orb": 3.0, "combo_phase": 1.0, "combo_period": BT_DEFAULTS["period"],
                   "combo_window": 0, "combo_min": BT_DEFAULTS["min_samples"]}
-COMBO_NEXT = 3               # upcoming occurrences listed
+COMBO_NEXT = 5               # upcoming occurrences listed
 
 
 @st.cache_data(show_spinner=False)
@@ -1275,19 +1162,13 @@ def combo_periods(names: tuple[str, ...], orb: float, phase_days: float) -> tupl
 
 @st.fragment
 def render_combo() -> None:
-    """Backtest Kombinasi: 2 to 4 astrological conditions active at the same time (shared/combo_backtest.py).
-    A fragment, so choosing conditions does not redraw the chart; the overlaps are highlighted on it."""
-    st.markdown("#### Backtest kombinasi event astrologi")
-    if "df" not in st.session_state:
-        st.info("Load data dulu lewat **📂 Load Data** di sidebar. Backtest memakai data chart yang sedang ditampilkan.")
-        return
+    """Combo Backtest: 2 to 4 astrological events active at the same time (shared/combo_backtest.py), picked by hand or
+    searched for. One sample is one stretch of time in which all of them are active. The verdict and the settings go beside
+    the chart, the samples under it. A fragment, so choosing events never redraws the chart; the samples are marked on it."""
     df, name, market = st.session_state["df"], st.session_state["name"], st.session_state["market"]
     tf = bar_timeframe(df["Date"])
     intraday = tf < pd.Timedelta(days=1)
-    unit = "candle" if not_daily(df) else "hari"
-    st.caption("Satu sampel = satu rentang waktu saat semua kejadian yang digabung aktif bersamaan.")
-    timeframe_warning(df)
-
+    unit = "candles" if not_daily(df) else "days"
     kinds = combo_conditions()
     options = [n for n, k in kinds.items() if not (LIMITED and k == combo_backtest.KIND_ASPECT)]
     # Streamlit forgets a widget's value on another page: start from the last ones used
@@ -1297,281 +1178,301 @@ def render_combo() -> None:
             st.session_state[k] = [n for n in v if n in options] if k == "combo_names" else v
     allowed = [k for k in COMBO_KINDS if not (LIMITED and k == combo_backtest.KIND_ASPECT)]
     st.session_state["combo_kinds"] = [k for k in st.session_state["combo_kinds"] if k in allowed]
-    finding = st.radio("Cara", [COMBO_PICK, COMBO_FIND], horizontal=True, key="combo_mode",
-                       label_visibility="collapsed") == COMBO_FIND
-    if finding:
-        g = st.columns([2, 1])
-        used = g[0].multiselect("Jenis kejadian yang dicoba", allowed, key="combo_kinds")
-        target = g[1].selectbox("Yang dicari", list(COMBO_TARGETS), format_func=COMBO_TARGETS.get, key="combo_target")
-        names = []
-    else:
-        names = st.multiselect(
-            "Kejadian yang digabung", options, max_selections=COMBO_MAX, key="combo_names",
-            format_func=lambda n: f"{n} · {kinds[n]}", placeholder="Ketik nama planet, rasi, fase, atau aspek",
-            help="Contoh: ketik 'moon sag', 'retrograde', atau 'mercury sextile'. Nama aspek diurutkan dari planet "
-                 "yang lebih dalam, jadi Venus sextile Mercury tertulis Mercury Sextile Venus.")
-        used = [kinds[n] for n in names]
     first, last = df["Date"].iloc[0].date(), df["Date"].iloc[-1].date()
     ukey = f"{name}_{active_tf()}_{first}_{last}"
-    g = st.columns(4)
-    orb = g[0].number_input("Orb aspek (± derajat)", 0.5, 10.0, step=0.5, key="combo_orb",
-                            disabled=combo_backtest.KIND_ASPECT not in used,
-                            help="Aspek dianggap aktif selama jaraknya masih dalam ± derajat ini dari sudut tepatnya.")
-    phase_days = g[1].number_input("Fase bulan (± hari)", 0.5, 5.0, step=0.5, key="combo_phase",
-                                   disabled=combo_backtest.KIND_PHASE not in used,
-                                   help="Fase bulan dianggap aktif ± hari ini dari momen tepatnya.")
-    period = int(g[2].number_input("Denoised Swing (candle)", 1, DENOISE_MAX, step=1, key="combo_period",
-                                   help="1 = Swing biasa. Angka lebih besar menyaring swing kecil."))
-    window = int(g[3].number_input(f"Jendela tambahan (± {unit})", 0, 100, step=1, key="combo_window",
-                                   help="Rentang kombinasi dilebarkan sekian di kedua sisi sebelum swing dicari. "
-                                        "0 = swing harus terjadi saat kombinasi aktif."))
-    g = st.columns(4)
-    start = g[0].date_input("Mulai", first, first, last, format="DD/MM/YYYY", key=f"combo_start_{ukey}")
-    end = g[1].date_input("Sampai", last, first, last, format="DD/MM/YYYY", key=f"combo_end_{ukey}")
-    min_samples = int(g[2].number_input("Minimal sampel", 1, 1000, step=1, key="combo_min"))
-    tz = WIB_OFFSET
-    if intraday and active_tf() not in INTRADAY:   # an uploaded file; TradingView's are WIB already
-        tz = g[3].selectbox("Zona waktu data", TZ_CHOICES, index=TZ_CHOICES.index(_default_tz(name)),
-                            format_func=_tz_label, key=f"combo_tz_{ukey}")
 
-    # as the Astronomy backtest: swings from the whole data set, candle times in WIB
+    with workspace.side():
+        with parts.head("combo", "Combo Backtest"):
+            finding = parts.tabs("combo_mode", ["Pick events", "Find for me"], kind="seg") == 1
+        with workspace.pane("combo"), parts.body("combo"):
+            top = st.container(key="cg_combo_top")       # the verdict; filled in after the settings below it are read
+            parts.html(parts.section("Search settings" if finding else "Settings"))
+            if finding:
+                used = st.pills("Kinds of event to combine", allowed, selection_mode="multi", key="combo_kinds",
+                                format_func=lambda k: KIND_NAMES.get(k, k))
+                target = st.selectbox("Looking for", list(COMBO_TARGETS), format_func=COMBO_TARGETS.get, key="combo_target")
+                names = []
+            else:
+                names = st.multiselect(
+                    "Events that must be active together (2 to 4)", options, max_selections=COMBO_MAX, key="combo_names",
+                    format_func=lambda n: f"{n} · {KIND_NAMES.get(kinds[n], kinds[n])}", placeholder="Type a planet, sign, phase or aspect",
+                    help="For example: 'moon sag', 'retrograde' or 'mercury sextile'. Aspects are named from the inner planet, so Venus "
+                         "sextile Mercury is written Mercury Sextile Venus.")
+                used, target = [kinds[n] for n in names], None
+            c = st.columns(2)
+            orb = c[0].number_input("Aspect orb (± degrees)", 0.5, 10.0, step=0.5, key="combo_orb", disabled=combo_backtest.KIND_ASPECT not in used,
+                                    help="An aspect is active while it is within this many degrees of exact.")
+            phase_days = c[1].number_input("Moon phase (± days)", 0.5, 5.0, step=0.5, key="combo_phase",
+                                           disabled=combo_backtest.KIND_PHASE not in used, help="A moon phase is active this long around its exact time.")
+            c = st.columns(2)
+            period = int(c[0].number_input("Denoised swing (candles)", 1, DENOISE_MAX, step=1, key="combo_period",
+                                           help="1 is the ordinary swing. A larger number leaves out small swings."))
+            window = int(c[1].number_input(f"Extra window (± {unit})", 0, 100, step=1, key="combo_window",
+                                           help="Widens each period on both sides before swings are counted. 0 means the swing must come while the "
+                                                "combination is active."))
+            c = st.columns(2)
+            start = c[0].date_input("From", first, first, last, format="DD/MM/YYYY", key=f"combo_start_{ukey}")
+            end = c[1].date_input("To", last, first, last, format="DD/MM/YYYY", key=f"combo_end_{ukey}")
+            c = st.columns(2)
+            min_samples = int(c[0].number_input("Minimum samples", 1, 1000, step=1, key="combo_min"))
+            tz = WIB_OFFSET
+            if intraday and active_tf() not in INTRADAY:   # an uploaded file; TradingView's are WIB already
+                tz = c[1].selectbox("Time zone of the data", TZ_CHOICES, index=TZ_CHOICES.index(_default_tz(name)), format_func=_tz_label,
+                                    key=f"combo_tz_{ukey}", help=TZ_HELP)
+            three = finding and st.checkbox("Extend the best pairs to 3 events", key="combo_three")
+            kept.update({k: st.session_state[k] for k in COMBO_DEFAULTS if k in st.session_state})
+            pressed = (st.button("Search combinations", type="primary", key="combo_find", icon=":material/search:", width="stretch",
+                                 disabled=intraday) if finding else
+                       st.button("Run combo backtest", type="primary", key="combo_go", icon=":material/play_arrow:", width="stretch"))
+            if finding:
+                parts.html(parts.note("Every pair is tested on the oldest 70% of the data. The good ones are then checked on the newest 30%, which "
+                                      "took no part in choosing them."))
+
+    # as Event Backtest: swings from the whole data set, candle times in WIB
     def bars() -> pd.DataFrame:
         data = swings_tagged(backtest_bars(df, name, market), period)
         return data if tz == WIB_OFFSET else data.assign(Date=times_to_wib(data["Date"], tz))
 
-    kept.update({k: st.session_state[k] for k in COMBO_DEFAULTS if k in st.session_state})
-    if finding:
-        if intraday:
-            st.info("Pencarian otomatis hanya untuk timeframe **Daily** ke atas. Di data intraday setiap rentang hampir "
-                    "pasti memuat swing, jadi tidak ada yang bisa dibedakan dari kebetulan.")
-            send_chart_focus(None)
-            return
-        render_combo_search(df, name, bars, dict(kinds=list(used), target=target, orb=float(orb), phase_days=float(phase_days),
-                                                 window=window, min_samples=min_samples), start, end, period, tf, ukey, unit)
-        return
+    job = {"df": df, "name": name, "bars": bars, "start": start, "end": end, "tf": tf, "unit": unit, "ukey": ukey, "period": period, "tz": tz,
+           "orb": float(orb), "phase_days": float(phase_days), "window": window, "min_samples": min_samples, "top": top, "pressed": pressed}
+    if intraday and finding:
+        combo_message(job, "The search only works on daily candles or longer. On intraday data nearly every period holds a swing, so nothing "
+                           "can be told apart from chance.")
+    elif end <= start:
+        combo_message(job, "The end date must be after the start date.")
+    elif finding:
+        combo_search_panels(job, list(used), target, three)
+    else:
+        combo_pick_panels(job, names)
+
+
+def combo_message(job: dict, text: str, more=None) -> None:
+    """Nothing to test: say why in both panels."""
+    with job["top"]:
+        parts.html(parts.verdict(text, warn=True))
+    with workspace.under(), workspace.pane("combo_u"):
+        timeframe_warning(job["df"])
+        parts.html(parts.note(text), pad=True)
+        if more:
+            more()
+    send_chart_state(None)
+
+
+def combo_pick_panels(job: dict, names: list[str]) -> None:
     if len(names) < 2:
-        st.info("Pilih minimal 2 kejadian.")
-        send_chart_focus(None)
+        combo_message(job, "Pick at least 2 events.")
         return
-    if end <= start:
-        st.error("Tanggal akhir harus setelah tanggal mulai.")
-        send_chart_focus(None)
-        return
-    label = " + ".join(names)
-    periods, components = combo_periods(tuple(names), float(orb), float(phase_days))
-    lo, hi = pd.Timestamp(start), pd.Timestamp(end) + pd.Timedelta(days=1)
+    label, tf = " + ".join(names), job["tf"]
+    periods, components = combo_periods(tuple(names), job["orb"], job["phase_days"])
+    lo, hi = pd.Timestamp(job["start"]), pd.Timestamp(job["end"]) + pd.Timedelta(days=1)
     inside = periods[(periods["start"] >= lo) & (periods["end"] < hi)]
     if inside.empty:
-        why = ("tidak pernah aktif bersamaan" if periods.empty else "tidak pernah aktif bersamaan di rentang data ini")
-        st.warning(f"**{label}** {why}." + ("" if periods.empty else " Coba perbesar orb atau rentang data."))
-        combo_next(periods)
-        send_chart_focus(None)
+        combo_message(job, f"<b>{label}</b> " + ("were never active together." if periods.empty else
+                      "were never active together inside this range. Try a wider orb or a longer range."), lambda: combo_next(periods))
         return
     days = ((inside["end"] - inside["start"]) / pd.Timedelta(days=1)).mean()
-    found = f"**{label}** terjadi **{len(inside)} kali** di rentang data ini, rata-rata {idn(days, '{:.1f}')} hari per kejadian."
-    if len(inside) < min_samples:
-        st.warning(f"{found} Itu di bawah minimal {min_samples} sampel, jadi hasilnya belum bisa disimpulkan.")
-    else:
-        st.markdown(found)
-
-    settings = (ukey, tuple(names), float(orb), float(phase_days), period, window, start, end, min_samples, tz)
-    if st.button("▶ Jalankan backtest kombinasi", type="primary", key="combo_go"):
-        log_activity("Combo Backtest", f"{name} · {label}")
+    found = f"<b>{label}</b> happened <b>{len(inside)} times</b> in this data, {idn(days, '{:.1f}')} days each on average."
+    few = "" if len(inside) >= job["min_samples"] else f" That is below the minimum of {job['min_samples']} samples, so no conclusion can be drawn yet."
+    settings = (job["ukey"], tuple(names), job["orb"], job["phase_days"], job["period"], job["window"], job["start"], job["end"], job["min_samples"], job["tz"])
+    if job["pressed"]:
+        log_activity("Combo Backtest", f"{job['name']} · {label}")
         try:
-            with loading("Menguji kombinasi…"):
-                result = combo_backtest.evaluate_combo(bars(), periods, components, start, end, window, tf, min_samples)
+            with loading("Testing the combination…"):
+                result = combo_backtest.evaluate_combo(job["bars"](), periods, components, job["start"], job["end"], job["window"], tf, job["min_samples"])
         except Exception as exc:
-            st.error(f"Backtest gagal: {exc}")
-            send_chart_focus(None)
+            combo_message(job, f"The backtest failed: {html_escape(str(exc))}")
             return
         st.session_state["combo"] = {"settings": settings, "result": result}
         st.session_state.setdefault("combo_tried", set()).add(settings)
     done = st.session_state.get("combo")
     if done and done["settings"] == settings:
-        rows, sel = show_combo_report(done["result"], label, name, unit, settings)
-        meta = {**done["result"]["meta"], "tz": tz}
-    else:
-        rows, sel, meta = None, None, {"tz": tz}
-    combo_next(periods)
-    if rows is None:   # not run yet: show where the combination happened
-        rows = inside.assign(bar_start=inside["start"] - tf + pd.Timedelta(1, "ns"), bar_end=inside["end"])
-    send_chart_focus(chart_focus((label, rows, sel), meta, df) if len(rows) else None)
-
-
-def render_combo_search(df: pd.DataFrame, name: str, bars, opts: dict, start, end, period: int, tf: pd.Timedelta,
-                        ukey: str, unit: str) -> None:
-    """Cari otomatis: every pair of conditions tried on the older data, what it finds tested on the newer
-    (shared/combo_search.py). A clicked candidate opens its report and its highlight."""
-    three = st.checkbox("Perluas pasangan terbaik ke 3 kejadian", key="combo_three")
-    st.session_state["combo_kept"]["combo_three"] = three
-    if not opts["kinds"] or end <= start:
-        st.info("Pilih minimal satu jenis kejadian." if not opts["kinds"] else "Tanggal akhir harus setelah tanggal mulai.")
-        send_chart_focus(None)
+        combo_report(job, done["result"], label, periods, settings, note=found + few)
         return
-    st.caption("Semua pasangan diuji di 70% data terlama. Yang bagus lalu dites di 30% data terbaru, yang tidak ikut "
-               "dipakai untuk memilih.")
-    settings = (ukey, period, start, end, three, tuple(opts["kinds"]), *(v for k, v in opts.items() if k != "kinds"))
-    if st.button("▶ Cari kombinasi", type="primary", key="combo_find"):
-        log_activity("Combo Search", f"{name} · {COMBO_TARGETS[opts['target']]}")
-        bar = st.progress(0.0, "Menyiapkan data…")
+    with job["top"]:
+        parts.html(parts.verdict(found + few + " Press Run combo backtest to compare it with chance.", warn=bool(few)))
+    with workspace.under(), workspace.pane("combo_u"):
+        timeframe_warning(job["df"])
+        parts.html(parts.note("The combination is marked on the chart. Its result appears here after Run combo backtest."), pad=True)
+        combo_next(periods)
+    # not run yet: show where the combination happened
+    rows = inside.assign(bar_start=inside["start"] - tf + pd.Timedelta(1, "ns"), bar_end=inside["end"])
+    send_chart_state(chart_focus((label, rows, None), {"tz": job["tz"]}, job["df"]))
+
+
+def combo_search_panels(job: dict, kinds: list[str], target: str, three: bool) -> None:
+    """Find for me: every pair of events tried on the older data, what it finds tested on the newer (shared/combo_search.py).
+    A chosen candidate opens its report under the chart."""
+    if not kinds:
+        combo_message(job, "Pick at least one kind of event.")
+        return
+    opts = {"target": target, "orb": job["orb"], "phase_days": job["phase_days"], "window": job["window"], "min_samples": job["min_samples"]}
+    settings = (job["ukey"], job["period"], job["start"], job["end"], three, tuple(kinds), *opts.values())
+    if job["pressed"]:
+        log_activity("Combo Search", f"{job['name']} · {COMBO_TARGETS[target]}")
+        with job["top"]:
+            bar = st.progress(0.0, "Preparing the data…")
         try:
-            found = combo_search.search(bars(), ephemeris(), start, end, tf=tf, three=three,
+            found = combo_search.search(job["bars"](), ephemeris(), job["start"], job["end"], tf=job["tf"], three=three, kinds=kinds,
                                         progress=lambda x, text: bar.progress(min(1.0, x), text), **opts)
         except Exception as exc:
             bar.empty()
-            st.error(f"Pencarian gagal: {exc}")
-            send_chart_focus(None)
+            combo_message(job, f"The search failed: {html_escape(str(exc))}")
             return
         bar.empty()
         st.session_state["combo_search"] = {"settings": settings, "found": found}
+        st.session_state.pop("sel_combo_found", None)
     done = st.session_state.get("combo_search")
     if not done or done["settings"] != settings:
-        send_chart_focus(None)
+        combo_message(job, "Press Search combinations to try every pair of these events on this data.")
         return
-    m, table = done["found"]["meta"], done["found"]["table"]
-    st.divider()
+    m, found = done["found"]["meta"], done["found"]["table"]
     if not m["tried"]:
-        st.warning("Tidak ada kombinasi dengan sampel cukup. Turunkan minimal sampel atau perbesar rentang data.")
-        send_chart_focus(None)
+        combo_message(job, "No combination has enough samples. Lower the minimum samples or use a longer range.")
         return
-    luck = (f"{idn(m['tried'], '{:,}')} pasangan diuji, **{m['candidates']} terlihat bagus**. Dari kebetulan saja biasanya "
-            f"muncul {m['chance_mean']:.0f} (rentang wajar {m['chance_low']:.0f}–{m['chance_high']:.0f}).")
-    if m["p_all"] <= combo_backtest.P_MAX:
-        st.success(f"**Lebih banyak dari kebetulan.** {luck}")
-    else:
-        st.info(f"**Tidak lebih banyak dari kebetulan.** {luck}")
-    k = st.columns(4)
-    k[0].metric("Pasangan diuji", idn(m["tried"], "{:,}"), help=f"Dari {m['conditions']} kejadian yang cukup sering berulang.")
-    k[1].metric("Kandidat", m["tested"], help="Peluang kebetulan ≤1% di data lama dan lebih baik dari tiap kejadian sendirian.")
-    k[2].metric("Bertahan di data baru", m["holds"], help="Tetap di atas acak dengan peluang kebetulan ≤5% di data baru.")
-    k[3].metric("Bertahan karena kebetulan", idn(m["holds_chance"], "{:.1f}"),
-                help="Perkiraan jumlah kandidat yang bertahan walaupun semuanya acak (5% dari kandidat).")
-    note = f"Data lama {_dmy(m['start'])} – {_dmy(m['split'] - pd.Timedelta(days=1))}, data baru {_dmy(m['split'])} – {_dmy(m['end'])}. "
-    if three:
-        note += (f"Tiga kejadian: {idn(m['tried3'], '{:,}')} diuji, {m['tested3']} lebih baik dari pasangannya, "
-                 f"{m['holds3']} bertahan. Karena berasal dari pasangan terpilih, nilailah dari data baru saja. ")
-    st.caption(note + "Kejadian yang aktif kurang dari 5 kali di rentang data (mis. Pluto in Capricorn) tidak ikut, "
-               "karena hanya menandai satu masa tertentu.")
-    if table.empty:
-        send_chart_focus(None)
+    shown = found.head(COMBO_ROWS)
+    labels = [" + ".join(n) for n in shown["names"]]
+    i = table.chosen("combo_found", labels, first=False)
+    if i is not None:
+        names = shown["names"].iloc[i]
+        one = (*settings, names)
+        periods, components = combo_periods(tuple(names), job["orb"], job["phase_days"])
+        if st.session_state.get("combo_one", {}).get("settings") != one:
+            with loading("Preparing the report…"):
+                st.session_state["combo_one"] = {"settings": one, "result": combo_backtest.evaluate_combo(
+                    job["bars"](), periods, components, job["start"], job["end"], job["window"], job["tf"], job["min_samples"])}
+        combo_report(job, st.session_state["combo_one"]["result"], labels[i], periods, one, found=shown.iloc[i], change=m["target"] == "change")
         return
-    shown = table.head(COMBO_ROWS)
+    with job["top"]:
+        better = m["p_all"] <= combo_backtest.P_MAX
+        parts.html(parts.verdict(
+            f"<b>{'More than luck.' if better else 'Not more than luck.'}</b> {idn(m['tried'], '{:,}')} pairs tested, {m['candidates']} look good. Luck "
+            f"alone usually gives {m['chance_mean']:.0f} (normal range {m['chance_low']:.0f} to {m['chance_high']:.0f})."))
+        parts.html(parts.metrics([
+            ("Pairs tested", idn(m["tried"], "{:,}"), f"From {m['conditions']} events that repeat often enough"),
+            ("Candidates", str(m["tested"]), "Chance ≤ 1% on old data, better than each event alone"),
+            ("Held on new data", str(m["holds"]), "Above random, chance ≤ 5%", True),
+            ("Held by luck", idn(m["holds_chance"], "{:.1f}"), "Expected if all were random (5% of the candidates)")], "two"))
     change = m["target"] == "change"
-    val = lambda x: "—" if pd.isna(x) else idn(x if change else 100 * x, "{:+.2f}%" if change else "{:.0f}%")
-    what = "Rata² perubahan" if change else "% " + {"swing": "Swing", "high": "Swing high", "low": "Swing low"}[m["target"]]
-    view = pd.DataFrame({
-        "Kombinasi": [" + ".join(n) for n in shown["names"]],
-        "Bertahan": shown["holds"].map({True: "✓", False: ""}),
-        "Data lama": [f"{val(x)} · acak {val(y)}" for x, y in zip(shown["value"], shown["expected"])],
-        "Sampel": shown["samples"], "Kebetulan": [idn(100 * x, "{:.1f}%") for x in shown["p"]],
-        "Nilai tambah": [idn(x if change else 100 * x, "{:+.2f}%" if change else "{:+.0f} poin") for x in shown["added"]],
-        "Data baru": [f"{val(x)} · acak {val(y)}" for x, y in zip(shown["test_value"], shown["test_expected"])],
-        "Sampel ": shown["test_samples"],
-        "Kebetulan ": ["—" if pd.isna(x) else idn(100 * x, "{:.1f}%") for x in shown["test_p"]]})
-    ev = st.dataframe(view, hide_index=True, use_container_width=True, on_select="rerun", selection_mode="single-cell",
-                      key=f"combo_found_{abs(hash(settings))}")
-    st.caption((f"{COMBO_ROWS} teratas dari {len(table)} kandidat. " if len(table) > COMBO_ROWS else "")
-               + f"Data lama dan data baru = {what}. Klik satu kombinasi untuk melihat laporannya dan menandainya di chart.")
-    st.download_button("⬇ Download CSV", table.assign(names=[" + ".join(n) for n in table["names"]])
-                       .to_csv(index=False).encode("utf-8"), file_name=f"kombinasi_{name}.csv", mime="text/csv", key="combo_csv")
-    cells = ev.selection.cells
-    if not cells or int(cells[0][0]) >= len(shown):
-        send_chart_focus(None)
-        return
-    names = shown["names"].iloc[int(cells[0][0])]
-    label = " + ".join(names)
-    one = (*settings, names)
-    if st.session_state.get("combo_one", {}).get("settings") != one:
-        periods, components = combo_periods(tuple(names), opts["orb"], opts["phase_days"])
-        with loading("Menyusun laporan…"):
-            st.session_state["combo_one"] = {"settings": one, "result": combo_backtest.evaluate_combo(
-                bars(), periods, components, start, end, opts["window"], tf, opts["min_samples"])}
-    result = st.session_state["combo_one"]["result"]
-    rows, sel = show_combo_report(result, label, name, unit, one, searched=True)
-    combo_next(combo_periods(tuple(names), opts["orb"], opts["phase_days"])[0])
-    send_chart_focus(chart_focus((label, rows, sel), result["meta"], df) if len(rows) else None)
+    what = "average change" if change else "share of periods with a " + {"swing": "swing", "high": "swing high", "low": "swing low"}[m["target"]]
+    cell = lambda x, y: ("—", None) if pd.isna(x) else (f"{combo_value(x, change)}, random {combo_value(y, change)}", float(x))
+    rows = [[label, ("Yes" if r.holds else "No", int(r.holds)), cell(r.value, r.expected), parts.num(r.samples), parts.num(100 * r.p, "{:.1f}%"),
+             (idn(r.added if change else 100 * r.added, "{:+.2f}%" if change else "{:+.0f} pts"), float(r.added)),
+             cell(r.test_value, r.test_expected), parts.num(r.test_samples), parts.num(None if pd.isna(r.test_p) else 100 * r.test_p, "{:.1f}%")]
+            for label, r in zip(labels, shown.itertuples())]
+    with workspace.under(), workspace.pane("combo_u"):
+        table.table("combo_found", [table.col("Combination"), table.col("Held", "ok", "Still above random on the new data"),
+                                    table.col("Old data", "num"), table.col("Samples", "num"), table.col("Chance", "num"),
+                                    table.col("Added value", "num", "Against the best single event"), table.col("New data", "num"),
+                                    table.col("New samples", "num"), table.col("New chance", "num")],
+                    rows, ids=labels, pick=True, first=False, title="Candidates", csv=f"{job['name']} combinations",
+                    empty="No pair does better than chance and than each of its events alone.")
+        note = f"Old data {_dmy(m['start'])} to {_dmy(m['split'] - pd.Timedelta(days=1))}, new data {_dmy(m['split'])} to {_dmy(m['end'])}. "
+        if three:
+            note += (f"Three events: {idn(m['tried3'], '{:,}')} tested, {m['tested3']} better than their pair, {m['holds3']} held. They come from "
+                     "chosen pairs, so judge them by the new data only. ")
+        if len(found) > COMBO_ROWS:
+            note += f"The best {COMBO_ROWS} of {len(found)} candidates are listed. "
+        parts.html(parts.note(f"{note}Old and new data show the {what}. Events active fewer than 5 times (such as Pluto in Capricorn) are left out, "
+                              "because they only mark one era. Click a combination to open its full report and mark it on the chart."), pad=True)
+    send_chart_state(None)
 
 
-def show_combo_report(result: dict, label: str, name: str, unit: str, settings: tuple,
-                      searched: bool = False) -> tuple[pd.DataFrame, int | None]:
-    """Verdict, comparison and detail table; returns the samples and the clicked one. `searched`: the
+def combo_value(x: float, change: bool) -> str:
+    return "—" if pd.isna(x) else idn(x if change else 100 * x, "{:+.2f}%" if change else "{:.0f}%")
+
+
+def combo_report(job: dict, result: dict, label: str, periods: pd.DataFrame, settings: tuple, note: str = "", found=None, change: bool = False) -> None:
+    """Verdict and figures beside the chart, samples / comparison / next dates under it. `found`: the candidate's row when the
     combination was picked out of thousands for looking good, so its numbers here prove nothing."""
-    m, stats, comps, samples = result["meta"], result["stats"], result["components"], result["samples"]
-    pct = lambda x, f="{:.0f}%": "—" if pd.isna(x) else idn(100 * x, f)
-    st.divider()
+    m, stats, samples = result["meta"], result["stats"], result["samples"].reset_index(drop=True)
+    back = None
+    if found is not None:
+        back = lambda: st.button("Back to candidates", key="combo_back", type="tertiary", icon=":material/arrow_back:",
+                                 on_click=lambda: st.session_state.pop("sel_combo_found", None))
     if samples.empty:
-        st.warning("Tidak ada kejadian yang bisa diuji: semuanya jatuh di hari tanpa bar. Coba jendela tambahan ±1.")
-        return samples, None
-    sw = stats.loc["swing"]
-    few = m["samples"] < m["min_samples"]
-    if searched:
-        st.markdown(f"**{label}** · seluruh data")
-        st.info("Kombinasi ini dipilih karena angkanya bagus, jadi angka di bawah pasti terlihat bagus juga. "
-                "Bukti sebenarnya ada di kolom data baru pada tabel di atas.")
-    elif few:
-        st.warning(f"**Belum bisa disimpulkan:** hanya {m['samples']} sampel, minimal {m['min_samples']}.")
+        text = "Nothing can be tested: every occurrence falls on days without a bar. Try an extra window of ±1."
+        combo_message(job, text, lambda: (back() if back else None, combo_next(periods)))
+        return
+    sw, pct = stats.loc["swing"], lambda x, f="{:.0f}%": "—" if pd.isna(x) else idn(100 * x, f)
+    if found is not None:
+        verdict = ("This combination was picked because its numbers look good, so they will look good here too. Judge it by the new data below.", False)
+    elif m["samples"] < m["min_samples"]:
+        verdict = (f"<b>Too few to tell.</b> Only {m['samples']} samples, at least {m['min_samples']} needed.", True)
     elif m["saturated"]:
-        st.warning(f"**% swing tidak berarti di sini:** rentang sepanjang ini {pct(sw['expected'])} pasti memuat swing. "
-                   "Lihat perubahan harga dan trend, atau naikkan Denoised Swing.")
+        verdict = (f"<b>% swing means little here.</b> {pct(sw['expected'])} of periods this long hold a swing anyway. Look at the average change and "
+                   "the trend, or raise Denoised swing.", True)
     elif m["passed"]:
-        st.success("**Menarik:** swing lebih sering daripada acak dan daripada tiap kejadian sendirian.")
+        verdict = ('<b class="cg-up">Interesting.</b> Swings come more often than on random dates and than with each event alone.', False)
     elif sw["lift"] > 1 and sw["p"] <= combo_backtest.P_MAX:
-        st.info("**Kombinasi tidak menambah apa-apa:** salah satu kejadiannya sendirian sudah sama baiknya.")
+        verdict = ("<b>The combination adds nothing.</b> One of its events alone does just as well.", False)
     else:
-        st.info("**Tidak terbukti:** hasilnya masih wajar terjadi karena kebetulan.")
-    k = st.columns(5)
-    k[0].metric("Sampel", idn(m["samples"], "{:,}"),
-                help=f"{m['overlaps']} kejadian di rentang data; yang jatuh di hari tanpa bar atau di ujung data tidak diuji.")
-    k[1].metric("% Swing", pct(sw["value"]), help="Kejadian yang memuat minimal satu swing high atau low.")
-    k[2].metric("Lift", "—" if pd.isna(sw["lift"]) else idn(sw["lift"], "{:.2f}×"),
-                help="Dibanding rentang sama panjang di sembarang waktu. Di atas 1 = lebih sering dari acak.")
-    k[3].metric("Nilai tambah", "—" if pd.isna(m["added"]) else idn(100 * m["added"], "{:+.0f} poin"),
-                help="Selisih % swing dengan kejadian tunggal terbaik, diukur saat kejadian itu aktif tanpa kombinasi.")
-    k[4].metric("Peluang kebetulan", "—" if pd.isna(sw["p"]) else idn(100 * sw["p"], "{:.1f}%"),
-                help="Seluruh kejadian digeser ke waktu lain sampai 2.000 kali. Ini porsi geseran yang hasilnya sama "
-                     "bagus atau lebih bagus. Batas lolos 5%.")
-
-    row = lambda title, n, v: {"": title, "Periode": n, "% Swing": pct(v["swing"]), "% ada Swing High": pct(v["high"]),
-                               "% ada Swing Low": pct(v["low"]),
-                               "Rata² perubahan": "—" if pd.isna(v["change"]) else idn(v["change"], "{:+.2f}%"),
-                               "% Trend berubah": pct(v["turn"])}
-    table = [row("Kombinasi", str(m["samples"]), stats["value"])]
-    table += [row(f"Hanya {c['condition']}", str(c["periods"]), c) for _, c in comps.iterrows()]
-    table.append(row("Acak", "—", stats["expected"]))
-    p = stats["p"]
-    table.append({"": "Peluang kebetulan", "Periode": "—",
-                  **{col: pct(p[key], "{:.1f}%") for col, key in (("% Swing", "swing"), ("% ada Swing High", "high"),
-                     ("% ada Swing Low", "low"), ("Rata² perubahan", "change"), ("% Trend berubah", "turn"))}})
-    st.dataframe(pd.DataFrame(table), hide_index=True, use_container_width=True)
-    note = ("Semua baris memakai rentang sama panjang supaya adil. *Hanya …* = saat kejadian itu aktif tetapi "
-            "kombinasinya tidak. ")
+        verdict = ("<b>Not proven.</b> The result can still be a coincidence.", False)
+    halves = ""
     if len(result["halves"]) == 2:
-        a, b = result["halves"]
-        note += (f"Paruh lama ({a['samples']} sampel): {pct(a['swing'])} swing, acak {pct(a['expected'])}. "
-                 f"Paruh baru ({b['samples']} sampel): {pct(b['swing'])}, acak {pct(b['expected'])}. ")
+        halves = " ".join(f"{word} half ({h['samples']} samples): {pct(h['swing'])} swing, random {pct(h['expected'])}."
+                          for word, h in zip(("Older", "Newer"), result["halves"]))
     tried = len(st.session_state.get("combo_tried", ()))
-    if tried > 1 and not searched:
-        note += (f"Anda sudah mencoba {tried} setelan di sesi ini. Kira-kira 1 dari 20 akan terlihat lolos walaupun "
-                 "sebenarnya acak.")
-    st.caption(note)
+    luck = (f" You have tried {tried} settings in this session; about 1 in 20 looks good by luck alone." if tried > 1 and found is None else "")
+    with job["top"]:
+        parts.html(parts.verdict(*verdict))
+        parts.html(parts.metrics([
+            ("Samples", idn(m["samples"], "{:,}"), f"{m['overlaps']} occurrences; those without a bar are not tested"),
+            ("% swing", pct(sw["value"]), f"Random dates: {pct(sw['expected'])}", True),
+            ("Lift", parts.num(sw["lift"], "{:.2f}×")[0], "Above 1 beats random"),
+            ("Added value", "—" if pd.isna(m["added"]) else idn(100 * m["added"], "{:+.0f} points"), "Against the best single event"),
+            ("Chance of coincidence", pct(sw["p"], "{:.1f}%"), "Below 5% is worth a look")], "two"))
+        parts.html(parts.note(note), parts.note(halves + luck))
+        if found is not None:
+            v = lambda x: combo_value(x, change)
+            parts.html(parts.section("In the search"))
+            parts.html(parts.facts([
+                ("Held on new data", "Yes" if found["holds"] else "No"),
+                ("Old data", f"{v(found['value'])}, random {v(found['expected'])}, {found['samples']} samples"), ("Chance on old data", pct(found["p"], "{:.1f}%")),
+                ("Added value", idn(found["added"] if change else 100 * found["added"], "{:+.2f}%" if change else "{:+.0f} points")),
+                ("New data", f"{v(found['test_value'])}, random {v(found['test_expected'])}, {found['test_samples']} samples"),
+                ("Chance on new data", pct(found["test_p"], "{:.1f}%"))]))
 
-    st.markdown(f"**Rincian kejadian** · {label}")
-    pip = report_pip(name)
-    tl = lambda x: "—" if x is None else TREND_LABEL.get(x, x)
-    ev = st.dataframe(idn_styler(pd.DataFrame({
-        "Mulai (WIB)": [_dmy(t, True) for t in samples["start"]],
-        "Selesai (WIB)": [_dmy(t, True) for t in samples["end"]],
-        "Bar": samples["bars"], "Swing H / L": [f"{h} / {l}" for h, l in zip(samples["swings_high"], samples["swings_low"])],
-        "Open awal": samples["open_start"], "Close akhir": samples["close_end"],
-        "Perubahan": change_col(samples["open_start"], samples["close_end"], samples["change_pct"], pip),
-        "Trend awal": samples["trend_start"].map(tl), "Trend akhir": samples["trend_end"].map(tl)}).iloc[::-1],
-        {**({} if pip else {"Perubahan": "{:+.2f}%"}), "Open awal": "{:,.2f}", "Close akhir": "{:,.2f}"}),
-        hide_index=True, use_container_width=True, on_select="rerun", selection_mode="single-cell",
-        key=f"combo_rows_{abs(hash(settings))}")
-    st.caption(f"{CLICK_HINT} Swing dihitung di candle yang di-highlight"
-               + (f", termasuk jendela ±{m['window']} {unit}" if m["window"] else "")
-               + ". Perubahan = Open bar pertama → Close bar terakhir saat kombinasi aktif.")
-    return samples, picked_row(ev, len(samples))
+    pip = report_pip(job["name"])
+    short, whole = period_tables(samples, pip, last=[
+        (table.col("Swing H / L", "num"), [(f"{h} / {l}", int(h + l)) for h, l in zip(samples["swings_high"], samples["swings_low"])])])
+    report = {"key": slug("smp_combo", abs(hash(settings))), "short": short, "all": whole, "csv": f"{job['name']} {label}", "note": parts.note(
+        f"{CLICK_HINT} Swings are counted on the highlighted candles" + (f", including the window of ±{m['window']} {job['unit']}" if m["window"] else "")
+        + ". Change runs from the first Open to the last Close while the combination is active.")}
+    with workspace.under():
+        if back:
+            with parts.head("combo_u", label):
+                back()
+        tab = parts.tabs("combo_u", ["Every time it happened", "Compared with each event alone", "Next dates"])
+        with workspace.pane("combo_u"):
+            if tab == 0:
+                timeframe_warning(job["df"])
+                draw_samples(report, full=True)
+            elif tab == 1:
+                combo_compare(result, label, job["name"])
+            else:
+                combo_next(periods)
+    st.session_state["smp_state"] = f"sel_{report['key']}"
+    sel = table.chosen(report["key"], range(len(samples)), first=False)
+    send_chart_state({**chart_focus((label, samples, sel), {**m, "tz": job["tz"]}, job["df"]), "notes": period_notes(samples, pip)})
+
+
+def combo_compare(result: dict, label: str, name: str) -> None:
+    """The combination next to each of its events alone and to random dates."""
+    m, stats = result["meta"], result["stats"]
+    share = lambda x: parts.num(None if pd.isna(x) else 100 * x, "{:.0f}%")
+    row = lambda title, n, v: [title, n, share(v["swing"]), share(v["high"]), share(v["low"]), parts.num(v["change"], "{:+.2f}%"), share(v["turn"])]
+    rows = [row("Combination", str(m["samples"]), stats["value"]),
+            *(row(f"Only {c['condition']}", str(c["periods"]), c) for _, c in result["components"].iterrows()),
+            row("Random dates", "—", stats["expected"]),
+            ["Chance of coincidence", "—", *(parts.num(None if pd.isna(stats["p"][k]) else 100 * stats["p"][k], "{:.1f}%")
+                                            for k in ("swing", "high", "low")),
+             (parts.num(100 * stats["p"]["change"], "{:.1f}%")[0], None), parts.num(100 * stats["p"]["turn"], "{:.1f}%")]]
+    table.table("combo_cmp", [table.col(""), table.col("Periods", "num"), table.col("% swing", "num"), table.col("Has swing high", "num"),
+                              table.col("Has swing low", "num"), table.col("Avg change", "sign"), table.col("Trend changed", "num")], rows,
+                title="Compared", csv=f"{name} {label} compared")
+    parts.html(parts.note("Every line is measured over periods of the same length, to be fair. <b>Only …</b> means that event was active while the "
+                          "combination was not. For the chance of coincidence all occurrences are shifted to other times up to 2.000 times; it is the "
+                          "share of shifts that did as well or better. The limit for passing is 5%."), pad=True)
 
 
 def combo_next(periods: pd.DataFrame) -> None:
@@ -1579,10 +1480,13 @@ def combo_next(periods: pd.DataFrame) -> None:
     now = pd.Timestamp.utcnow().tz_localize(None) + pd.Timedelta(hours=WIB_OFFSET)
     nxt = periods[periods["end"] >= now].head(COMBO_NEXT)
     if nxt.empty:
+        parts.html(parts.note("The combination does not happen again in the years the planet database covers."), pad=True)
         return
-    text = [f"{_dmy(p.start, True)} – {_dmy(p.end, True)}" + (" (sedang aktif)" if p.start <= now else "")
-            for p in nxt.itertuples(index=False)]
-    st.markdown("**Berikutnya (WIB):** " + " · ".join(text))
+    parts.html(parts.note("<b>Next times this combination is active (WIB)</b>"), pad=True)
+    parts.html("".join(
+        f'<div class="cg-li"><b>{_dmy(p.start, True)} to {_dmy(p.end, True)}</b><span class="{"cg-au" if p.start <= now else "cg-mu"}">'
+        + ("active now" if p.start <= now else f"in {idn((p.start.normalize() - now.normalize()).days, '{:,}')} days") + "</span></div>"
+        for p in nxt.itertuples(index=False)))
 
 
 # ---------------------------------------------------------------- time geometry backtest
@@ -1597,170 +1501,159 @@ def swings_tagged(df: pd.DataFrame, period: int) -> pd.DataFrame:
 
 
 def swing_source_label(period: int) -> str:
-    return "Swing biasa" if period == 1 else f"Denoised Swing {period} candle"
+    return "ordinary swing" if period == 1 else f"denoised swing, {period} candles"
 
 
+@st.fragment
 def render_tg_backtest() -> None:
-    """Time Geometry > Backtest: a confirmation, then the Calculator setting scored
-    on the loaded chart (points per var F, +-1 bar on/off, cross factor)."""
-    if "df" not in st.session_state:
-        st.info("Load data dulu lewat **📂 Load Data** di sidebar. Backtest memakai data chart yang sedang ditampilkan.")
-        return
+    """Weight Backtest: the Vibrational Dates settings scored on the loaded chart (points per ratio, ±1 bar, cross factor).
+    The weights go under the chart; the form, the result and what was tested beside it."""
     df, name, market = st.session_state["df"], st.session_state["name"], st.session_state["market"]
-    daily = is_daily(df)
-    unit = tg_unit(df)
-    c = st.columns(3)
-    period = int(c[0].number_input(
-        "Swing: jumlah candle Denoised Swing (1 = Swing biasa)", min_value=1, max_value=DENOISE_MAX,
-        value=1, step=1, key="tgbt_period",
-        help="Samakan dengan indikator swing yang Anda pakai di chart, karena itulah yang dikirim ke Vibrational Dates."))
-    traded = backtest_bars(df, name, market)
-    timeframe_warning(df)
-    tagged = swings_tagged(traded, period)
-    counts = tagged["Tag"].value_counts()
-    ratios = ", ".join(f"{f:g}" for f in TG_RATIOS)
-    st.markdown(
-        f"Backtest akan menilai **setting Vibrational Dates** untuk **{name}** ({MARKETS[market]}): "
-        f"**{idn(len(traded), '{:,}')} bar**, {_dmy(traded['Date'].iloc[0], not daily)} sampai "
-        f"{_dmy(traded['Date'].iloc[-1], not daily)}, dengan "
-        f"**{counts.get(TAG_SWING_HIGH, 0)} swing high** dan **{counts.get(TAG_SWING_LOW, 0)} swing low** "
-        f"dari {swing_source_label(period)}.\n\n"
-        "Backtest berjalan maju dari swing paling awal sampai paling akhir. Di setiap swing, proyeksi dihitung "
-        f"hanya dari {TG_LAST_N} swing high dan {TG_LAST_N} swing low terakhir yang sudah terbentuk saat itu, "
-        f"untuk semua var F ({ratios}) di setiap interval dan di faktor silang. Lalu dicek di bar mana swing "
-        "berikutnya benar-benar terjadi:\n"
-        "- Proyeksi yang jatuh **tepat** di bar itu: 1 poin untuk var F-nya.\n"
-        f"- Proyeksi yang meleset **1 bar** (sebelum atau sesudah): 0, 0.5 atau 1 poin, sesuai setting ±1 {unit}.\n\n"
-        f"Tiga setting ±1 {unit} diuji: **OFF**, **0.5x bobot F Var** dan **1x bobot F Var**. Untuk tiap setting, "
-        "bobot var F dan faktor silang dihitung dari poin di atas, lalu skor Vibrational Dates dihitung di setiap swing "
-        f"seperti di halaman Vibrational Dates. Setting yang paling sering memasukkan swing berikutnya ke **Top {TG_TOP_N}** "
-        "Vibrational Dates yang dipakai.\n\n"
-        f"Hasilnya: **setting ±1 {unit}**, **bobot 0–1 tiap var F**, dan **bobot faktor silang**. "
-        "Interval lama dan baru dihitung sama."
-        + ("" if daily else " Data intraday: jarak dihitung per candle.")
-        + (f"\n\n{note}" if (note := empty_bars_note(len(df) - len(traded))) else ""))
-    run_key = (name, len(df), str(df["Date"].iloc[-1]), period)
-    if st.button("▶ Start Backtest", type="primary", key="tgbt_go"):
-        log_activity("Time Geometry Backtest", name)
-        with loading("Backtest Time Geometry: menghitung poin tiap var F…"):
-            try:
-                result = run_tg_backtest(tagged, history=TG_LAST_N)
-            except ValueError as exc:
-                st.error(str(exc))
-                return
-        st.session_state["tg_backtest"] = {"key": run_key, "result": result}
-    bt = st.session_state.get("tg_backtest")
-    if bt and bt.get("key") == run_key:
-        show_tg_backtest(bt["result"], name, swing_source_label(period), daily)
+    daily, unit = is_daily(df), tg_unit(df)
+    send_chart_state(None)
+    st.session_state.setdefault("tgbt_period", st.session_state.get("tgbt_kept", 1))
+    with workspace.side():
+        parts.head("tgbt", "Weight Backtest")
+        with workspace.pane("tgbt_side"), parts.body("tgbt"):
+            period = int(st.number_input("Denoised swing (candles)", min_value=1, max_value=DENOISE_MAX, step=1, key="tgbt_period",
+                                         help="1 is the ordinary swing. Use the same setting as the swing switched on in the chart, because "
+                                              "those swings go to Vibrational Dates."))
+            st.session_state["tgbt_kept"] = period
+            pressed = st.button("Run backtest", type="primary", key="tgbt_go", icon=":material/play_arrow:", width="stretch")
+            failed = ""
+            traded = backtest_bars(df, name, market)
+            tagged = swings_tagged(traded, period)
+            run_key = (name, len(df), str(df["Date"].iloc[-1]), period)
+            if pressed:
+                log_activity("Time Geometry Backtest", name)
+                with loading("Counting the points of every ratio…"):
+                    try:
+                        st.session_state["tg_backtest"] = {"key": run_key, "result": run_tg_backtest(tagged, history=TG_LAST_N)}
+                    except ValueError as exc:
+                        failed = str(exc)
+            bt = st.session_state.get("tg_backtest")
+            res = bt["result"] if bt and bt.get("key") == run_key and not failed else None
+            if failed:
+                parts.html(parts.verdict(html_escape(failed), warn=True))
+            if res:
+                tg_result(res, f"{name} · {swing_source_label(period)}", unit)
+            counts = tagged["Tag"].value_counts()
+            parts.html(parts.section("Data tested"))
+            parts.html(parts.facts([
+                ("Data", f"{html_escape(name)}, {MARKETS[market]}"), ("Bars", idn(len(traded), "{:,}")),
+                ("Range", f"{_dmy(traded['Date'].iloc[0], not daily)} to {_dmy(traded['Date'].iloc[-1], not daily)}"),
+                ("Swings", swing_source_label(period)),
+                ("Swing highs / lows", f"{idn(counts.get(TAG_SWING_HIGH, 0), '{:,}')} / {idn(counts.get(TAG_SWING_LOW, 0), '{:,}')}"),
+                ("Used at each step", f"last {TG_LAST_N} highs, {TG_LAST_N} lows")]),
+                parts.note(empty_bars_note(len(df) - len(traded))))
+            parts.html(parts.section("How it works"))
+            ratios = ", ".join(idn(f, "{:g}") for f in TG_RATIOS)
+            parts.html(parts.note(
+                "The test walks forward from the first swing to the last. At each swing it projects from only the highs and lows known at that "
+                f"moment, with every ratio ({ratios}) on every interval and on the cross factor. Then it checks which bar the next swing came on."),
+                parts.note(f"A projection on the exact bar scores 1 point. One that misses by 1 bar scores 0, 0,5 or 1 point, depending on the ±1 {unit} "
+                           "setting."),
+                parts.note(f"Three settings are tested: {', '.join(tol_label(x) for x in (0, .5))} and {tol_label(1)}. For each one the weights "
+                           "of the ratios and the cross factor follow from the points, and every swing is scored as Vibrational Dates does it. The "
+                           f"setting that puts the next swing in the Top {TG_TOP_N} most often wins. Old and new intervals count the same."
+                           + ("" if daily else " Distances are counted in candles.")))
+    with workspace.under(), workspace.pane("tgbt"):
+        timeframe_warning(df)
+        if res:
+            tg_weight_table(res, name, daily)
+        else:
+            parts.html(parts.note(failed and html_escape(failed) or "Press Run backtest to work out the weight of every ratio on this data."), pad=True)
 
 
 def tol_label(tw: float) -> str:
-    """A +-1 bar setting as the Calculator shows it: OFF, 0.5x or 1x bobot F Var."""
-    return f"{tw:g}x bobot F Var" if tw else "OFF"
+    """A ±1 bar setting as Vibrational Dates shows it: Off, 0,5× weight or 1× weight."""
+    return f"{idn(tw, '{:g}')}× weight" if tw else "Off"
 
 
 def tg_unit(df: pd.DataFrame) -> str:
-    """What +-1 counts in on this data: days for daily data, candles for any other timeframe."""
-    return "candle" if not_daily(df) else "hari"
+    """What ±1 counts in on this data: days for daily data, candles for any other timeframe."""
+    return "candle" if not_daily(df) else "day"
 
 
-def apply_tg_weights(setting: dict, label: str, unit: str = "hari") -> None:
-    """Button callback: hand the setting to the Calculator page and open it.
+def apply_tg_weights(setting: dict, label: str, unit: str = "day") -> None:
+    """Button callback: hand the setting to the Vibrational Dates page and open it.
     The page applies it once (a new id per click), then keeps manual edits."""
     st.session_state["tg_weights"] = {"id": uuid.uuid4().hex, "label": label, "unit": unit, **setting}
-    st.session_state["tg_weights_notice"] = True
     st.session_state["nav_sel"] = "tg"
 
 
-def show_tg_backtest(res: dict, name: str, source: str, daily: bool = True) -> None:
-    m, tol, rows = res["meta"], res["tolerance"], res["rows"]
-    unit, when = ("hari", "tanggal") if daily else ("candle", "candle")
-    pct = lambda x: idn(100 * x, "{:.2f}%")
-    state = tol_label(tol["tw"])
-    st.divider()
-    st.markdown(f"##### Hasil backtest · {name} · {source}")
-    st.caption(f"{idn(m['steps'], '{:,}')} swing dinilai · {_dmy(m['first'], not daily)} – "
-               f"{_dmy(m['last'], not daily)}")
-    top_n = tol["top_n"]
-    st.markdown(f"**±1 {unit}: {state}.** Setting ini paling sering memasukkan swing berikutnya ke Top {top_n} "
-                "Vibrational Dates. Ketiga setting dengan bobot var F dan faktor silangnya masing-masing:")
-    opts = pd.DataFrame({
-        f"Setting ±1 {unit}": [tol_label(o["tw"]) + ("  ✓" if o["tw"] == tol["tw"] else "") for o in tol["options"]],
-        f"Masuk Top {top_n}": [100 * o["topn"] / o["steps"] for o in tol["options"]],
-        "Jadi #1": [100 * o["top1"] / o["steps"] for o in tol["options"]]})
-    st.dataframe(idn_styler(opts, {f"Masuk Top {top_n}": "{:.1f}%", "Jadi #1": "{:.1f}%"}), hide_index=True,
-                 use_container_width=True, height=35 * (len(opts) + 1) + 3)
-    st.caption(f"Dari {idn(m['steps'], '{:,}')} swing: berapa persen swing berikutnya ada di Top {top_n} Vibrational Dates, "
-               "dan berapa persen menjadi peringkat #1. Bila sama, setting yang lebih sederhana dipilih (OFF, lalu "
-               f"0.5x). Bobot di bawah memakai setting ±1 {unit} yang dipilih.")
-    table = pd.DataFrame({
-        "Variabel": [r["variable"] for r in rows],
-        "Bobot": [r["weight"] for r in rows],
-        "Poin": [r["hits"] for r in rows],
-        "Proyeksi": [r["projections"] for r in rows],
-        "Kena %": [100 * r["rate"] for r in rows],
-        "Swing tepat %": [100 * r["swing_exact"] for r in rows],
-        "Swing ±1 %": [100 * r["swing_near"] for r in rows]})
-    st.dataframe(idn_styler(table, {"Kena %": "{:.2f}%", "Poin": "{:,.1f}" if tol["tw"] == 0.5 else "{:,.0f}",
-                                    "Proyeksi": "{:,}", "Swing tepat %": "{:.1f}%", "Swing ±1 %": "{:.1f}%"}),
-                 hide_index=True, use_container_width=True, height=35 * (len(table) + 1) + 3,
-                 column_config={
-                     "Bobot": st.column_config.ProgressColumn(min_value=0, max_value=1, format="%.3f")})
-    hit = ("tepat (1 poin) atau meleset 1 bar (" + f"{tol['tw']:g} poin)" if tol["on"] else "tepat")
-    st.caption(
-        f"**Poin** = berapa kali proyeksi var F itu jatuh {hit} di swing berikutnya. **Proyeksi** = berapa kali "
-        f"var F itu menunjuk {when} sesudah swing terakhir. **Kena %** = Poin ÷ Proyeksi. **Bobot** = Kena % "
-        "dibagi Kena % tertinggi di antara var F, jadi var F terbaik = 1. Bobot faktor silang = Kena % faktor "
-        f"silang ÷ Kena % interval swing sejenis ({pct(m['same_rate'])}), paling tinggi 1. "
-        f"**Swing tepat %** = dari {idn(m['steps'], '{:,}')} swing, berapa persen swing berikutnya terjadi tepat "
-        f"di proyeksi var F itu (minimal satu interval); **Swing ±1 %** = tepat atau meleset 1 bar. Satu swing bisa "
-        "kena beberapa var F sekaligus, jadi jumlahnya bisa lebih dari 100%. Untuk faktor silang: hanya proyeksi "
-        "interval silang.")
-    c = st.columns([1.5, 1, 2.5])
-    c[0].button("Apply to Vibrational Dates", type="primary", key="tgbt_apply", use_container_width=True,
-                on_click=apply_tg_weights, args=(res["setting"], f"{name} · {source}", unit),
-                help="Bobot var F dan faktor silang dipasang di Vibrational Dates (bobot 0 = dimatikan), "
-                     f"dan ±1 {unit} diatur ke {state}.")
-    csv = pd.concat([pd.DataFrame({"Variabel": [f"±1 {unit}"], "Bobot": [state]}), table.astype({"Bobot": object})],
-                    ignore_index=True)
-    c[1].download_button("⬇ Download CSV", csv.to_csv(index=False).encode("utf-8"), use_container_width=True,
-                         file_name=f"tg_setting_{name}.csv", mime="text/csv", key="tgbt_csv")
+def tg_result(res: dict, label: str, unit: str) -> None:
+    """Beside the chart: which ±1 setting is best, and the button that uses it."""
+    m, tol = res["meta"], res["tolerance"]
+    top_n, best = tol["top_n"], next(o for o in tol["options"] if o["tw"] == tol["tw"])
+    parts.html(parts.section("Result"))
+    parts.html(parts.verdict(f"±1 {unit}: <b>{tol_label(tol['tw'])}</b> is best. It puts the next swing in the Top {top_n} "
+                             f'<b class="cg-au">{idn(100 * best["topn"] / best["steps"], "{:.1f}%")}</b> of the time.'))
+    table.table("tgbt_tol", [table.col(f"±1 {unit} setting"), table.col(f"In the Top {top_n}", "num"), table.col("Ranked #1", "num")],
+                [[tol_label(o["tw"]) + (" ✓" if o["tw"] == tol["tw"] else ""), parts.num(100 * o["topn"] / o["steps"], "{:.1f}%"),
+                  parts.num(100 * o["top1"] / o["steps"], "{:.1f}%")] for o in tol["options"]], panel=True)
+    parts.html(parts.note(f"Of {idn(m['steps'], '{:,}')} swings: how often the next one was in the Top {top_n} of Vibrational Dates, and how often it "
+                          "ranked #1. When two settings tie, the simpler one is chosen."))
+    if st.button("Apply to Vibrational Dates", type="primary", key="tgbt_apply", width="stretch", on_click=apply_tg_weights,
+                 args=(res["setting"], label, unit),
+                 help=f"Sets the weights of the ratios and the cross factor in Vibrational Dates (weight 0 = switched off), and ±1 {unit} to "
+                      f"{tol_label(tol['tw'])}."):
+        st.rerun(scope="app")
 
 
-ROLE_ICON = {ROLE_ADMIN: "🛡️", ROLE_VIP: "⭐", ROLE_USER: "👤"}
-ROLE_NOTE = {ROLE_ADMIN: "semua menu + Administrator", ROLE_VIP: "semua menu", ROLE_USER: "menu terbatas"}
-LOCK_LABEL = "🔒 Lock 1 device"
-LOCK_HELP = ("Berlaku untuk semua role. Akun hanya bisa login dari device pertama yang dipakai setelah lock "
-             "aktif. Bila tidak dicentang, device bebas.")
+def tg_weight_table(res: dict, name: str, daily: bool) -> None:
+    m, tol = res["meta"], res["tolerance"]
+    rows = [["Cross factor" if r["variable"] == "Faktor silang" else "× " + idn(float(r["variable"][2:]), "{:g}"),
+             (idn(r["weight"], "{:.3f}"), 100 * r["weight"]), parts.num(r["hits"], "{:,.1f}" if tol["tw"] == 0.5 else "{:,.0f}"),
+             parts.num(r["projections"]), parts.num(100 * r["rate"], "{:.2f}%"), parts.num(100 * r["swing_exact"], "{:.1f}%"),
+             parts.num(100 * r["swing_near"], "{:.1f}%")] for r in res["rows"]]
+    table.table("tgbt_weights", [table.col("Variable"), table.col("Weight", "bar"), table.col("Points", "num"), table.col("Projections", "num"),
+                                 table.col("Hit rate", "num"), table.col("Swing exact", "num"), table.col("Swing ±1 bar", "num")], rows,
+                title="Weight per ratio", csv=f"{name} weights, ±1 {tol_label(tol['tw'])}",
+                info=f'<span class="mu">{idn(m["steps"], "{:,}")} swings scored, {_dmy(m["first"], not daily)} to {_dmy(m["last"], not daily)}</span>')
+    points = f"exact 1 point, one bar beside {idn(tol['tw'], '{:g}')}" if tol["on"] else "exact only"
+    parts.html(parts.facts([
+        ("Points", f"Times a projection of this ratio landed on the next swing: {points}"),
+        ("Projections", f"Times this ratio pointed at a {'date' if daily else 'candle'} after the last swing"), ("Hit rate", "Points ÷ projections"),
+        ("Weight", "Hit rate ÷ the best hit rate, so the best ratio is 1"),
+        ("Cross factor", f"Its hit rate ÷ the hit rate of same-type intervals ({idn(100 * m['same_rate'], '{:.2f}%')}), at most 1. Only its own "
+                         "projections count"),
+        ("Swing exact", f"Share of {idn(m['steps'], '{:,}')} swings that came exactly on a projection of this ratio"),
+        ("Swing ±1 bar", "Exact or one bar beside. One swing can match several ratios, so the shares can add up to more than 100%")], wide=True), pad=True)
 
 
-@st.dialog("✏️ Edit akun", on_dismiss=lambda: st.session_state.pop("acct_edit", None))
+ROLE_NOTE = {ROLE_ADMIN: "every menu, plus the Administrator menus", ROLE_VIP: "every menu",
+             ROLE_USER: "limited menus"}
+LOCK_LABEL = "Lock to one device"
+LOCK_HELP = "For any role. The account can then only log in from the first device used after the lock is turned on. Without it, any device works."
+
+
+@st.dialog("Edit account", on_dismiss=lambda: st.session_state.pop("acct_edit", None))
 def edit_account_dialog(user: str) -> None:
-    """Popup: change the account's username, password and/or role. Open while
+    """Popup: change the account's username, password, role and/or device lock. Open while
     st.session_state["acct_edit"] names the account; closing clears it."""
     old_role, old_lock = role_of(user), roles_of(user)["device_locked"]
     with st.form("edit_account", border=False):
         new = st.text_input("Username", value=user)
-        pw = st.text_input("Password baru", type="password", autocomplete="new-password",
-                           placeholder="Kosongkan bila password tidak diganti")
-        pw2 = st.text_input("Ulangi password baru", type="password", autocomplete="new-password")
-        role = st.selectbox("Role", ROLES, index=ROLES.index(old_role),
-                            format_func=lambda r: f"{ROLE_ICON[r]} {r} — {ROLE_NOTE[r]}",
+        pw = st.text_input("New password", type="password", autocomplete="new-password",
+                           placeholder="Leave empty to keep the password")
+        pw2 = st.text_input("Repeat new password", type="password", autocomplete="new-password")
+        role = st.selectbox("Role", ROLES, index=ROLES.index(old_role), format_func=lambda r: f"{r}: {ROLE_NOTE[r]}",
                             disabled=user == auth_user,
-                            help="Role akun Anda sendiri tidak bisa diubah dari sini." if user == auth_user else None)
+                            help="You can't change the role of your own account here." if user == auth_user else None)
         lock = st.checkbox(LOCK_LABEL, value=old_lock, help=LOCK_HELP)
-        st.caption(f"Password minimal {MIN_PASSWORD} karakter. Role, lock dan device terdaftar ikut pindah ke "
-                   "username baru. Mengubah lock melepas device yang terdaftar.")
+        st.caption(f"A password has at least {MIN_PASSWORD} characters. The role, the lock and the registered device move with a new "
+                   "username. Changing the lock releases the registered device.")
         c = st.columns(2)
-        save = c[0].form_submit_button("💾 Simpan", type="primary", width="stretch")
-        cancel = c[1].form_submit_button("Batal", width="stretch")
+        save = c[0].form_submit_button("Save", type="primary", width="stretch")
+        cancel = c[1].form_submit_button("Cancel", width="stretch")
     if cancel:
         st.session_state.pop("acct_edit", None)
         st.rerun()
     if not save:
         return
     if pw != pw2:
-        st.error("Password baru dan ulangannya tidak sama.")
+        st.error("The two new passwords are not the same.")
         return
     try:
         if role != old_role:
@@ -1780,30 +1673,29 @@ def edit_account_dialog(user: str) -> None:
     log_activity("Edit akun", f"{user}: {', '.join(changed)}")
     if user == st.session_state.get("auth_user"):
         st.session_state["auth_user"] = new        # the admin renamed their own account
-    st.session_state["account_done"] = f"Akun **{new}** sudah diperbarui: {', '.join(changed)}."
+    st.session_state["account_done"] = f"Account **{new}** updated: {english.text(', '.join(changed))}."
     st.rerun()
 
 
-@st.dialog("➕ Create account", on_dismiss=lambda: st.session_state.pop("acct_create", None))
+@st.dialog("Create account", on_dismiss=lambda: st.session_state.pop("acct_create", None))
 def create_account_dialog() -> None:
     with st.form("create_account", border=False):
         name = st.text_input("Username")
         pw = st.text_input("Password", type="password", autocomplete="new-password")
-        pw2 = st.text_input("Ulangi password", type="password", autocomplete="new-password")
-        role = st.selectbox("Role", ROLES, index=ROLES.index(ROLE_USER),
-                            format_func=lambda r: f"{ROLE_ICON[r]} {r} — {ROLE_NOTE[r]}")
+        pw2 = st.text_input("Repeat password", type="password", autocomplete="new-password")
+        role = st.selectbox("Role", ROLES, index=ROLES.index(ROLE_USER), format_func=lambda r: f"{r}: {ROLE_NOTE[r]}")
         lock = st.checkbox(LOCK_LABEL, value=True, help=LOCK_HELP)
-        st.caption(f"Password minimal {MIN_PASSWORD} karakter.")
+        st.caption(f"A password has at least {MIN_PASSWORD} characters.")
         c = st.columns(2)
-        save = c[0].form_submit_button("➕ Buat akun", type="primary", width="stretch")
-        cancel = c[1].form_submit_button("Batal", width="stretch")
+        save = c[0].form_submit_button("Create account", type="primary", width="stretch")
+        cancel = c[1].form_submit_button("Cancel", width="stretch")
     if cancel:
         st.session_state.pop("acct_create", None)
         st.rerun()
     if not save:
         return
     if pw != pw2:
-        st.error("Password dan ulangannya tidak sama.")
+        st.error("The two passwords are not the same.")
         return
     try:
         name = create_account(name, pw, role, device_locked=lock)
@@ -1813,14 +1705,14 @@ def create_account_dialog() -> None:
     st.session_state.pop("acct_create", None)
     device = "lock 1 device" if lock else "device bebas"
     log_activity("Create akun", f"{name} ({role}, {device})")
-    st.session_state["account_done"] = f"Akun **{name}** dibuat dengan role **{role}**, {device}."
+    st.session_state["account_done"] = f"Account **{name}** created with the role **{role}**, {english.text(device)}."
     st.rerun()
 
 
 def _release_token(user: str) -> None:
     reset_device(user)
     st.session_state.pop("release_confirm", None)
-    st.session_state["account_done"] = f"Token **{user}** sudah di-release. Login berikutnya akan mendaftarkan device baru."
+    st.session_state["account_done"] = f"The device of **{user}** is released. The next login registers a new one."
     log_activity("Release token", user)
 
 
@@ -1830,56 +1722,59 @@ def _last(user: str, action: str) -> str:
 
 
 def render_manage_account() -> None:
-    """Administrator view: every account with its role, 1-device lock and an Edit popup
-    for username, password, role and lock; plus Create account."""
-    if not is_admin(auth_user):
-        st.error("Menu ini hanya untuk administrator.")
-        return
-    if done := st.session_state.pop("account_done", None):
-        st.success(done)
-    top = st.columns([1.3, 4], vertical_alignment="center")
-    top[0].button("➕ Create account", key="acct_create_btn", type="primary", width="stretch",
-                  on_click=st.session_state.__setitem__, args=("acct_create", True))
-    top[1].caption("🛡️ **Administrator**: semua menu + Administrator · ⭐ **VIP**: semua menu · "
-                   "👤 **User**: menu terbatas. **Lock 1 device** diatur per akun lewat Edit, untuk role apa pun. "
-                   "**Release token** melepas device yang terdaftar, sehingga login berikutnya mendaftarkan device baru.")
+    """Administrator: every account with its role, one-device lock and an Edit popup for username, password, role
+    and lock; plus Create account."""
     devices = load_devices()
-    widths = [1.8, 1.8, 2.2, 1.6, 1.4, 1.0]
-    h = st.columns(widths)
-    for col, label in zip(h, ["**Username**", "**Role**", "**Device**", "**Login terakhir**", "", ""]):
-        col.markdown(label)
-    for user in load_users():
-        role = role_of(user)
-        with st.container(border=True):
-            c = st.columns(widths, vertical_alignment="center")
-            c[0].markdown(f"**{user}**" + ("  \n<small>akun Anda</small>" if user == auth_user else ""),
-                          unsafe_allow_html=True)
-            c[1].markdown(f"{ROLE_ICON[role]} {role}")
-            locked = roles_of(user)["device_locked"]
-            known = devices.get(user) if locked else None
-            if not locked:
-                c[2].markdown("<small>device bebas</small>", unsafe_allow_html=True)
-            elif known:
-                c[2].markdown(f"🔒 Terkunci  \n<small>sejak {pd.Timestamp(known['since']):%d/%m/%y %H:%M:%S}</small>",
-                              unsafe_allow_html=True)
-            else:
-                c[2].markdown("🔒 Lock aktif, belum ada device  \n<small>login pertama mendaftarkannya</small>",
-                              unsafe_allow_html=True)
-            c[3].markdown(f"<small>{_last(user, 'Login')}</small>", unsafe_allow_html=True)
-            if locked:
-                if st.session_state.get("release_confirm") == user:
-                    c[4].button("✅ Ya, release", key=f"release_yes_{user}", type="primary", width="stretch",
-                                on_click=_release_token, args=(user,))
-                else:
-                    c[4].button("🔓 Release token", key=f"release_{user}", width="stretch", disabled=not known,
-                                on_click=st.session_state.__setitem__, args=("release_confirm", user))
-            c[5].button("✏️ Edit", key=f"acct_edit_{user}", width="stretch",
-                        on_click=st.session_state.__setitem__, args=("acct_edit", user))
-            if st.session_state.get("release_confirm") == user:
-                w = st.columns([4, 1], vertical_alignment="center")
-                w[0].warning(f"Release token **{user}**? Device yang terdaftar sekarang akan dilepas.")
-                w[1].button("Batal", key=f"release_no_{user}", width="stretch",
-                            on_click=st.session_state.pop, args=("release_confirm", None))
+    widths = [2, 1.5, 2.2, 1.7, 1.6, 0.9]
+    with workspace.under():
+        with parts.head("acct", "Accounts"):
+            st.button("Create account", key="acct_create_btn", type="primary", icon=":material/add:",
+                      on_click=st.session_state.__setitem__, args=("acct_create", True))
+        with workspace.pane("acct"):
+            if done := st.session_state.pop("account_done", None):
+                with parts.body("acct_done"):
+                    st.success(done)
+            with st.container(key="cg_row_head"):
+                for col, label in zip(st.columns(widths), ("Username", "Role", "Device", "Last login")):
+                    col.markdown(f'<span class="cg-mu cg-sm">{label}</span>', unsafe_allow_html=True)
+            for i, user in enumerate(load_users()):
+                role = role_of(user)
+                locked = roles_of(user)["device_locked"]
+                known = devices.get(user) if locked else None
+                asked = st.session_state.get("release_confirm") == user
+                with st.container(key=f"cg_row_{i}"):
+                    c = st.columns(widths, vertical_alignment="center")
+                    two = lambda col, top, below: col.markdown(top + (f'<br><span class="cg-mu cg-sm">{below}</span>' if below else ""), unsafe_allow_html=True)
+                    two(c[0], f"<b>{html_escape(user)}</b>", "your account" if user == auth_user else "")
+                    two(c[1], f'<span class="{ {ROLE_ADMIN: "cg-au", ROLE_VIP: "cg-tl"}.get(role, "")}">{role}</span>', "")
+                    if not locked:
+                        two(c[2], '<span class="cg-mu">Any device</span>', "")
+                    elif known:
+                        two(c[2], "Locked", f"since {pd.Timestamp(known['since']):%d/%m/%y %H:%M:%S}")
+                    else:
+                        two(c[2], "Lock on, no device yet", "the next login registers it")
+                    two(c[3], _last(user, "Login"), "")
+                    if locked and not asked:
+                        c[4].button("Release device", key=f"release_{user}", width="stretch", disabled=not known,
+                                    on_click=st.session_state.__setitem__, args=("release_confirm", user))
+                    c[5].button("Edit", key=f"acct_edit_{user}", width="stretch",
+                                on_click=st.session_state.__setitem__, args=("acct_edit", user))
+                    if asked:
+                        w = st.columns([4, 1.2, 1], vertical_alignment="center")
+                        w[0].markdown(f'<span class="cg-au">Release the registered device of {html_escape(user)}? The next login registers a new one.</span>',
+                                      unsafe_allow_html=True)
+                        w[1].button("Yes, release", key=f"release_yes_{user}", type="primary", width="stretch",
+                                    on_click=_release_token, args=(user,))
+                        w[2].button("Cancel", key=f"release_no_{user}", width="stretch",
+                                    on_click=st.session_state.pop, args=("release_confirm", None))
+    with workspace.side():
+        parts.head("roles", "Roles")
+        with parts.body("roles"):
+            parts.html(parts.facts([('<span class="cg-au">Administrator</span>', "Every menu, plus the Administrator menus."),
+                                    ('<span class="cg-tl">VIP</span>', "Every menu."),
+                                    ("User", "Limited menus.")], wide=True))
+            parts.html(parts.note("<b>Lock to one device</b> is set per account with Edit, for any role: only the first device that logs in works. "
+                                  "<b>Release device</b> removes that device, so the next login registers a new one."))
     if st.session_state.get("acct_edit") in load_users():
         edit_account_dialog(st.session_state["acct_edit"])
     elif st.session_state.get("acct_create"):
@@ -1887,32 +1782,32 @@ def render_manage_account() -> None:
 
 
 def render_user_log() -> None:
-    """Administrator view: every user's activity, newest first, with filters."""
-    if not is_admin(auth_user):
-        st.error("Menu ini hanya untuk administrator.")
-        return
+    """Administrator: every user's activity, newest first, with filters. Stored actions are shown in English."""
     today = now_wib().date()
-    c = st.columns([2, 2, 1.6])
-    users = c[0].multiselect("User", log_distinct("user"), placeholder="Semua user")
-    actions = c[1].multiselect("Aktivitas", log_distinct("action"), placeholder="Semua aktivitas")
-    period = c[2].date_input("Tanggal", value=(today - pd.Timedelta(days=6), today), format="DD/MM/YYYY")
-    start, end = (period + (period[0],))[:2] if isinstance(period, tuple) and period else (None, None)
-    log = read_log(users or None, start, end, actions or None)
-    m = st.columns(3)
-    m[0].metric("Aktivitas", idn(len(log), "{:,}"))
-    m[1].metric("User aktif", idn(log["user"].nunique(), "{:,}"))
-    m[2].metric("Login gagal", idn(int((log["action"] == "Login gagal").sum()), "{:,}"))
-    if log.empty:
-        st.info("Belum ada aktivitas pada filter ini.")
-        return
-    st.dataframe(log, use_container_width=True, hide_index=True, height=520,
-                 column_config={"ts": st.column_config.DatetimeColumn("Waktu (WIB)", format="DD/MM/YY HH:mm:ss"),
-                                "user": "User", "action": "Aktivitas", "detail": "Detail", "ip": "IP"})
+    with workspace.side():
+        parts.head("log", "Filter")
+        with parts.body("log"):
+            stored: dict[str, list[str]] = {}
+            for a in log_distinct("action"):
+                stored.setdefault(english.action(a), []).append(a)
+            c = st.columns(2)
+            users = c[0].multiselect("User", log_distinct("user"), placeholder="All users")
+            chosen = c[1].multiselect("Activity", sorted(stored), placeholder="All activities")
+            start = c[0].date_input("From", value=today - pd.Timedelta(days=6), format="DD/MM/YYYY")
+            end = c[1].date_input("To", value=today, format="DD/MM/YYYY")
+            log = read_log(users or None, start, end, [a for name in chosen for a in stored.get(name, [])] or None)
+            parts.html(parts.metrics([("Activities", idn(len(log), "{:,}")), ("Active users", idn(log["user"].nunique(), "{:,}")),
+                                      ("Failed logins", idn(int((log["action"] == "Login gagal").sum()), "{:,}"))]))
+    with workspace.under(), workspace.pane("log"):
+        rows = [[(f"{r.ts:%d/%m/%y %H:%M:%S}", int(r.ts.timestamp())), r.user, english.action(r.action), english.detail(r.action, r.detail) or "—", r.ip or "—"]
+                for r in log.itertuples()]
+        table.table("log", [table.col("Time (WIB)"), table.col("User"), table.col("Activity"), table.col("Detail", "wrap"), table.col("IP address", "mute")],
+                    rows, title="User Log", info='<span class="cg-mu cg-sm">Newest first</span>', csv="User log", empty="No activity matches this filter.")
 
 
 # ---------------------------------------------------------------- database (administrator)
-DB_STATUS_LABEL = {"updated": "✅ diperbarui", "up_to_date": "☑️ sudah terbaru", "downloaded": "⬇️ download penuh",
-                   "skipped": "⏭️ dilewati", "error": "❌ gagal"}
+DB_STATUS_LABEL = {"updated": "Updated", "up_to_date": "Already current", "downloaded": "Full download",
+                   "skipped": "Skipped", "error": "Failed"}
 
 
 def _last_line_date(path: Path) -> str:
@@ -1926,13 +1821,18 @@ def _last_line_date(path: Path) -> str:
         return ""
 
 
+def _file_date(day: str) -> str:
+    """"2026-12-23" as 23/12/26; anything else as it is."""
+    return f"{day[8:10]}/{day[5:7]}/{day[2:4]}" if re.fullmatch(r"\d{4}-\d\d-\d\d", day) else day
+
+
 def _start_db_update() -> None:
     """Button callback: run the database update in a background thread."""
     import threading
     from shared.db_update import lock_held
 
     if db_progress().get("running") or lock_held():
-        st.session_state["db_update_msg"] = "Update database sedang berjalan (di proses server lain). Tunggu sampai selesai."
+        st.session_state["db_update_msg"] = "A database update is already running (in another server process). Wait until it is done."
         return
 
     def run():
@@ -1954,27 +1854,27 @@ def _start_trend_update() -> None:
 
 def trend_panel(status: dict) -> None:
     """Daily trend update (16:10 WIB) into Tag DB: last run, pending retry, progress, button."""
-    st.markdown(f"**📈 Trend ke Tag DB** · setiap hari {TREND_SCHEDULE} WIB, setelah update harga")
+    parts.html(parts.section("Trend written to Tag DB"), parts.note(f"Every day at {TREND_SCHEDULE} WIB, after the price update."))
     tl, prog = status.get("trend_last_run"), trend_progress()
     if prog["running"]:
         total = max(prog.get("total", 0), 1)
-        st.progress(prog.get("done", 0) / total, text=f"Menghitung trend ({prog.get('trigger', '')}) · "
-                                                      f"{prog.get('done', 0)}/{total} · {prog.get('current', '')}")
+        st.progress(prog.get("done", 0) / total, text=f"Calculating trends ({prog.get('trigger', '')}), "
+                                                      f"{prog.get('done', 0)} of {total}: {prog.get('current', '')}")
     else:
-        st.button("📈 Update trend sekarang", on_click=_start_trend_update, key="trend_now",
-                  help="Hitung trend semua file di Tag DB sekarang dan tulis ke kolom trend di Tag DB. "
-                       "Tutup Tag DB.xlsx di Excel dulu.")
+        st.button("Update trend now", on_click=_start_trend_update, key="trend_now", icon=":material/trending_up:",
+                  help="Work out the trend of every file in Tag DB now and write it to the trend column there. "
+                       "Close Tag DB.xlsx in Excel first.")
     if tl:
-        counts = " · ".join(f"{k} {idn(v, '{:,}')}" for k, v in sorted(tl["counts"].items()))
-        st.caption(f"Terakhir: {_dmy(pd.Timestamp(tl['finished']), True)} ({tl['trigger']}, {tl['seconds']} detik) · "
-                   f"{idn(tl['rows'], '{:,}')} baris · {counts}")
+        counts = ", ".join(f"{english.text(k)} {idn(v, '{:,}')}" for k, v in sorted(tl["counts"].items()))
+        parts.html(parts.note(f"Last: {_dmy(pd.Timestamp(tl['finished']), True)} ({html_escape(english.text(tl['trigger']))}, {tl['seconds']} seconds), "
+                              f"{idn(tl['rows'], '{:,}')} rows: {counts}."))
     else:
-        st.caption("Trend belum pernah ditulis ke Tag DB.")
+        parts.html(parts.note("No trend written to Tag DB yet."))
     if status.get("trend_pending"):
-        st.warning(f"Update trend jadwal {status['trend_pending'][-5:]} belum berhasil dan dicoba lagi setiap "
-                   f"{TREND_RETRY} menit" + (f": {status['trend_error']}" if status.get("trend_error") else "."))
+        st.warning(f"The {status['trend_pending'][-5:]} trend update has not succeeded yet. It is tried again every "
+                   f"{TREND_RETRY} minutes" + (f": {english.text(status['trend_error'])}" if status.get("trend_error") else "."))
     elif err := status.get("trend_error"):
-        st.warning(f"Update trend terakhir gagal: {err}. Tag DB.xlsx mungkin sedang terbuka di Excel.")
+        st.warning(f"The last trend update failed: {english.text(err)}. Tag DB.xlsx may be open in Excel.")
 
 
 @st.fragment(run_every=3)
@@ -1983,40 +1883,39 @@ def db_update_panel() -> None:
     now = now_wib()
     status, prog = db_status(), db_progress()
     last = status.get("last_run")
-    c = st.columns(3)
-    c[0].metric("Jadwal (WIB, setiap hari)", " & ".join(DB_SCHEDULE))
-    c[1].metric("Update berikutnya", f"{next_slot(now):%d/%m %H:%M}")
-    c[2].metric("Update terakhir", _dmy(pd.Timestamp(last["finished"]), True) if last else "—",
-                help=f"Dipicu: {last['trigger']} · {last['seconds']} detik" if last else None)
+    parts.html(parts.metrics([
+        ("Schedule (WIB, every day)", " and ".join(DB_SCHEDULE)), ("Next update", f"{next_slot(now):%d/%m/%y %H:%M}", "", True),
+        ("Last update", _dmy(pd.Timestamp(last["finished"]), True) if last else "—",
+         f"{html_escape(english.text(last['trigger']))}, {last['seconds']} seconds" if last else "")]))
     if prog["running"]:
         total = max(prog.get("total", 0), 1)
         st.progress(prog.get("done", 0) / total,
-                    text=f"Update berjalan ({prog.get('trigger', '')}) · {prog.get('done', 0)}/{total} · {prog.get('current', '')}")
+                    text=f"Updating ({english.text(prog.get('trigger', ''))}), {prog.get('done', 0)} of {total}: {prog.get('current', '')}")
     else:
-        st.button("🔄 Update sekarang", type="primary", on_click=_start_db_update,
-                  help="Perbarui semua file yang tercatat di Tag DB sekarang juga, tanpa menunggu jadwal.")
+        st.button("Update now", type="primary", on_click=_start_db_update, icon=":material/refresh:",
+                  help="Update every file listed in Tag DB now, without waiting for the schedule.")
     if msg := st.session_state.pop("db_update_msg", None):
         st.warning(msg)
     if err := status.get("last_error"):
-        st.warning(f"Error terakhir penjadwal: {err}")
+        st.warning(f"Last error of the schedule: {english.text(err)}")
     trend_panel(status)
     if not last:
-        st.info("Belum pernah ada update. Update pertama berjalan pada jadwal berikutnya, atau tekan **Update sekarang**.")
+        parts.html(parts.section("Last result"), parts.note("No update yet. The first one runs at the next scheduled time, or press Update now."))
         return
     n = last["counts"]
-    st.caption(" · ".join(f"{DB_STATUS_LABEL[k]} {idn(v, '{:,}')}" for k, v in n.items() if v)
-               + f" · mulai {last['started'][11:16]} WIB, {last['seconds']} detik")
+    parts.html(parts.section("Last result"),
+               parts.note(", ".join(f"{DB_STATUS_LABEL[k].lower()} {idn(v, '{:,}')}" for k, v in n.items() if v).capitalize()
+                          + f". Started {last['started'][11:16]} WIB, {last['seconds']} seconds."))
     res = pd.DataFrame(last["results"])
     if res.empty:
         return
-    only_bad = st.toggle("Hanya yang gagal / dilewati / ada peringatan", value=bool(n.get("error") or n.get("skipped")))
-    if only_bad:
+    if st.toggle("Only failed, skipped or with a warning", value=bool(n.get("error") or n.get("skipped"))):
         res = res[res["status"].isin(["error", "skipped"]) | res["warnings"].map(bool)]
-    st.dataframe(pd.DataFrame({"File": res["file"], "Simbol": res["symbol"],
-                               "Status": res["status"].map(DB_STATUS_LABEL), "Data terakhir": res["last"],
-                               "Bar baru": res["added"],
-                               "Keterangan": res["message"] + res["warnings"].map(lambda w: (" ⚠️ " + " ".join(w)) if w else "")}),
-                 hide_index=True, use_container_width=True, height=380)
+    good = {"updated": True, "downloaded": True, "error": False}
+    rows = [[r.file, r.symbol, (DB_STATUS_LABEL[r.status], good.get(r.status)), _dmy(r.last) if r.last else "—", parts.num(r.added),
+             english.text(" ".join([r.message, *(f"Warning: {w}" for w in r.warnings)]))] for r in res.itertuples()]
+    table.table("db_result", [table.col("File"), table.col("Symbol"), table.col("Status", "state"), table.col("Last data"), table.col("New bars", "num"),
+                              table.col("Note", "wrap")], rows, title=f"{idn(len(res), '{:,}')} files", csv="Price update", empty="No such file in the last update.")
 
 
 def _start_intraday_collect() -> None:
@@ -2034,19 +1933,19 @@ def _start_intraday_collect() -> None:
 
 def render_db_intraday() -> None:
     """Tickers and timeframes whose intraday candles are collected every day, and the last run."""
-    st.caption("TradingView hanya memberi beberapa minggu sampai beberapa tahun data intraday. Ticker di daftar ini "
-               f"diambil setiap hari pukul **{intraday_collect.SLOT} WIB** dan disambung ke data tersimpan, jadi "
-               "riwayatnya terus bertambah. Kalau ChronoGaze sedang mati, dijalankan begitu menyala lagi.")
+    parts.html(parts.note("TradingView keeps only a few weeks to a few years of intraday data. Tickers on this list are collected every day at "
+                          f"<b>{intraday_collect.SLOT} WIB</b> and joined to the stored data, so their history keeps growing. If ChronoGaze is off at "
+                          "that time, it collects as soon as it runs again."))
     names, chosen = ticker_names(tag_db_mtime()), intraday_collect.read_list()
     options = sorted(set(names) | set(chosen["files"]))
     with st.form("intraday_list"):
-        files = st.multiselect("Ticker", options, default=chosen["files"],
-                               format_func=lambda f: f"{Path(f).stem} - {names.get(f) or 'tidak ada di Tag DB'}")
-        tfs = st.multiselect("Timeframe", list(INTRADAY), default=chosen["timeframes"], format_func=INTRADAY.get)
-        if st.form_submit_button("💾 Simpan daftar", type="primary"):
+        files = st.multiselect("Tickers", options, default=chosen["files"],
+                               format_func=lambda f: f"{Path(f).stem} - {names.get(f) or 'not in Tag DB'}")
+        tfs = st.multiselect("Timeframes", list(INTRADAY), default=chosen["timeframes"], format_func=INTRADAY.get)
+        if st.form_submit_button("Save list", type="primary"):
             intraday_collect.save_list(files, tfs)
             log_activity("Database", f"daftar intraday: {len(files)} ticker")
-            st.success(f"Tersimpan: {len(files)} ticker × {len(tfs)} timeframe.")
+            st.success(f"Saved: {len(files)} tickers × {len(tfs)} timeframes.")
     intraday_status_panel()
 
 
@@ -2057,22 +1956,22 @@ def intraday_status_panel() -> None:
     if prog["running"]:
         total = max(prog.get("total", 0), 1)
         st.progress(prog.get("done", 0) / total,
-                    text=f"Mengambil {prog.get('current', '')} · {prog.get('done', 0)}/{total}")
+                    text=f"Collecting {prog.get('current', '')}, {prog.get('done', 0)} of {total}")
     else:
-        st.button("🕒 Kumpulkan sekarang", on_click=_start_intraday_collect, key="intraday_now")
+        st.button("Collect now", on_click=_start_intraday_collect, key="intraday_now", icon=":material/refresh:")
     if err := status.get("last_error"):
-        st.warning(f"Pengumpulan terakhir gagal: {err}")
+        st.warning(f"The last collection failed: {english.text(err)}")
     if not (last := status.get("last_run")):
-        st.info("Belum pernah dikumpulkan.")
+        parts.html(parts.note("Nothing collected yet."))
         return
     res = last["results"]
-    st.caption(f"Terakhir: {_dmy(pd.Timestamp(last['finished']), True)} ({last['trigger']}, {last['seconds']} detik) · "
-               f"{sum(r['ok'] for r in res)} berhasil, {sum(not r['ok'] for r in res)} gagal")
-    st.dataframe(pd.DataFrame([{"": "✅" if r["ok"] else "❌", "Ticker": Path(r["file"]).stem,
-                                "Timeframe": INTRADAY.get(r["tf"], r["tf"]), "Candle": r["bars"],
-                                "Dari": _dmy(pd.Timestamp(r["first"]), True) if r["first"] else "",
-                                "Sampai": _dmy(pd.Timestamp(r["last"]), True) if r["last"] else "",
-                                "Keterangan": r["message"]} for r in res]), hide_index=True, width="stretch")
+    when = lambda x: (_dmy(pd.Timestamp(x), True), int(pd.Timestamp(x).timestamp())) if x else ("—", None)
+    rows = [[Path(r["file"]).stem, INTRADAY.get(r["tf"], r["tf"]), ("Collected" if r["ok"] else "Failed", r["ok"]), parts.num(r["bars"]),
+             when(r["first"]), when(r["last"]), english.text(r["message"])] for r in res]
+    table.table("intraday", [table.col("Ticker"), table.col("Timeframe"), table.col("Status", "state"), table.col("Bars stored", "num"), table.col("From"),
+                             table.col("To"), table.col("Note", "wrap")], rows, title="Last collection", csv="Intraday collection",
+                info=f'<span class="cg-mu cg-sm">{_dmy(pd.Timestamp(last["finished"]), True)} ({html_escape(english.text(last["trigger"]))}, '
+                     f'{last["seconds"]} seconds), {sum(r["ok"] for r in res)} collected, {sum(not r["ok"] for r in res)} failed</span>')
 
 
 def render_db_files() -> None:
@@ -2080,61 +1979,60 @@ def render_db_files() -> None:
     try:
         entries = load_db_files()
     except Exception as exc:
-        st.error(f"Tag DB.xlsx tidak bisa dibaca: {exc}")
+        st.error(f"Tag DB.xlsx can't be read: {exc}")
         return
     if not entries:
-        st.warning("Belum ada kolom **file_name** terisi di Tag DB.xlsx (sheet IDX Tag / Other Tag).")
+        st.warning("No **file_name** is filled in yet in Tag DB.xlsx (sheets IDX Tag and Other Tag).")
         return
     rows = []
     for e in entries:
         path = DATA_DIR / e["file"]
-        rows.append({"File": e["file"], "Simbol": e["symbol"], "Nama": e["name"], "Sheet": e["sheet"],
-                     "Ada di data/": "✅" if path.exists() else "❌",
-                     "Data terakhir": _last_line_date(path) if path.exists() else ""})
+        rows.append({"File": e["file"], "Symbol": e["symbol"], "Name": e["name"], "Sheet": e["sheet"],
+                     "In data/": "Yes" if path.exists() else "No",
+                     "Last data": _file_date(_last_line_date(path)) if path.exists() else ""})
     df = pd.DataFrame(rows)
-    q = st.text_input("Cari", placeholder="kode, nama, atau file", key="db_files_q")
+    q = st.text_input("Search", placeholder="code, name or file", key="db_files_q")
     if q:
         df = df[df.apply(lambda r: q.lower() in " ".join(map(str, r.values)).lower(), axis=1)]
-    st.caption(f"{idn(len(rows), '{:,}')} file tercatat di Tag DB · "
-               f"{sum(r['Ada di data/'] == '❌' for r in rows)} belum ada di `data/` (di-download penuh saat update berikutnya)")
+    parts.html(parts.note(f"<b>{idn(len(rows), '{:,}')} files</b> listed in Tag DB, {sum(r['In data/'] == 'No' for r in rows)} of them not in data/ yet "
+                          "(downloaded in full at the next update)."))
 
     # selection: a checkbox column; the chosen files live in session state so they survive the search
     sel: set = st.session_state.setdefault("db_sel", set())
     ver = st.session_state.setdefault("db_sel_ver", 0)
     c = st.columns([1.3, 1.3, 4], vertical_alignment="center")
-    if c[0].button("☑️ Select all", key="db_sel_all", width="stretch",
-                   help="Pilih semua baris yang tampil (ikut filter Cari)."):
+    if c[0].button("Select all", key="db_sel_all", width="stretch",
+                   help="Select every row shown (follows the search)."):
         sel.update(df["File"])
         st.session_state["db_sel_ver"] = ver = ver + 1
-    if c[1].button("⬜ Deselect all", key="db_sel_none", width="stretch", help="Kosongkan semua pilihan."):
+    if c[1].button("Clear selection", key="db_sel_none", width="stretch", help="Select nothing."):
         sel.clear()
         st.session_state["db_sel_ver"] = ver = ver + 1
     view = df.copy()
-    view.insert(0, "Pilih", view["File"].isin(sel))
+    view.insert(0, "Select", view["File"].isin(sel))
     # the editor keeps its edits per row position: a new key whenever the rows or the selection reset
-    edited = st.data_editor(view, hide_index=True, use_container_width=True, height=460,
+    edited = st.data_editor(view, hide_index=True, width="stretch", height=380,
                             key=f"db_files_ed_{ver}_{abs(hash(q))}",
-                            disabled=[col for col in view.columns if col != "Pilih"],
-                            column_config={"Pilih": st.column_config.CheckboxColumn("✔", width="small")})
-    for f, on in zip(edited["File"], edited["Pilih"]):
+                            disabled=[col for col in view.columns if col != "Select"],
+                            column_config={"Select": st.column_config.CheckboxColumn("Select", width="small")})
+    for f, on in zip(edited["File"], edited["Select"]):
         (sel.add if on else sel.discard)(f)
-    c[2].caption(f"**{idn(len(sel), '{:,}')}** file dipilih")
+    c[2].caption(f"**{idn(len(sel), '{:,}')}** files selected")
 
-    b = st.columns([1, 1, 1.4])
-    b[0].button(f"🔭 Backtest (Astro) Selected Ticker ({idn(len(sel), '{:,}')})", type="primary",
+    b = st.columns(2)
+    b[0].button(f"Backtest selected ({idn(len(sel), '{:,}')})", type="primary",
                 key="db_astro_bt", disabled=not sel, on_click=st.session_state.__setitem__,
                 args=("db_astro_run", True), width="stretch")
-    b[1].button(f"📈 Detect Trend Selected File ({idn(len(sel), '{:,}')})", key="db_trend_bt",
+    b[1].button(f"Detect trend of selected ({idn(len(sel), '{:,}')})", key="db_trend_bt",
                 disabled=not sel, on_click=st.session_state.__setitem__, args=("db_trend_run", True),
                 width="stretch",
-                help="Hitung trend saat ini (Denoised Swing 3 candle, aturan trend Dow) untuk file terpilih dan "
-                     "tulis ke kolom trend di Tag DB. Baris file lain tidak diubah. Tutup Tag DB.xlsx di Excel dulu.")
-    st.caption(f"Backtest astro (data penuh, Swing biasa, jendela ±{astro_tested.WINDOW} hari) untuk tiap ticker "
-               f"terpilih. Yang disimpan (semua **≥ {astro_tested.MIN_SAMPLES} sampel**): Aspect dan Retrograde dengan "
-               f"**% swing > {astro_tested.MIN_PCT:g}%**, Moon in Sign dengan **trend berubah "
-               f"≥ {astro_tested.MIN_TREND_PCT:g}%** dari periode di rasi itu. Disimpan ke "
-               f"`{astro_tested.PATH.name}`. Baris yang diisi manual (Sumber = Manual) serta kolom Aktif dan "
-               "Catatan tidak diubah. Sekitar 1–2 detik per ticker.")
+                help="Work out the current trend (3-candle Denoised Swing, Dow trend rules) of the selected files and write it to "
+                     "the trend column of Tag DB. Rows of other files don't change. Close Tag DB.xlsx in Excel first.")
+    parts.html(parts.note(f"Backtest runs every astro event on the whole history of each selected ticker (ordinary swing, window ±{astro_tested.WINDOW} day). "
+                          f"It saves events with at least {astro_tested.MIN_SAMPLES} samples: aspects, moon phases and retrogrades <b>above "
+                          f"{astro_tested.MIN_PCT:g}% swing</b>, and Moon in sign when the <b>trend changed in at least {astro_tested.MIN_TREND_PCT:g}%</b> of "
+                          f"its periods in that sign. They go to <b>{astro_tested.PATH.name}</b>, which feeds the ★ bounce predictions. Rows filled in by "
+                          "hand (Sumber = Manual) and the columns Aktif and Catatan don't change. About 1 to 2 seconds per ticker."))
     if st.session_state.pop("db_astro_run", False):
         entries_by_file = {e["file"]: e for e in entries}
         run_astro_tested([entries_by_file[f] for f in sorted(sel) if f in entries_by_file])
@@ -2166,12 +2064,12 @@ def run_trend_selected(files: set[str]) -> None:
     if not ok:
         err = db_status().get("trend_error", "")
         st.session_state["db_trend_msg"] = (
-            "error", f"Trend tidak bisa disimpan ke Tag DB: {err}. Tutup Tag DB.xlsx di Excel lalu coba lagi.")
+            "error", f"The trend could not be saved to Tag DB: {english.text(err)}. Close Tag DB.xlsx in Excel and try again.")
     else:
-        counts = ", ".join(f"{k} {idn(v, '{:,}')}" for k, v in sorted(tl["counts"].items()))
+        counts = ", ".join(f"{english.text(k)} {idn(v, '{:,}')}" for k, v in sorted(tl["counts"].items()))
         st.session_state["db_trend_msg"] = (
-            "success", f"Trend **{idn(tl['rows'], '{:,}')}** baris diperbarui di Tag DB ({counts})"
-                       + (f"; {tl['missing']} file belum ada di `data/`" if tl.get("missing") else "") + ".")
+            "success", f"Trend of **{idn(tl['rows'], '{:,}')}** rows updated in Tag DB ({counts})"
+                       + (f"; {tl['missing']} files are not in `data/` yet" if tl.get("missing") else "") + ".")
 
 
 def run_astro_tested(entries: list[dict]) -> None:
@@ -2214,61 +2112,66 @@ def run_astro_tested(entries: list[dict]) -> None:
         flush()
     except PermissionError:
         st.session_state["db_astro_msg"] = (
-            "error", f"`{astro_tested.PATH.name}` tidak bisa ditulis: tutup file itu di Excel lalu jalankan lagi.")
+            "error", f"`{astro_tested.PATH.name}` can't be saved: close it in Excel and run again.")
         return
     finally:
         ph.empty()
         bar.empty()
-    text = (f"Selesai: **{len(tested)}** ticker di-backtest, **{idn(len(rows), '{:,}')}** event lolos disimpan ke "
+    text = (f"Done: **{len(tested)}** tickers backtested, **{idn(len(rows), '{:,}')}** events that passed saved to "
             f"`{astro_tested.PATH.name}`.")
     if skipped:
-        text += f" Dilewati (file tidak ada atau bukan data harian): {', '.join(skipped[:20])}" + \
+        text += f" Skipped (no file, or not daily data): {', '.join(skipped[:20])}" + \
                 (" …" if len(skipped) > 20 else "") + "."
     if failed:
-        text += f" Gagal: {'; '.join(failed[:10])}" + (" …" if len(failed) > 10 else "") + "."
+        text += f" Failed: {'; '.join(failed[:10])}" + (" …" if len(failed) > 10 else "") + "."
     st.session_state["db_astro_msg"] = ("warning" if failed else "success", text)
 
 
 def render_db_download() -> None:
     """The OHLCV downloader: full daily history per ticker, split into parts and merged."""
-    import re
     from shared.db_update import save_tv_history
-    st.caption("Download OHLCV harian dari TradingView, dari bar paling awal sampai terkini. Disimpan di `data/` "
-               "dengan nama simbolnya (IDX:BBCA → BBCA.csv, COMEX:SI1! → SI1!.csv); ticker yang sudah tercatat "
-               "di Tag DB memakai nama file di sana. File bernama sama ditimpa.")
+    parts.html(parts.note("Daily prices from TradingView, from the first bar until today, saved in data/ under the name of the symbol (IDX:BBCA → BBCA.csv, "
+                          "COMEX:SI1! → SI1!.csv). A ticker listed in Tag DB uses the file name given there. A file with the same name is replaced."))
     with st.form("db_dl_form"):
-        text = st.text_area("Simbol TradingView atau kode IDX (pisah koma, spasi, atau baris baru)",
-                            placeholder="BBCA, IDX:COMPOSITE, COMEX:SI1!",
-                            height=100)
-        go = st.form_submit_button("⬇️ Download", type="primary")
-    if not go:
+        text = st.text_area("TradingView symbols or IDX codes, separated by commas, spaces or new lines",
+                            placeholder="BBCA, IDX:COMPOSITE, COMEX:SI1!", height=100)
+        go = st.form_submit_button("Download", type="primary", icon=":material/download:")
+    if go:
+        st.session_state["dl_result"] = _download(list(dict.fromkeys(t.upper() for t in re.split(r"[\s,;]+", text) if t)))
+    if (out := st.session_state.get("dl_result")) is None:
         return
-    tickers = list(dict.fromkeys(t.upper() for t in re.split(r"[\s,;]+", text) if t))
+    if not out:
+        st.warning("Enter at least one ticker.")
+        return
+    table.table("db_download", [table.col("Ticker"), table.col("File"), table.col("Status", "state"), table.col("Bars", "num"), table.col("From"), table.col("To"),
+                                table.col("Note", "wrap")], out, title="Last download", csv="Downloads")
+    parts.html(parts.note("To include a file in the auto update, list its name in the column <b>file_name</b> of Tag DB.xlsx (sheet IDX Tag, or Other Tag "
+                          "together with tv_symbol)."))
+
+
+def _download(tickers: list[str]) -> list[list]:
+    """Save the full history of these tickers in data/; one table row each."""
+    from shared.db_update import save_tv_history
     if not tickers:
-        st.warning("Isi minimal satu ticker.")
-        return
+        return []
     known = {e["symbol"]: e["file"] for e in load_db_files()}
     log_activity("Database", "download " + ", ".join(tickers[:10]) + (" …" if len(tickers) > 10 else ""))
-    bar = st.progress(0.0)
-    out = []
+    bar, out = st.progress(0.0), []
     for i, sym in enumerate(tickers):
-        bar.progress(i / len(tickers), text=f"{sym} ({i + 1}/{len(tickers)})…")
+        bar.progress(i / len(tickers), text=f"{sym}, {i + 1} of {len(tickers)}…")
         tv = to_tv(sym)
         file = known.get(tv) or (f"{tv.split(':')[1]}.csv" if tv else "")
         try:
             if not tv:
-                raise ValueError("simbol tidak dikenal; tulis BURSA:SIMBOL seperti di TradingView")
+                raise ValueError("unknown symbol; write EXCHANGE:SYMBOL as on TradingView")
             replaced = (DATA_DIR / file).exists()
             d = load_ohlc_csv(save_tv_history(tv, DATA_DIR / file))
-            out.append({"Ticker": tv, "File": file, "Status": "✅", "Bar": len(d),
-                        "Dari": f"{d['Date'].iloc[0]:%Y-%m-%d}", "Sampai": f"{d['Date'].iloc[-1]:%Y-%m-%d}",
-                        "Catatan": "menimpa file lama" if replaced else ""})
+            out.append([tv, file, ("Downloaded", True), parts.num(len(d)), _dmy(d["Date"].iloc[0]), _dmy(d["Date"].iloc[-1]),
+                        "replaced the old file" if replaced else "—"])
         except Exception as exc:
-            out.append({"Ticker": tv or sym, "File": file, "Status": "❌", "Catatan": str(exc)})
-    bar.progress(1.0, text="Selesai")
-    st.dataframe(pd.DataFrame(out), hide_index=True, use_container_width=True)
-    st.caption("Agar ikut auto update, catat nama file-nya di kolom **file_name** Tag DB.xlsx "
-               "(sheet IDX Tag, atau Other Tag beserta tv_symbol).")
+            out.append([tv or sym, file or "—", ("Failed", False), parts.num(None), "—", "—", str(exc)])
+    bar.empty()
+    return out
 
 
 @st.cache_data(show_spinner=False)
@@ -2289,193 +2192,199 @@ def universe_data(mtime: float) -> tuple[dict, dict]:
 UV_SWING_KINDS = ["Aspek", "Fase bulan", "Stasiun"]   # shared.backtest KIND_ASPECT, KIND_MOON, KIND_STATION
 
 
+def tag_name(tag: str) -> str:
+    """A Tag as shown; the one that holds every ticker has a stored name of its own."""
+    return "All tickers" if tag == universe.ALL_TAG else tag
+
+
 def _uv_tag_order(tags) -> list[str]:
     rest = sorted(t for t in set(tags) if t != universe.ALL_TAG)
     return ([universe.ALL_TAG] if universe.ALL_TAG in set(tags) else []) + rest
 
 
-def _uv_event_frame(ev: pd.DataFrame, first: str) -> pd.DataFrame:
-    """event_view() rows -> the Backtest event table columns; `first` is "Event" or "Tag"."""
-    return pd.DataFrame({
-        first: ev["event"] if first == "Event" else ev["Tag"], "Jenis": ev["kind"], "Ticker": ev["tickers"],
-        "Ticker lolos": ev["lolos"], "Sampel": ev["samples"], "Swing": ev["swings"], "% Swing": ev["pct_swing"],
-        "% High": ev["pct_high"], "% Low": ev["pct_low"], "Rata² SH → SL": ev["avg_move_high"],
-        "Rata² SL → SH": ev["avg_move_low"], "Lift": ev["lift"], "Lolos": ev["passed"]})
+def uv_events(ev: pd.DataFrame, by: str) -> tuple[list, list]:
+    """event_view() rows as a table; `by`: "Event" (one Tag's events) or "Tag" (one event in every Tag)."""
+    one = by == "Event"
+    cols = [table.col(by), *([table.col("Kind", "mute")] if one else []), table.col("Tickers", "num", "Tickers with this tag that met the event."),
+            table.col("Passed alone", "num", f"Tickers that pass on their own: above {astro_tested.MIN_PCT:g}% swing with at least "
+                                             f"{astro_tested.MIN_SAMPLES} samples."),
+            table.col("Samples", "num", "Occurrences × tickers."), table.col("Swings", "num"), table.col("% swing", "bar"), table.col("% high", "num"),
+            table.col("% low", "num"), table.col("Avg high → low", "sign"), table.col("Avg low → high", "sign"),
+            table.col("Lift", "num", "% swing compared with an ordinary day."), *([table.col("Passed", "ok")] if one else [])]
+    rows = [[r.event if one else tag_name(r.Tag), *([KIND_NAMES.get(r.kind, r.kind)] if one else []), parts.num(r.tickers), parts.num(r.lolos),
+             parts.num(r.samples), parts.num(r.swings), parts.num(r.pct_swing, "{:.1f}%"), parts.num(r.pct_high, "{:.1f}%"),
+             parts.num(r.pct_low, "{:.1f}%"), parts.num(r.avg_move_high, "{:+.2f}%"), parts.num(r.avg_move_low, "{:+.2f}%"),
+             parts.num(r.lift, "{:.2f}×"), *([PASSED(r.passed)] if one else [])] for r in ev.itertuples()]
+    return cols, rows
 
 
-def _uv_sign_frame(sg: pd.DataFrame, ing: pd.DataFrame, first: str, threshold: float) -> pd.DataFrame:
-    """sign_view() rows (+ the ingress rows of event_view()) -> the Backtest in-Sign columns."""
-    key = sg["planet"] + " enters " + sg["sign"]
-    ing = ing.assign(_k=ing["Tag"] + "|" + ing["event"]).set_index("_k")
-    look = lambda col: (sg["Tag"] + "|" + key).map(ing[col]) if len(ing) else pd.Series(np.nan, index=sg.index)
-    n_in, pct_in = look("samples").fillna(0).astype(int), look("pct_swing")
-    return pd.DataFrame({
-        first: [f"{SIGN_SYMBOL[x]} {x}" for x in sg["sign"]] if first == "Rasi" else sg["Tag"],
-        "Ticker": sg["tickers"], "Periode": sg["periods"], "Bar/periode": sg["avg_bars"],
-        "Rata² perubahan": sg["avg_change"], "% Naik": sg["pct_up"], "% Turun": sg["pct_down"],
-        "Swing H / L": [f"{h} / {l}" for h, l in zip(sg["sh"], sg["sl"])],
-        "% Trend berubah": sg["pct_trend_changed"], "Ticker trend ≥60%": sg["lolos"],
-        "Sampel ingress": n_in, "% Swing saat masuk": pct_in,
-        "% High / Low saat masuk": [("—" if pd.isna(h) else f"{idn(h, '{:.0f}')} / {idn(100 - h, '{:.0f}')}")
-                                    for h in look("pct_high")],
-        "Lift masuk": look("lift"),
-        "Lolos": [("✓" if n >= astro_tested.MIN_SAMPLES and not pd.isna(x) and x >= threshold else "")
-                  for n, x in zip(n_in, pct_in)]})
+def uv_signs(sg: pd.DataFrame, ing: pd.DataFrame, by: str, threshold: float) -> tuple[list, list]:
+    """sign_view() rows with the entry rows of event_view(); `by`: "Sign" or "Tag"."""
+    one = by == "Sign"
+    entries = {(r.Tag, r.event): r for r in ing.itertuples()}
+    cols = [table.col(by), table.col("Tickers", "num"), table.col("Periods", "num", "Stays in the sign × tickers."), table.col("Bars / period", "num"),
+            table.col("Avg change", "sign"), table.col("% up", "num"), table.col("% down", "num"), table.col("Swing H / L", "num"),
+            table.col("Trend changed", "num"), table.col(f"Tickers trend ≥ {astro_tested.MIN_TREND_PCT:g}%", "num",
+                                                         "Tickers whose trend changed in at least this share of their periods."),
+            table.col("Entry samples", "num", "The moment the planet enters the sign, judged like any other event."),
+            table.col("% swing on entry", "num"), table.col("High / low on entry", "num"), table.col("Lift on entry", "num"),
+            *([table.col("Passed", "ok")] if one else [])]
+    rows = []
+    for r in sg.itertuples():
+        e = entries.get((r.Tag, f"{r.planet} enters {r.sign}"))
+        n, pct, high = (int(e.samples), e.pct_swing, e.pct_high) if e is not None else (0, None, None)
+        rows.append([(f"{SIGN_SYMBOL[r.sign]}\ufe0e {r.sign}", SIGNS.index(r.sign)) if one else tag_name(r.Tag), parts.num(r.tickers), parts.num(r.periods),
+                     parts.num(r.avg_bars, "{:.1f}"), parts.num(r.avg_change, "{:+.2f}%"), parts.num(r.pct_up, "{:.0f}%"), parts.num(r.pct_down, "{:.0f}%"),
+                     (f"{idn(r.sh, '{:,}')} / {idn(r.sl, '{:,}')}", int(r.sh)), parts.num(r.pct_trend_changed, "{:.0f}%"), parts.num(r.lolos),
+                     parts.num(n), parts.num(pct, "{:.1f}%"),
+                     ("—", None) if high is None or pd.isna(high) else (f"{idn(high, '{:.0f}')} / {idn(100 - high, '{:.0f}')}", float(high)),
+                     parts.num(e.lift if e is not None else None, "{:.2f}×"),
+                     *([PASSED(n >= astro_tested.MIN_SAMPLES and pct is not None and not pd.isna(pct) and pct >= threshold)] if one else [])])
+    return cols, rows
 
 
-UV_SIGN_FMT = {"Bar/periode": "{:.1f}", "Rata² perubahan": "{:+.2f}%", "% Naik": "{:.0f}%", "% Turun": "{:.0f}%",
-               "% Trend berubah": "{:.0f}%", "% Swing saat masuk": "{:.1f}%", "Lift masuk": "{:.2f}×"}
-UV_RETRO_FMT = {"Bar rata²": "{:.1f}", "Rata² perubahan": "{:+.2f}%", "% Naik": "{:.0f}%", "% Turun": "{:.0f}%",
-                "% Trend berubah": "{:.0f}%"}
-
-
-def _uv_retro_metrics(rt: pd.DataFrame) -> None:
-    planets = [x for x in ("Mercury", "Venus") if x in set(rt["planet"])]
-    for col, planet in zip(st.columns(max(len(planets), 1)), planets):
+def uv_retro_figures(rt: pd.DataFrame) -> str:
+    out = []
+    for planet in (x for x in ("Mercury", "Venus") if x in set(rt["planet"])):
         g = rt[rt["planet"] == planet]
-        n = g["tickers"].sum()
-        col.metric(f"{planet} ℞ · {len(g)} periode × ticker = {idn(int(n), '{:,}')} · rata-rata perubahan",
-                   idn(g["chg_sum"].sum() / n, "{:+.2f}%") if n else "—")
-        if n:
-            col.caption(f"Naik {100 * g['up'].sum() / n:.0f}% · turun {100 * g['down'].sum() / n:.0f}% · "
-                        f"trend berubah {100 * g['trend_changed'].sum() / n:.0f}%")
+        if n := g["tickers"].sum():
+            avg, share = g["chg_sum"].sum() / n, lambda c: f"{100 * g[c].sum() / n:.0f}%"
+            out.append((f"{planet} ℞, {len(g)} periods × tickers = {idn(int(n), '{:,}')}, average change", parts.signed(idn(avg, "{:+.2f}%"), avg),
+                        f"Up {share('up')}, down {share('down')}, trend changed {share('trend_changed')}"))
+    return parts.metrics(out)
 
 
-def universe_tag_report(t: dict) -> None:
-    """Tab Tag: every ticker of the chosen Tag pooled into one Backtest-style report."""
-    tags = _uv_tag_order(t["event"]["Tag"])
-    c = st.columns([2.5, 1.2, 3], vertical_alignment="bottom")
-    tag = c[0].selectbox("Tag", tags, key="uv_tag")
-    thr = c[1].number_input("Minimal % swing", min_value=0, max_value=100, value=60, step=5, key="uv_thr",
-                            help="Event lolos bila % swing gabungan semua ticker Tag ini minimal sebesar ini "
-                                 f"(dan ≥ {astro_tested.MIN_SAMPLES} sampel).")
+def universe_tag_report(t: dict, tag: str, thr: float) -> None:
+    """Under the chart: every ticker of the chosen Tag pooled into one report like Event Backtest's."""
     ev = universe.event_view(t["event"][t["event"]["Tag"] == tag], thr)
-    main = ev[ev["kind"].isin(UV_SWING_KINDS)].sort_values(["passed", "pct_swing"], ascending=False)
-    n_tick = int(main["tickers"].max()) if len(main) else 0
-    c[2].caption(f"**{idn(n_tick, '{:,}')} ticker** ber-Tag **{tag}** digabung jadi satu sampel: setiap kejadian "
-                 "di setiap ticker dihitung.")
-    k = st.columns(3)
-    k[0].metric("Ticker di Tag", idn(n_tick, "{:,}"))
-    k[1].metric("Jenis Event Astrology Diuji", idn(len(main), "{:,}"))
-    k[2].metric("Lolos filter", idn(int(main["passed"].sum()), "{:,}"))
-    bodies = SIGN_BODIES   # every planet in Sign, for every role
-    tabs = st.tabs(["🌙 Fase bulan & stasiun" if LIMITED else "🔭 Aspek & fase", "℞ Retrograde"]
-                   + [f"{SIGN_TAB_ICON[b]} {b} in Sign" for b in bodies])
-    with tabs[0]:
-        show_all = st.toggle("Tampilkan semua event (termasuk yang tidak lolos)", key="uv_all")
-        view = main if show_all else main[main["passed"]]
-        if view.empty:
-            st.info("Tidak ada event yang lolos filter. Coba turunkan Minimal % swing.")
+    fam, name = parts.tabs("uv_fam", families()), tag_name(tag)
+    with workspace.pane("uv"):
+        if fam == 0:
+            main = ev[ev["kind"].isin(UV_SWING_KINDS)].sort_values(["passed", "pct_swing"], ascending=False)
+            cols, rows = uv_events(main, "Event")
+            table.table("uv_ev", cols, rows, extra=[not p for p in main["passed"]], more="Show events that did not pass", csv=f"{name} events",
+                        info=parts.metrics([("Tickers in this tag", idn(uv_tickers(ev), "{:,}")), ("Event types tested", idn(len(main), "{:,}")),
+                                            ("Passed the filter", idn(int(main["passed"].sum()), "{:,}"), "", True)]),
+                        empty="No event passes the filter. Lower the minimum % swing.")
+            text = ("Samples are occurrences × tickers. Tickers counts those of this tag that met the event. Passed alone counts those above "
+                    f"{astro_tested.MIN_PCT:g}% swing with at least {astro_tested.MIN_SAMPLES} samples on their own. Lift compares with an ordinary day.")
+        elif fam == 1:
+            rt = universe.retro_view(t["retro"][t["retro"]["Tag"] == tag]).sort_values("start", ascending=False)
+            rows = [[r.planet, time_cell(r.start), time_cell(r.end), parts.num(r.tickers), parts.num(r.avg_bars, "{:.1f}"),
+                     parts.num(r.avg_change, "{:+.2f}%"), parts.num(r.pct_up, "{:.0f}%"), parts.num(r.pct_down, "{:.0f}%"),
+                     parts.num(r.pct_trend_changed, "{:.0f}%")] for r in rt.itertuples()]
+            table.table("uv_retro", [table.col("Planet"), table.col("Start (WIB)"), table.col("End (WIB)"), table.col("Tickers", "num"),
+                                     table.col("Avg bars", "num"), table.col("Avg change", "sign"), table.col("% up", "num"), table.col("% down", "num"),
+                                     table.col("Trend changed", "num")], rows, csv=f"{name} retrograde", info=uv_retro_figures(rt),
+                        empty="No retrograde period.")
+            text = ("Average over all tickers of this tag; change runs from the Open of the first bar to the Close of the last. % up, % down and trend "
+                    f"changed are shares of its tickers in that period. {TREND_NOTE}")
         else:
-            event_table(_uv_event_frame(view, "Event"))
-            st.caption("Sampel = kejadian event × ticker. Ticker = ticker Tag ini yang mengalami event; Ticker lolos = "
-                       f"yang lolos sendiri (% swing > {astro_tested.MIN_PCT:g}%, ≥ {astro_tested.MIN_SAMPLES} sampel). "
-                       "Lift = % swing dibanding peluang swing pada hari biasa.")
-    with tabs[1]:
-        rt = universe.retro_view(t["retro"][t["retro"]["Tag"] == tag]).sort_values("start", ascending=False)
-        st.markdown("**Periode retrograde Mercury & Venus** · rata-rata semua ticker Tag ini; "
-                    "perubahan = Open bar pertama → Close bar terakhir")
-        if rt.empty:
-            st.info("Tidak ada periode retrograde.")
-        else:
-            _uv_retro_metrics(rt)
-            st.dataframe(idn_styler(pd.DataFrame({
-                "Planet": rt["planet"], "Mulai (WIB)": [_dmy(x, True) for x in rt["start"]],
-                "Selesai (WIB)": [_dmy(x, True) for x in rt["end"]], "Ticker": rt["tickers"],
-                "Bar rata²": rt["avg_bars"], "Rata² perubahan": rt["avg_change"], "% Naik": rt["pct_up"],
-                "% Turun": rt["pct_down"], "% Trend berubah": rt["pct_trend_changed"]}), UV_RETRO_FMT),
-                hide_index=True, use_container_width=True)
-            st.caption("% Naik / % Turun / % Trend berubah = porsi ticker Tag ini pada periode itu. " + TREND_NOTE)
-    sg_all = universe.sign_view(t["sign"][t["sign"]["Tag"] == tag])
-    for tab, body in zip(tabs[2:], bodies):
-        with tab:
-            sg = sg_all[sg_all["planet"] == body]
-            sg = sg.assign(_o=sg["sign"].map(SIGNS.index)).sort_values("_o")
-            st.markdown(f"**{body} in Sign** · semua periode {body} di tiap rasi, di semua ticker Tag ini")
-            if sg.empty:
-                st.info(f"Tidak ada periode {body} in Sign yang utuh di rentang data.")
-                continue
-            st.dataframe(idn_styler(_uv_sign_frame(sg, ev, "Rasi", thr), UV_SIGN_FMT),
-                         hide_index=True, use_container_width=True)
-            st.caption(f"Periode = tinggal di rasi × ticker. Ticker trend ≥60% = ticker yang trend-nya berubah di "
-                       f"≥ {astro_tested.MIN_TREND_PCT:g}% periodenya (≥ {astro_tested.MIN_SAMPLES} periode). "
-                       "Kolom *saat masuk* menilai momen masuk rasi: ada swing dalam ±1 hari? Lolos = memenuhi "
-                       "Minimal % swing dan sampel minimal.")
+            body = SIGN_BODIES[fam - 2]
+            sg = universe.sign_view(t["sign"][(t["sign"]["Tag"] == tag) & (t["sign"]["planet"] == body)])
+            cols, rows = uv_signs(sg.assign(_o=sg["sign"].map(SIGNS.index)).sort_values("_o"), ev, "Sign", thr)
+            table.table(f"uv_sign_{body}", cols, rows, csv=f"{name} {body} in sign", title=f"{body} in sign",
+                        empty=f"No complete period of {body} in a sign in this data.")
+            text = (f"Periods are stays in the sign × tickers. Tickers trend ≥ {astro_tested.MIN_TREND_PCT:g}% are those whose trend changed in at least "
+                    f"{astro_tested.MIN_TREND_PCT:g}% of at least {astro_tested.MIN_SAMPLES} periods. The entry columns count a swing within ±1 day of "
+                    "entering the sign. Passed means it meets the minimum % swing and samples.")
+        parts.html(parts.note(text), pad=True)
 
 
-def universe_event_report(t: dict) -> None:
-    """Tab Event: one astro event and its effect on every Tag."""
-    ev_all = t["event"]
-    swing = ev_all[ev_all["kind"].isin(UV_SWING_KINDS)][["event", "kind"]].drop_duplicates()
-    kind_order = {k: i for i, k in enumerate(["Fase bulan", "Stasiun", "Aspek"])}
-    swing = swing.assign(_o=swing["kind"].map(kind_order)).sort_values(["_o", "event"])
-    bodies = SIGN_BODIES   # every planet in Sign, for every role
-    # "Fase bulan · Full Moon", "In Sign · Moon in Aries", "Retrograde · Mercury retrograde"
-    options = ([f"{k} · {e}" for e, k in zip(swing["event"], swing["kind"])]
-               + [f"In Sign · {b} in {x}" for b in bodies for x in SIGNS]
-               + [f"Retrograde · {x} retrograde" for x in ("Mercury", "Venus")])
-    pick = st.selectbox("Event", options, key="uv_event")
-    if pick is None:
-        return
-    group, name = pick.split(" · ", 1)
-    kind = "sign" if group == "In Sign" else "retro" if group == "Retrograde" else "swing"
-    if kind == "sign":
-        name = name.replace(" in ", "|", 1)
-    elif kind == "retro":
-        name = name.split()[0]
+def uv_tickers(ev: pd.DataFrame) -> int:
+    main = ev[ev["kind"].isin(UV_SWING_KINDS)]
+    return int(main["tickers"].max()) if len(main) else 0
+
+
+def universe_event_report(t: dict, group: str, name: str) -> None:
+    """Under the chart: one event and its effect on every Tag."""
     order = lambda df: df.assign(_o=(df["Tag"] != universe.ALL_TAG)).sort_values(["_o"], kind="stable")
-    if kind == "swing":
-        v = universe.event_view(ev_all[(ev_all["event"] == name) & (ev_all["kind"] == group)], 60)
-        v = order(v.sort_values("pct_swing", ascending=False))
-        st.markdown(f"**{name}** · % swing dalam ±1 hari dari event, per Tag (semua ticker Tag digabung)")
-        event_table(_uv_event_frame(v, "Tag").drop(columns=["Jenis", "Lolos"]), max_height=620)
-        st.caption(f"{universe.ALL_TAG} = semua ticker, sebagai pembanding. Ticker lolos = ticker yang lolos sendiri "
-                   f"(% swing > {astro_tested.MIN_PCT:g}%, ≥ {astro_tested.MIN_SAMPLES} sampel).")
-    elif kind == "sign":
-        body, sign = name.split("|")
-        sg = universe.sign_view(t["sign"][(t["sign"]["planet"] == body) & (t["sign"]["sign"] == sign)])
-        sg = order(sg.sort_values("pct_trend_changed", ascending=False))
-        st.markdown(f"**{body} in {SIGN_SYMBOL[sign]} {sign}** · perubahan harga dan trend selama {body} di rasi ini, per Tag")
-        st.dataframe(idn_styler(_uv_sign_frame(sg, universe.event_view(ev_all[ev_all["event"] == f"{body} enters {sign}"], 60), "Tag", 60).drop(columns=["Lolos"]), UV_SIGN_FMT),
-                     hide_index=True, use_container_width=True, height=620)
-        st.caption("Periode = tinggal di rasi × ticker. Kolom *saat masuk* = swing dalam ±1 hari dari momen masuk rasi.")
-    else:
-        rt = t["retro"][t["retro"]["planet"] == name]
-        g = rt.groupby("Tag", sort=False).agg(periode=("start", "nunique"), tickers=("tickers", "max"),
-                                             n=("tickers", "sum"), chg=("chg_sum", "sum"), up=("up", "sum"),
-                                             down=("down", "sum"), tc=("trend_changed", "sum")).reset_index()
-        g = g.assign(avg=g["chg"] / g["n"], pu=100 * g["up"] / g["n"], pdn=100 * g["down"] / g["n"],
-                     ptc=100 * g["tc"] / g["n"])
-        g = order(g.sort_values("avg", ascending=False))
-        st.markdown(f"**{name} retrograde** · semua periode retrograde, per Tag; perubahan = Open bar pertama → "
-                    "Close bar terakhir periode")
-        st.dataframe(idn_styler(pd.DataFrame({
-            "Tag": g["Tag"], "Periode": g["periode"], "Ticker": g["tickers"], "Periode × ticker": g["n"],
-            "Rata² perubahan": g["avg"], "% Naik": g["pu"], "% Turun": g["pdn"], "% Trend berubah": g["ptc"]}),
-            UV_RETRO_FMT), hide_index=True, use_container_width=True, height=620)
+    with workspace.pane("uv"):
+        if group == "sign":
+            body, sign = name.split(" in ")
+            sg = universe.sign_view(t["sign"][(t["sign"]["planet"] == body) & (t["sign"]["sign"] == sign)])
+            ing = universe.event_view(t["event"][t["event"]["event"] == f"{body} enters {sign}"], 60)
+            cols, rows = uv_signs(order(sg.sort_values("pct_trend_changed", ascending=False)), ing, "Tag", 60)
+            text = ("Periods are stays in the sign × tickers. The entry columns count a swing within ±1 day of entering the sign. "
+                    '"All tickers" is the yardstick.')
+        elif group == "retro":
+            rt = t["retro"][t["retro"]["planet"] == name.split()[0]]
+            g = rt.groupby("Tag", sort=False).agg(periods=("start", "nunique"), tickers=("tickers", "max"), n=("tickers", "sum"), chg=("chg_sum", "sum"),
+                                                 up=("up", "sum"), down=("down", "sum"), tc=("trend_changed", "sum")).reset_index()
+            g = order(g.assign(avg=g["chg"] / g["n"]).sort_values("avg", ascending=False))
+            cols = [table.col("Tag"), table.col("Periods", "num"), table.col("Tickers", "num"), table.col("Periods × tickers", "num"),
+                    table.col("Avg change", "sign"), table.col("% up", "num"), table.col("% down", "num"), table.col("Trend changed", "num")]
+            rows = [[tag_name(r.Tag), parts.num(r.periods), parts.num(r.tickers), parts.num(r.n), parts.num(r.avg, "{:+.2f}%"),
+                     *(parts.num(100 * x / r.n, "{:.0f}%") for x in (r.up, r.down, r.tc))] for r in g.itertuples()]
+            text = 'All retrograde periods; change runs from the Open of the first bar to the Close of the last. "All tickers" is the yardstick.'
+        else:
+            v = universe.event_view(t["event"][(t["event"]["event"] == name) & (t["event"]["kind"] == group)], 60)
+            cols, rows = uv_events(order(v.sort_values("pct_swing", ascending=False)), "Tag")
+            text = ('"All tickers" is the yardstick. Swings count within ±1 day of the event; all tickers of a tag are pooled into one sample. Passed '
+                    f"alone means above {astro_tested.MIN_PCT:g}% swing with at least {astro_tested.MIN_SAMPLES} samples.")
+        table.table("uv_tags", cols, rows, title=f"{name}, per tag", csv=f"{name} per tag", empty="No complete period in this data.")
+        parts.html(parts.note(text), pad=True)
 
 
+@st.fragment
 def show_universe() -> None:
     """The last Universe Backtest: a Tag's pooled report, and one event across the Tags.
-    A User sees no planet aspects; every planet in Sign is shown to all roles."""
+    A User sees no planet aspects; every planet in sign is shown to all roles."""
     path = astro_tested.PATH
+    send_chart_state(None)
     try:
         t, info = universe_data(path.stat().st_mtime if path.exists() else 0.0)
+        problem = "" if len(t["event"]) else "The administrator has not run the Universe Backtest yet."
     except Exception as exc:   # open in Excel mid-save, ...
-        st.error(f"`{path.name}` tidak bisa dibaca: {exc}")
-        return
-    if t["event"].empty:
-        st.info("Universe Backtest belum pernah dijalankan oleh Administrator.")
+        problem = f"`{path.name}` can't be read: {html_escape(str(exc))}"
+    if problem:
+        with workspace.under():
+            parts.html(parts.note(problem), pad=True)
         return
     if LIMITED:
         t = {**t, "event": t["event"][t["event"]["kind"] != KIND_ASPECT]}
-    st.caption(f"Hasil terakhir: {info.get('Selesai (WIB)', '—')} WIB · {info.get('Ticker di-backtest', '—')} ticker · "
-               f"{info.get('Tag', '—')} Tag. {info.get('Cara uji', '')}")
-    t1, t2 = st.tabs(["🏷️ Tag", "✨ Event"])
-    with t1:
-        universe_tag_report(t)
-    with t2:
-        universe_event_report(t)
+    with workspace.side():
+        with parts.head("uv", "Universe Backtest"):
+            by_event = parts.tabs("uv_mode", ["By tag", "By event"], kind="seg") == 1
+        with workspace.pane("uv_side"), parts.body("uv"):
+            if by_event:
+                options = uv_event_options(t["event"])
+                pick = options[st.selectbox("Event", list(options), key="uv_event")]
+            else:
+                c = st.columns([3, 2])
+                tag = c[0].selectbox("Tag", _uv_tag_order(t["event"]["Tag"]), key="uv_tag", format_func=tag_name)
+                thr = c[1].number_input("Minimum % swing", min_value=0, max_value=100, value=60, step=5, key="uv_thr",
+                                        help="An event passes when the pooled % swing of all tickers with this tag reaches this, with at least "
+                                             f"{astro_tested.MIN_SAMPLES} samples.")
+                n = uv_tickers(t["event"][t["event"]["Tag"] == tag])
+                parts.html(parts.note(f"All <b>{idn(n, '{:,}')} tickers</b>" + ("" if tag == universe.ALL_TAG else f" tagged <b>{html_escape(tag)}</b>")
+                                      + " are pooled into one sample: every occurrence in every ticker counts."))
+            parts.html(parts.section("Last run"))
+            parts.html(universe_facts(info))
+            parts.html(parts.section("How it is tested"))
+            parts.html(parts.note(f"Whole history of every ticker, ordinary swing, window ±{astro_tested.WINDOW} day. All tickers with the same tag are "
+                                  "pooled into one sample. For IHSG stocks, empty bars (Open = High = Low = Close with volume 0) are left out. A ticker "
+                                  f"passes on its own above {astro_tested.MIN_PCT:g}% swing (in sign: trend changed in at least "
+                                  f"{astro_tested.MIN_TREND_PCT:g}% of the periods) with at least {astro_tested.MIN_SAMPLES} samples."))
+    with workspace.under():
+        if by_event:
+            universe_event_report(t, pick[0], pick[1])
+        else:
+            universe_tag_report(t, tag, thr)
+
+
+UV_INFO = {"Dijalankan (WIB)": "Started", "Selesai (WIB)": "Finished", "Oleh": "Run by", "Ticker di-backtest": "Tickers tested",
+           "Dilewati (tidak ada / bukan harian)": "Skipped (missing or not daily)", "Gagal": "Failed", "Event lolos per ticker": "Passed on their own", "Tag": "Tags"}
+
+
+def uv_event_options(ev: pd.DataFrame) -> dict[str, tuple[str, str]]:
+    """{label: (group, name)} of every event to choose from: "Moon phase · Full Moon", "In sign · Moon in Aries", ..."""
+    swing = ev[ev["kind"].isin(UV_SWING_KINDS)][["event", "kind"]].drop_duplicates()
+    rank = {k: i for i, k in enumerate(["Fase bulan", "Stasiun", "Aspek"])}
+    swing = swing.assign(_o=swing["kind"].map(rank)).sort_values(["_o", "event"])
+    return ({f"{KIND_NAMES[k]} · {e}": (k, e) for e, k in zip(swing["event"], swing["kind"])}
+            | {f"In sign · {b} in {x}": ("sign", f"{b} in {x}") for b in SIGN_BODIES for x in SIGNS}
+            | {f"Retrograde · {x} retrograde": ("retro", f"{x} retrograde") for x in ("Mercury", "Venus")})
 
 
 def _start_universe() -> None:
@@ -2489,50 +2398,77 @@ def universe_progress() -> None:
     if prog.get("running"):
         total = max(prog.get("total", 0), 1)
         st.progress(prog.get("done", 0) / total,
-                    text=f"Backtest {prog.get('done', 0)}/{total} · {prog.get('current', '')} "
-                         f"(mulai {prog.get('started', '')} WIB)")
+                    text=f"Backtest {prog.get('done', 0)} of {total}: {prog.get('current', '')} "
+                         f"(started {prog.get('started', '')} WIB)")
         st.session_state["uv_was_running"] = True
     elif st.session_state.pop("uv_was_running", False):
         st.rerun()   # finished: redraw the whole tab with the new result
 
 
+@st.cache_data(show_spinner=False)
+def universe_info(mtime: float) -> dict:
+    """The run information of the last Universe Backtest, without its tables."""
+    return universe.read_info() if mtime else {}
+
+
+def _universe_info() -> dict:
+    path = astro_tested.PATH
+    try:
+        return universe_info(path.stat().st_mtime if path.exists() else 0.0)
+    except Exception:            # open in Excel mid-save
+        return {}
+
+
+def universe_facts(info: dict) -> str:
+    return parts.facts([(UV_INFO[k], _dmy(v, True) + " WIB" if "WIB" in k else idn(int(v), "{:,}") if str(v).isdigit() else html_escape(str(v))) for k, v in info.items() if k in UV_INFO])
+
+
 def render_db_universe() -> None:
     """Administrator > Database > Universe Backtest: run it, then the result."""
     prog = universe.progress()
-    b = st.columns([1.4, 4], vertical_alignment="center")
-    b[0].button("🌐 Run Universe Backtest", key="uv_run", type="primary", width="stretch",
+    parts.html(parts.note("Backtests every price file in Tag DB, about 1 second per ticker, in the background, so you can leave this page. Events that pass "
+                          "for one ticker go to the sheet <b>Astro Tested Event</b>, the results pooled per tag to the sheets <b>Universe Event, Sign and "
+                          f"Retro</b> of {astro_tested.PATH.name}."))
+    b = st.columns([1.2, 1, 2], vertical_alignment="center")
+    b[0].button("Run Universe Backtest", key="uv_run", type="primary", width="stretch", icon=":material/play_arrow:",
                 disabled=bool(prog.get("running")), on_click=_start_universe)
-    b[1].caption("Backtest astro semua file harga di Tag DB (±1 detik per ticker, berjalan di latar belakang; "
-                 "halaman boleh ditinggal). Event lolos per ticker masuk sheet **Astro Tested Event**, hasil gabungan "
-                 f"per Tag ke sheet **Universe Event / Sign / Retro** di `{astro_tested.PATH.name}`.")
+    if b[1].button("See the results", key="uv_results", width="stretch"):
+        st.session_state["nav_sel"] = "universe"
+        st.rerun()
     universe_progress()
     if prog.get("error") and not prog.get("running"):
-        st.error(f"Universe Backtest gagal: {prog['error']}")
+        st.error(f"The Universe Backtest failed: {prog['error']}")
     elif (last := prog.get("last")) and not prog.get("running"):
-        st.success(f"Selesai {last['finished']} WIB: **{last['tested']}** ticker di-backtest ({last['seconds']:.0f} dtk), "
-                   f"**{idn(last['rows'], '{:,}')}** event lolos per ticker" + (f", **{last['tags']}** Tag." if "tags" in last else ".")
-                   + (f" Dilewati {last['skipped']}." if last["skipped"] else "")
-                   + (f" Gagal: {', '.join(last['failed_list'])}." if last["failed"] else ""))
-    st.divider()
-    show_universe()
+        st.success(f"Finished {last['finished']} WIB: **{last['tested']}** tickers backtested ({last['seconds']:.0f} seconds), "
+                   f"**{idn(last['rows'], '{:,}')}** events passed for single tickers" + (f", **{last['tags']}** tags." if "tags" in last else ".")
+                   + (f" Skipped {last['skipped']}." if last["skipped"] else "")
+                   + (f" Failed: {', '.join(last['failed_list'])}." if last["failed"] else ""))
+    if info := _universe_info():
+        parts.html(parts.section("Last run"))
+        parts.html(universe_facts(info))
+
+
+DB_TABS = ["Auto update", "Intraday", "Files", "Universe Backtest", "Download prices"]
 
 
 def render_database() -> None:
-    """Administrator view: price database in data/ (auto update, file list, downloader)."""
-    if not is_admin(auth_user):
-        st.error("Menu ini hanya untuk administrator.")
-        return
-    tabs = st.tabs(["🔄 Auto update", "🕒 Intraday", "📋 Daftar file", "🌐 Universe Backtest", "⬇️ Download OHLCV"])
-    with tabs[0]:
-        db_update_panel()
-    with tabs[1]:
-        render_db_intraday()
-    with tabs[2]:
-        render_db_files()
-    with tabs[3]:
-        render_db_universe()
-    with tabs[4]:
-        render_db_download()
+    """Administrator: the price files in data/ (auto update, intraday, file list, Universe Backtest, downloader)."""
+    with workspace.under():
+        tab = parts.tabs("db", DB_TABS)
+        with workspace.pane(f"db{tab}"), parts.body(f"db{tab}"):
+            (db_update_panel, render_db_intraday, render_db_files, render_db_universe, render_db_download)[tab]()
+    with workspace.side():
+        parts.head("dbside", "Database")
+        with parts.body("dbside"):
+            status, intraday, done = db_status(), intraday_collect.read_status(), _universe_info().get("Selesai (WIB)")
+            last = lambda run: _dmy(pd.Timestamp(run["finished"]), True) if run else "—"
+            parts.html(parts.facts([
+                ("Price files in Tag DB", idn(len(ticker_names(tag_db_mtime())), "{:,}")),
+                ("Next price update", f'<span class="cg-au">{next_slot(now_wib()):%d/%m/%y %H:%M}</span>'),
+                ("Last price update", last(status.get("last_run"))), ("Intraday collection", f"every day {intraday_collect.SLOT}"),
+                ("Last intraday collection", last(intraday.get("last_run"))), ("Trend update", f"every day {TREND_SCHEDULE}"),
+                ("Last trend update", last(status.get("trend_last_run"))), ("Last Universe Backtest", _dmy(done, True) if done else "—")]))
+            parts.html(parts.note("All times are WIB. A price file with a newer price on TradingView gets the missing bars at each update."))
 
 
 def _traded_days(dates: list[str]) -> list[str]:
@@ -2549,72 +2485,75 @@ def _dmy_full(day: str) -> str:
 
 
 def render_holidays() -> None:
-    """Administrator view: the BEI holidays (db/ihsg_holidays.csv). See shared/market_holidays.py."""
-    if not is_admin(auth_user):
-        st.error("Menu ini hanya untuk administrator.")
-        return
-    st.caption("Khusus saham Indonesia dan IHSG. Tanggal di daftar ini tidak tampil di chart dan tidak ikut dihitung di "
-               "backtest, Time Geometry, dan trend. Data harga asli tidak diubah: kalau tanggalnya dihapus dari daftar, "
-               "bar-nya muncul lagi. Sabtu dan Minggu tidak perlu diisi.")
+    """Administrator: the BEI holidays (db/ihsg_holidays.csv). See shared/market_holidays.py."""
     saved = load_ihsg_holidays()
-    if msg := st.session_state.pop("holidays_msg", None):
-        st.success(msg)
-        st.session_state.pop("holidays_text", None)      # saved: start with an empty box
-    with st.form("holidays_add"):
-        text = st.text_area("Tambah tanggal libur (DD-MM-YYYY)", key="holidays_text", height=180,
-                            placeholder="Contoh:\n01-01-2027\n29-01-2027\n17-02-2027",
-                            help="Satu tanggal per baris, atau dipisah koma / spasi. Bisa ditempel langsung dari daftar.")
-        force = st.checkbox("Tetap simpan walaupun ada transaksi di tanggal itu", key="holidays_force")
-        if st.form_submit_button("💾 Simpan", type="primary"):
-            days, weekend, bad = parse_dates(text)
-            traded = [] if force else _traded_days(days)
-            new = [d for d in days if d not in saved]
-            if bad:
-                st.error(f"Belum disimpan. Tanggal ini tidak terbaca (format DD-MM-YYYY): {', '.join(bad[:20])}")
-            elif traded:
-                st.error("Belum disimpan. Di tanggal ini IHSG ada transaksinya, jadi kemungkinan salah ketik: "
-                         f"**{', '.join(map(_dmy_full, traded[:20]))}**. Kalau memang benar, centang "
-                         "**Tetap simpan** lalu simpan lagi.")
-            elif not days and not weekend:
-                st.warning("Belum ada tanggal yang diisi.")
-            else:
-                save_ihsg_holidays([*saved, *new])
-                log_activity("Libur bursa", f"tambah {len(new)}: {', '.join(map(_dmy_full, new[:10]))}")
-                st.session_state["holidays_msg"] = (
-                    f"{len(new)} tanggal ditambahkan."
-                    + (f" {len(days) - len(new)} sudah ada di daftar." if len(days) > len(new) else "")
-                    + (f" {len(weekend)} dilewati karena Sabtu/Minggu: {', '.join(weekend[:10])}." if weekend else ""))
+    with workspace.side():
+        parts.head("hol", "Add closed days")
+        with parts.body("hol"):
+            if msg := st.session_state.pop("holidays_msg", None):
+                st.success(msg)
+                st.session_state.pop("holidays_text", None)      # saved: start with an empty box
+            holidays_form(saved)
+            parts.html(parts.note("For Indonesian stocks and IHSG only. Closed days are left out of the chart, the backtests, Vibrational Dates and the trend. "
+                                  "Price data is not changed: take a date off the list and its bar comes back. Saturdays and Sundays need no entry."))
+    with workspace.under():
+        years = sorted({d[:4] for d in saved}, reverse=True)
+        with parts.head("hols", "Closed days"):
+            year = st.selectbox("Year", ["All", *years], index=1, key="holidays_year", label_visibility="collapsed", width=110) if saved else "All"
+        with workspace.pane("hols"), parts.body("hols"):
+            if not saved:
+                parts.html(parts.note("No closed days on the list yet."))
+                return
+            shown = [d for d in saved if year in ("All", d[:4])]
+            parts.html(parts.note(f"{len(shown)} dates" + (f" of {len(saved)} in all years" if len(shown) < len(saved) else "")
+                                  + ". Tick Delete, then press the button below the list."))
+            day = [pd.Timestamp(d) for d in shown]
+            rows = pd.DataFrame({"Delete": False, "Date": [_dmy_full(d) for d in shown], "Day": [d.day_name() for d in day], "Month": [d.month_name() for d in day]})
+            edited = st.data_editor(rows, hide_index=True, width="stretch", height="content", disabled=["Date", "Day", "Month"], key=f"holidays_ed_{year}_{holidays_version()}")
+            gone = [d for d, x in zip(shown, edited["Delete"]) if x]
+            if st.button(f"Delete {len(gone)} dates from the list" if gone else "Delete ticked dates", disabled=not gone, key="holidays_del"):
+                save_ihsg_holidays([d for d in load_ihsg_holidays() if d not in gone])
+                log_activity("Libur bursa", f"hapus {len(gone)}: {', '.join(map(_dmy_full, gone[:10]))}")
+                st.session_state["holidays_msg"] = f"{len(gone)} dates removed from the list."
                 st.rerun()
-    if not saved:
-        st.info("Daftar libur masih kosong.")
-        return
-    years = sorted({d[:4] for d in saved}, reverse=True)
-    year = st.selectbox("Tahun", ["Semua", *years], index=1, key="holidays_year")
-    shown = [d for d in saved if year in ("Semua", d[:4])]
-    st.caption(f"{len(shown)} tanggal" + (f" dari {len(saved)} di semua tahun" if len(shown) < len(saved) else ""))
-    names = ("Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu", "Minggu")
-    table = pd.DataFrame({"Hapus": False, "Tanggal": [_dmy_full(d) for d in shown],
-                          "Hari": [names[pd.Timestamp(d).day_of_week] for d in shown]})
-    edited = st.data_editor(table, hide_index=True, width="stretch", disabled=["Tanggal", "Hari"],
-                            key=f"holidays_ed_{year}_{holidays_version()}")
-    gone = [d for d, x in zip(shown, edited["Hapus"]) if x]
-    if st.button(f"🗑️ Hapus {len(gone)} tanggal dari daftar" if gone else "🗑️ Hapus yang dicentang",
-                 disabled=not gone, key="holidays_del"):
-        save_ihsg_holidays([d for d in load_ihsg_holidays() if d not in gone])
-        log_activity("Libur bursa", f"hapus {len(gone)}: {', '.join(map(_dmy_full, gone[:10]))}")
-        st.session_state["holidays_msg"] = f"{len(gone)} tanggal dihapus dari daftar."
-        st.rerun()
+
+
+def holidays_form(saved: list[str]) -> None:
+    with st.form("holidays_add"):
+        text = st.text_area("Dates (DD-MM-YYYY)", key="holidays_text", height=180, placeholder="For example:\n01-01-2027\n29-01-2027\n17-02-2027",
+                            help="One date per line, or separated by commas or spaces. You can paste a whole list.")
+        force = st.checkbox("Save even if there was trading on that date", key="holidays_force")
+        if not st.form_submit_button("Add dates", type="primary", icon=":material/add:"):
+            return
+        days, weekend, bad = parse_dates(text)
+        traded = [] if force else _traded_days(days)
+        new = [d for d in days if d not in saved]
+        if bad:
+            st.error(f"Not saved. These dates can't be read (use DD-MM-YYYY): {', '.join(bad[:20])}")
+        elif traded:
+            st.error("Not saved. IHSG was traded on these dates, so they may be typing mistakes: "
+                     f"**{', '.join(map(_dmy_full, traded[:20]))}**. If they are right, tick **Save even if there was trading** and add them again.")
+        elif not days and not weekend:
+            st.warning("Enter at least one date.")
+        else:
+            save_ihsg_holidays([*saved, *new])
+            log_activity("Libur bursa", f"tambah {len(new)}: {', '.join(map(_dmy_full, new[:10]))}")
+            st.session_state["holidays_msg"] = (
+                f"{len(new)} dates added."
+                + (f" {len(days) - len(new)} were already on the list." if len(days) > len(new) else "")
+                + (f" {len(weekend)} left out because they are a Saturday or Sunday: {', '.join(weekend[:10])}." if weekend else ""))
+            st.rerun()
 
 
 # ---------------------------------------------------------------- navigation
-# Sidebar navigation: a small heading per tool with its views below it, always open. The view keys are fixed (access
-# rules, the bridge and old links use them); the names are what the user reads.
+# Two rows above the chart: the groups, then the pages of the open group. The view keys are fixed (access rules, the
+# bridge and old links use them); the names are what the user reads.
 NAV_TIME_GEOMETRY, NAV_ASTRONOMY = TOOLS[0][0], TOOLS[1][0]
 TG_VIEWS = [("Vibrational Dates", "tg"), ("Weight Backtest", "tg_backtest")]
 NAV_GROUPS = [
     (NAV_TIME_GEOMETRY, TG_VIEWS),
-    (NAV_ASTRONOMY, [(label, view) for label, view, _, _ in ASTRO_VIEWS if view_allowed(view)]),
-    ("More", [("Gann · Soon", "gann"), ("BaZi · Soon", "bazi")]),      # not built yet
+    (NAV_ASTRONOMY, [(label, view) for label, view in ASTRO_VIEWS if view_allowed(view)]),
+    ("More", [("Gann", "gann"), ("BaZi", "bazi")]),      # not built yet
 ]
 COMING_SOON = {"gann", "bazi"}
 if is_admin(auth_user):
@@ -2747,14 +2686,14 @@ BUSY_CSS = """
 """
 BUSY_HTML = (LOADER_HTML.replace("<style>", "<style>" + BUSY_CSS, 1)
              .replace('class="cg-loader"', 'class="cg-loader cg-busy"')
-             .replace("{text}", "Program sedang berjalan, mohon tunggu…"))
+             .replace("{text}", "Working, please wait…"))
 
 
 def prepare_new_data(tagged: pd.DataFrame, name: str, market: str) -> None:
     """New chart data: drop the old backtest results, run the default Astronomy backtest (at the
     data's timeframe), then the Time Geometry backtest, whose setting
     goes to the Calculator."""
-    for key in ("backtest", "tg_backtest", "tg_weights", "tg_weights_notice"):
+    for key in ("backtest", "tg_backtest", "tg_weights"):
         st.session_state.pop(key, None)
     auto_astro_backtest(tagged, name, market)
     period = int(st.session_state.get("tgbt_period", 1))
@@ -2768,7 +2707,6 @@ def prepare_new_data(tagged: pd.DataFrame, name: str, market: str) -> None:
     st.session_state["tg_weights"] = {"id": uuid.uuid4().hex, "label": f"{name} · {swing_source_label(period)}",
                                       "unit": tg_unit(tagged),
                                       **result["setting"], "tolOn": None, "tolW": None}
-    st.session_state["tg_weights_notice"] = True
 
 
 def show_timeframe(base: pd.DataFrame, name: str, market: str, tf: str) -> bool:
@@ -2780,20 +2718,20 @@ def show_timeframe(base: pd.DataFrame, name: str, market: str, tf: str) -> bool:
         symbol = tv_symbol(name)
         try:
             if not symbol:
-                raise RuntimeError("file ini tidak punya simbol TradingView di Tag DB")
+                raise RuntimeError("this file has no TradingView symbol in Tag DB")
             got = load_intraday(symbol, tf)
         except Exception as exc:
-            st.session_state["tf_note"] = f"❌ Timeframe {INTRADAY[tf]} tidak bisa dibuka: {exc}."
+            st.session_state["tf_note"] = f"The timeframe {INTRADAY[tf]} can't be opened: {exc}."
             return False
         df = tag_bars(got.df)
         if has_bei_holidays(name, market):
             df = trading_bars(df)
-        note = (f"🕒 {INTRADAY[tf]} dari TradingView **{got.symbol}**"
-                + (" (harga spot/CFD, bisa sedikit berbeda dari chart harian yang memakai futures)" if got.alternative else "")
-                + f" · {idn(len(df), '{:,}')} candle, {_dmy(df['Date'].iloc[0], True)} – {_dmy(df['Date'].iloc[-1], True)} WIB"
-                + (" · data BEI tertunda ±10 menit" if symbol.startswith("IDX:") else "")
-                + (f" · ⚠️ belum diperbarui, memakai data tersimpan ({got.stale})" if got.stale else "")
-                + ". Klik lagi tombol timeframe untuk memperbarui.")
+        note = (f"{INTRADAY[tf]} from TradingView **{got.symbol}**"
+                + (" (spot/CFD prices, which can differ a little from the daily chart of the future)" if got.alternative else "")
+                + f", {idn(len(df), '{:,}')} candles, {_dmy(df['Date'].iloc[0], True)} to {_dmy(df['Date'].iloc[-1], True)} WIB"
+                + (", BEI data delayed by about 10 minutes" if symbol.startswith("IDX:") else "")
+                + (f". Not updated, showing the stored data ({got.stale})" if got.stale else "")
+                + ". Click the timeframe again to update.")
     elif tf in TIMEFRAMES and not (tf == "D" and is_daily(base)):
         df = tag_bars(resample_ohlc(base, tf))
     else:
@@ -2948,59 +2886,78 @@ def market_dialog(row: dict) -> None:
     st.rerun()
 
 
-NAV_CSS = f"""<style>
-.st-key-navtree {{ gap:2px; }}
-.cg-navhead {{ color:{TOKENS["muted"]}; font-size:12px; font-weight:600; margin:14px 0 20px 10px; }}   /* 16px of it only undoes Streamlit's own negative margin */
-.st-key-navtree button {{ justify-content:flex-start; border:none; border-left:3px solid transparent; border-radius:6px;
-  min-height:0; padding:6px 10px; color:{TOKENS["ink"]}; background:transparent; }}
-.st-key-navtree button > div {{ justify-content:flex-start; width:100%; }}
-.st-key-navtree button p {{ font-size:14px; }}
-.st-key-navtree button:hover {{ background:{RAISED}; color:{TOKENS["ink"]}; }}
-.st-key-navtree button[kind="secondary"] {{ background:{RAISED}; border-left-color:{TOKENS["accent"]}; color:{TOKENS["accent"]}; }}
-.st-key-navtree :is(.st-key-navc_gann, .st-key-navc_bazi) button {{ color:{TOKENS["muted"]}; }}
-</style>"""
-# On a phone the sidebar covers the page: close it once a menu item is chosen.
-CLOSE_SIDEBAR_JS = """<script>
-const page = window.parent, doc = page.document;
-if (!doc.cgCloseSidebar) {
-  doc.cgCloseSidebar = true;
-  doc.addEventListener('click', e => {
-    // the page's own timer: this script's frame may be gone by the time of the click
-    if (page.innerWidth < 768 && e.target.closest('[class*="st-key-navc_"] button'))
-      page.setTimeout(() => doc.querySelector('[data-testid="stSidebarCollapseButton"] button')?.click(), 60);
-  });
-}
-</script>"""
-
-
 def _nav_select(view: str) -> None:
+    st.session_state["show_prices"] = False
     st.session_state["nav_sel"] = view
 
 
-def nav_tree() -> tuple[str, str, str]:
-    """The menu. Returns (tool, view key, view name) of the chosen page."""
-    st.markdown(NAV_CSS, unsafe_allow_html=True)
-    views = {view: (tool, label) for tool, items in NAV_GROUPS for label, view in items}
+def _nav_group(group: str) -> None:
+    """A group opens the page last used in it, its first one the first time."""
+    views = [view for _, view in dict(NAV_GROUPS)[group]]
+    last = st.session_state.get("nav_last", {}).get(group)
+    st.session_state["show_prices"] = False
+    st.session_state["nav_sel"] = last if last in views else views[0]
+
+
+def top_nav() -> tuple[str, str, str]:
+    """The menu. Returns (group, view key, view name) of the open page."""
+    views = {view: (group, label) for group, items in NAV_GROUPS for label, view in items}
     sel = st.session_state.setdefault("nav_sel", "tg")
     if sel not in views:
         sel = st.session_state["nav_sel"] = "tg"
-    with st.container(key="navtree"):
-        for tool, items in NAV_GROUPS:
-            st.markdown(f'<div class="cg-navhead">{tool}</div>', unsafe_allow_html=True)
-            for label, view in items:
-                st.button(label, key=f"navc_{view}", width="stretch",
-                          type="secondary" if sel == view else "tertiary", on_click=_nav_select, args=(view,))
-    components.html(CLOSE_SIDEBAR_JS, height=0)
-    return views[sel][0], sel, views[sel][1]
+    group, name = views[sel]
+    st.session_state.setdefault("nav_last", {})[group] = sel
+    with st.container(key="cg_head"):
+        st.markdown(f'<div class="cg-logo"><img src="{workspace.picture("logo-small.webp")}" alt=""></div>{sky.strip_sky()}',
+                    unsafe_allow_html=True)
+        with st.container(key="cg_groups", horizontal=True):
+            st.markdown('<div class="cg-brand">ChronoGaze</div>', unsafe_allow_html=True, width="content")
+            for i, (label, _) in enumerate(NAV_GROUPS):
+                st.button(label, key=f"navg_{i}", type="primary" if label == group else "secondary",
+                          on_click=_nav_group, args=(label,))
+            with st.popover(auth_user, icon=":material/person:"):
+                st.button("Log out", key="logout", on_click=logout, type="tertiary")
+        with st.container(key="cg_pages", horizontal=True):
+            for label, view in dict(NAV_GROUPS)[group]:
+                st.button(label, key=f"navc_{view}", type="primary" if view == sel else "secondary",
+                          on_click=_nav_select, args=(view,))
+    return group, sel, name
+
+
+def status_line() -> None:
+    """How fresh the data is and which days are skipped, below the workspace."""
+    parts = []
+    if "df" in st.session_state:
+        df = st.session_state["df"]
+        parts.append(f"Data to {_dmy(df['Date'].iloc[-1], not is_daily(df))}")
+    parts.append(f"Next update {next_slot(now_wib().replace(tzinfo=None), DB_SCHEDULE):%H:%M} WIB")
+    if "df" in st.session_state and has_bei_holidays(st.session_state["name"], st.session_state["market"]):
+        parts.append("BEI holidays skipped")
+    parts.append(version_label())
+    st.markdown('<div class="cg-stat">' + "".join(f"<span>{html_escape(p)}</span>" for p in parts) + "</div>",
+                unsafe_allow_html=True)
 
 
 def on_bridge() -> None:
-    """Callback of the hidden bridge input, into which the chart and the Calendar write "message|nonce":
-    LOAD:<ticker> and UPLOAD (the chart's ticker label), TF:<timeframe> and BTMIN:<percent> (chart), or a stock code
+    """Callback of the hidden bridge input. The message is handled by the run that follows, in its fixed place on the
+    page: what a callback draws (a loader) would push every element down and make the chart load again."""
+    st.session_state["bridge_message"] = str(st.session_state.get("cg_bridge_in", ""))
+
+
+def handle_message(text: str) -> None:
+    """What the chart and the Calendar wrote into the bridge input as "message|nonce":
+    LOAD:<ticker> and UPLOAD (the chart's ticker label), TF:<timeframe>, BTMIN:<percent>, PX (price table) and
+    SMP:<n> (a sample clicked on the chart, row n of the open table), or a stock code
     (an Emiten chip in the Calendar: download that stock's full daily history or update it, load it and open
     Event Backtest). Anything else is ignored."""
-    import re
-    message = str(st.session_state.get("cg_bridge_in", "")).split("|")[0].strip()
+    message = text.split("|")[0].strip()
+    if message == "PX":
+        st.session_state["show_prices"] = not st.session_state.get("show_prices")
+        return
+    if message.startswith("SMP:"):       # a sample clicked on the chart: the same as clicking its row
+        if (n := message[4:]).isdigit() and "smp_state" in st.session_state:
+            st.session_state[st.session_state["smp_state"]] = n
+        return
     if message == "UPLOAD":
         st.session_state["dialog"] = "upload"
         return
@@ -3016,7 +2973,7 @@ def on_bridge() -> None:
     if (m := re.fullmatch(r"TF:([DWM]?|\d+)", code)) and (m[1] in INTRADAY or not m[1].isdigit()):
         if "df" in st.session_state:
             base, name = st.session_state.get("base_df", st.session_state["df"]), st.session_state["name"]
-            loader = show_loader(f"Memuat {name} {INTRADAY.get(m[1], '')}…")
+            loader = show_loader(f"Loading {name} {INTRADAY.get(m[1], '')}…")
             try:
                 show_timeframe(base, name, st.session_state["market"], m[1])
             finally:
@@ -3044,9 +3001,6 @@ def on_bridge() -> None:
         st.session_state["nav_sel"] = "backtest"
 
 
-BRIDGE_CSS = "<style>.st-key-cg_bridge { display:none !important; }</style>"
-
-
 # Data loaded before the market choice existed: make the user load it again
 # rather than guess its market.
 if "df" in st.session_state and "market" not in st.session_state:
@@ -3055,21 +3009,23 @@ if "df" in st.session_state and "market" not in st.session_state:
 with st.container(key="cg_busy"):
     st.markdown(BUSY_HTML, unsafe_allow_html=True)
 
-# First page after signing in: IDX Composite. Once per session, so a failure is not tried again on every click.
-if "df" not in st.session_state and not st.session_state.get("first_load"):
-    st.session_state["first_load"] = True
-    choose_ticker(find_ticker(tickers(), DEFAULT_TICKER))
+with st.container(key="cg_load"):        # always there, so a loader or a message never moves what comes after it
+    if message := st.session_state.pop("bridge_message", None):
+        handle_message(message)
+    # First page after signing in: IDX Composite. Once per session, so a failure is not tried again on every click.
+    if "df" not in st.session_state and not st.session_state.get("first_load"):
+        st.session_state["first_load"] = True
+        choose_ticker(find_ticker(tickers(), DEFAULT_TICKER))
+    if ("df" in st.session_state and "raw_df" in st.session_state and st.session_state.get("holidays_seen") != holidays_version()
+            and has_bei_holidays(st.session_state["name"], st.session_state["market"])):
+        # the administrator changed the BEI holidays: chart and calculations start again without them
+        show_loaded(st.session_state["raw_df"], st.session_state["name"], st.session_state["market"])
 
-with st.sidebar:
-    st.markdown(BRIDGE_CSS, unsafe_allow_html=True)
-    lc, rc = st.columns([3, 2], vertical_alignment="center")
-    lc.caption(f"👤 {auth_user}")
-    rc.button("Logout", key="logout", on_click=logout, type="tertiary")
-    with st.container(key="cg_bridge"):
-        st.text_input("bridge", key="cg_bridge_in", on_change=on_bridge,
-                      label_visibility="collapsed")
-    nav, nav_view, nav_view_label = nav_tree()
-    st.caption(f"ChronoGaze {version_label()}")
+st.markdown("\n".join((workspace.WORK_CSS, table.TABLE_CSS, parts.PARTS_CSS)), unsafe_allow_html=True)
+nav, nav_view, nav_view_label = top_nav()
+offstage = workspace.hidden()        # scripts and the bridge: needed by the browser, never seen
+with offstage, st.container(key="cg_bridge"):
+    st.text_input("bridge", key="cg_bridge_in", on_change=on_bridge, label_visibility="collapsed")
 
 if st.session_state.get("logged_view") != nav_view:   # one row per menu change, not per rerun
     st.session_state["logged_view"] = nav_view
@@ -3078,8 +3034,11 @@ if st.session_state.get("logged_view") != nav_view:   # one row per menu change,
 # ---------------------------------------------------------------- main
 focus_sent = False   # set when a backtest report told the chart what to highlight
 show_chart = nav_view not in CHARTLESS_VIEWS
-if "error" in st.session_state:
-    st.error(st.session_state["error"])
+with st.container(key="cg_msgs"):
+    if "error" in st.session_state:
+        st.error(st.session_state["error"])
+    if show_chart and (note := st.session_state.get("tf_note")):
+        st.caption(note)
 if notice := st.session_state.pop("notice", None):
     st.toast(notice, icon="⚠️", duration="long")
 match st.session_state.get("dialog"):
@@ -3087,102 +3046,88 @@ match st.session_state.get("dialog"):
         upload_dialog()
     case ("market", ticker) if row := find_ticker(tickers(), ticker):
         market_dialog(row)
-if not show_chart:
-    pass
-elif "df" not in st.session_state:
+
+
+def first_pick() -> None:
+    """No data at all (the first load failed): offer the tickers here, since there is no chart to pick one from."""
     st.title("ChronoGaze")
     st.write("Choose a ticker to start.")
     st.selectbox("Ticker", tickers(), index=None, key="first_pick", placeholder="Search code or name",
                  format_func=lambda r: f"{r['id']} · {r['name']}" if r["name"] else r["id"],
-                 on_change=lambda: choose_ticker(st.session_state["first_pick"]))
-else:
-    if ("raw_df" in st.session_state and st.session_state.get("holidays_seen") != holidays_version()
-            and has_bei_holidays(st.session_state["name"], st.session_state["market"])):
-        # the administrator changed the BEI holidays: chart and calculations start again without them
-        show_loaded(st.session_state["raw_df"], st.session_state["name"], st.session_state["market"])
-    df = st.session_state["df"]
-    with st.container(key="cg_chart"):
-        render_chart(df, chart_name())
-    if note := st.session_state.get("tf_note"):
-        st.caption(note)
-    if not (nav == NAV_TIME_GEOMETRY and nav_view == "tg") and view_allowed("tg"):
+                 on_change=lambda: st.session_state.update(bridge_message=f"LOAD:{st.session_state['first_pick']['id']}"))
+
+
+def price_table(df: pd.DataFrame) -> None:
+    """Every bar of the chart, newest first (the chart's "Price data" button)."""
+    shown = df.iloc[::-1]
+    clock = not is_daily(df)
+    with st.container(key="cg_act_px"):
+        if st.button(f"Back to {nav_view_label}", key="px_back", type="tertiary", icon=":material/arrow_back:"):
+            st.session_state["show_prices"] = False
+            st.rerun()
+    rows = [[(_dmy(d, clock), int(d.timestamp())), *((idn(p, "{:,.2f}"), p) for p in ohlc), (idn(v, "{:,.0f}"), v)]
+            for d, *ohlc, v in zip(shown["Date"], shown["Open"], shown["High"], shown["Low"], shown["Close"], shown["Volume"])]
+    with workspace.pane("px"):
+        table.table("prices", [table.col("Date"), *(table.col(c, "num") for c in ("Open", "High", "Low", "Close", "Volume"))], rows,
+                    title=f"Price data, {idn(len(df), '{:,}')} bars", csv=f"{chart_name()} prices")
+
+
+def render_dates() -> None:
+    """Vibrational Dates: the Time Geometry page with the chart's swings filled in. It draws both panels itself."""
+    with workspace.tool():
+        components.html(time_geometry_html(), height=TOOL_HEIGHT)
+
+
+def render_astronomy(view: str) -> None:
+    """Calendar, Aspect Seeker, Retrograde or Sky Calculator: one HTML page that draws both panels itself."""
+    with loading("Loading…", delay=0.6):
+        html = astronomy_view(view)
+    with workspace.tool():
+        components.html(html, height=TOOL_HEIGHT)
+
+
+def render_page(view: str) -> None:
+    """The panels of the open page."""
+    if not view_allowed(view):   # reached without the menu (edited state, old link, role just changed)
+        log_activity("Akses ditolak", view)
+        st.session_state["nav_sel"] = "tg"
+        with workspace.under():
+            st.error("You don't have access to this page.")
+        return
+    if view in COMING_SOON:
+        with workspace.under():
+            st.markdown(workspace.night(sky.full_sky(), f"{nav_view_label} is coming soon", "This tool is still being built."),
+                        unsafe_allow_html=True)
+        return
+    if st.session_state.get("show_prices") and show_chart and "df" in st.session_state:
+        with workspace.under():
+            price_table(st.session_state["df"])
+        return
+    if page := {"tg": render_dates, "tg_backtest": render_tg_backtest, "backtest": render_backtest, "combo": render_combo, "universe": show_universe}.get(view):   # pages that fill both panels
+        page()
+        return
+    if view not in ADMIN_VIEWS:
+        render_astronomy(view)
+        return
+    {"userlog": render_user_log, "accounts": render_manage_account, "database": render_database, "holidays": render_holidays}[view]()
+
+
+with workspace.work():
+    if show_chart and "df" in st.session_state:
+        with workspace.chart():
+            render_chart(st.session_state["df"], chart_name())
+    if show_chart and "df" not in st.session_state:
+        with workspace.under():
+            first_pick()
+    else:
+        render_page(nav_view)
+status_line()
+
+with offstage:
+    if show_chart and "df" in st.session_state and nav_view != "tg" and view_allowed("tg"):
         # The chart's Top 5 lines come from the Calculator (localStorage 'cg.tg.top5'). Off its own
         # page the Calculator runs hidden, so a new score (new data, backtest weights, another
         # swing indicator in the chart) still updates the lines.
         components.html(time_geometry_html(), height=0)
-    with st.expander("Lihat data tabel"):
-        prices = {c: "{:,.2f}" for c in ("Open", "High", "Low", "Close")}
-        # pandas Styler stops at 262,144 cells, so long (intraday) data shows its newest bars only
-        shown = df.drop(columns="Tag").iloc[::-1].head(TABLE_MAX_ROWS)
-        if len(df) > TABLE_MAX_ROWS:
-            st.caption(f"Menampilkan {idn(TABLE_MAX_ROWS, '{:,}')} bar terbaru dari {idn(len(df), '{:,}')} bar.")
-        st.dataframe(idn_styler(shown, {**prices, "Volume": "{:,.0f}"}),
-                     use_container_width=True, hide_index=True,
-                     column_config={"Date": st.column_config.DatetimeColumn(
-                         format="DD/MM/YY" if is_daily(df) else "DD/MM/YY HH:mm")})
-
-# ---------------------------------------------------------------- chosen tool
-if show_chart:
-    st.divider()
-page = TIME_GEOMETRY_PAGE if nav == NAV_TIME_GEOMETRY else ASTRONOMY_PAGE
-st.subheader(nav_view_label.removesuffix(" · Soon"))
-if not view_allowed(nav_view):   # reached without the menu (edited state, old link, role just changed)
-    log_activity("Akses ditolak", nav_view)
-    st.session_state["nav_sel"] = "tg"
-    st.error("⛔ Anda tidak punya akses ke halaman ini.")
-elif nav_view == "userlog":
-    render_user_log()
-elif nav_view == "accounts":
-    render_manage_account()
-elif nav_view == "database":
-    render_database()
-elif nav_view == "holidays":
-    render_holidays()
-elif nav_view in COMING_SOON:
-    st.info("This tool is not ready yet. It will open here when it is.")
-elif nav_view == "tg_backtest":
-    render_tg_backtest()
-elif not page.exists():
-    st.error(f"File tidak ditemukan: `{page}`")
-elif page == TIME_GEOMETRY_PAGE:
-    weights = st.session_state.get("tg_weights")
-    if weights and st.session_state.pop("tg_weights_notice", False):
-        unit = weights.get("unit", "hari")
-        if weights.get("tolOn") is None:
-            what = f"bobot var F dan faktor silang (±1 {unit} tidak diubah)"
-        else:
-            tol = tol_label(weights.get("tolW") or 0) if weights.get("tolOn") else "OFF"
-            what = f"bobot var F, faktor silang, dan ±1 {unit}: {tol}"
-        st.success(f"Setting dari backtest **{weights['label']}** sudah diterapkan ke Vibrational Dates: {what}. "
-                   "Var F atau faktor silang dengan "
-                   "bobot 0 dimatikan. Semuanya masih bisa diubah manual di bagian Pengaturan skor.")
-    html = time_geometry_html()
-    if "df" in st.session_state:
-        df = st.session_state["df"]
-        market = st.session_state["market"]
-        payload = time_geometry_payload(df, st.session_state["name"], market, TG_LAST_N)
-        future = (f"candle ke depan mengikuti pola {CANDLE_PATTERN_DAYS} hari bursa terakhir di data"
-                  + (", dan libur BEI dari database dilewati." if market == "ihsg" else ", tanpa libur bursa."))
-        st.caption(f"{TG_LAST_N} swing high dan {TG_LAST_N} swing low terakhir dari **{st.session_state['name']}** "
-                   f"sudah diisi ke Vibrational Dates (pasar {MARKETS[market]}, timeframe {payload['tf']}), dari "
-                   "indikator swing yang sedang aktif di chart (Swing atau Denoised Swing). Isinya ditimpa "
-                   "ulang setiap kali data di-load atau indikator swing diubah. Jarak dihitung per candle data "
-                   "ini; " + future + (" Format waktu: DD-MM-YY HH:mm." if payload["intraday"] else ""))
-    components.html(html, height=TOOL_HEIGHT, scrolling=True)
-else:
-    _, view, height, css = next(v for v in ASTRO_VIEWS if v[1] == nav_view)
-    if view == "backtest":
-        render_backtest()
-    elif view == "combo":
-        render_combo()
-    elif view == "universe":
-        st.markdown("#### Universe Backtest · ticker dan Tag yang dipengaruhi event astro")
-        show_universe()
-    else:
-        html = page.read_text(encoding="utf-8")
-        with loading("Memuat halaman…", delay=0.6):
-            view_html = astronomy_view(html, view, css)
-        components.html(view_html, height=height, scrolling=True)
-
-if "df" in st.session_state and not focus_sent:   # no report on this page: nothing to highlight
-    send_chart_focus(None)
+    if "df" in st.session_state and not focus_sent:   # no report on this page: nothing to highlight
+        send_chart_state(None)

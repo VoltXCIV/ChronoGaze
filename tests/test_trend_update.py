@@ -34,7 +34,7 @@ def test_update_writes_trend_columns_and_keeps_the_rest(tmp_path):
     make_workbook(book)
     summary = trend_update.update_trends(book, data, compute=fake_trend, backup=False)
     assert summary["rows"] == 3 and summary["missing"] == 1
-    assert summary["counts"] == {"Uptrend": 1, "(kosong)": 1, "Transition": 1}
+    assert summary["counts"] == {"Uptrend": 1, "(empty)": 1, "Transition": 1}
 
     ws = openpyxl.load_workbook(book)["IDX Tag"]
     head = [c.value for c in ws[1]]
@@ -68,7 +68,7 @@ def test_pending_trend_run_is_retried_until_it_succeeds(monkeypatch):
 
     t0 = datetime(2026, 12, 8, 16, 11)
     db_update.run_pending_trends(t0, locked)
-    assert calls == ["jadwal 16:10 WIB"] and "trend_error" in status and status["trend_pending"]
+    assert calls == ["schedule 16:10 WIB"] and "trend_error" in status and status["trend_pending"]
     db_update.run_pending_trends(datetime(2026, 12, 8, 16, 15), locked)          # too soon: waits
     assert len(calls) == 1
     db_update.run_pending_trends(datetime(2026, 12, 8, 16, 22), lambda trigger: {"rows": 3})

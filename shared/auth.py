@@ -36,7 +36,8 @@ import time
 from pathlib import Path
 
 from shared.activity_log import STATE_DIR, log_event, now_wib
-from shared.version import version_label
+from shared.sky import CENTRE, full_sky
+from shared.theme import TOKENS
 
 USERS_PATH = Path(__file__).resolve().parent.parent / "db" / "users.json"
 ITERATIONS = 260_000
@@ -51,7 +52,7 @@ ROLE_ADMIN, ROLE_VIP, ROLE_USER = "Administrator", "VIP", "User"
 ROLES = (ROLE_ADMIN, ROLE_VIP, ROLE_USER)
 DEFAULT_ROLE = ROLE_VIP      # accounts listed nowhere (they had no limits before roles existed)
 DEVICE_COOKIE = "cg_device"
-DEVICE_MSG = "Gunakan device lain (device pertama anda) untuk login."
+DEVICE_MSG = "Use another device (the first device you logged in with) to log in."
 
 _fails: dict[str, list[float]] = {}   # username -> recent failure times (shared by all sessions)
 _fails_lock = threading.Lock()
@@ -152,10 +153,10 @@ def set_role(username: str, role: str, path: Path | None = None, users_path: Pat
     """Give an account a role; its device lock stays as it is. Refuses an unknown role and taking the role away from the last
     Administrator (ValueError with a message for the user)."""
     if role not in ROLES:
-        raise ValueError(f"Role tidak dikenal: {role}")
+        raise ValueError(f"Unknown role: {role}")
     if role_of(username, path) == ROLE_ADMIN and role != ROLE_ADMIN \
             and admins(path, users_path) == [username]:
-        raise ValueError("Ini Administrator terakhir: role-nya tidak bisa diturunkan.")
+        raise ValueError("This is the last Administrator, so its role can't be changed.")
     locked = roles_of(username, path)["device_locked"]
     roles = _load_roles(path)
     roles[username] = {"role": role, "device_locked": locked}
@@ -182,15 +183,15 @@ def create_account(username: str, password: str, role: str, users_path: Path = U
     with a message for the user when the name is empty, taken or the password too short."""
     name = username.strip()
     if not name:
-        raise ValueError("Username tidak boleh kosong.")
+        raise ValueError("Enter a username.")
     if any(ch.isspace() for ch in name):
-        raise ValueError("Username tidak boleh mengandung spasi.")
+        raise ValueError("A username can't contain spaces.")
     if name in load_users(users_path):
-        raise ValueError(f"Username {name} sudah dipakai akun lain.")
+        raise ValueError(f"The username {name} is already taken.")
     if len(password or "") < MIN_PASSWORD:
-        raise ValueError(f"Password minimal {MIN_PASSWORD} karakter.")
+        raise ValueError(f"A password has at least {MIN_PASSWORD} characters.")
     if role not in ROLES:
-        raise ValueError(f"Role tidak dikenal: {role}")
+        raise ValueError(f"Unknown role: {role}")
     add_user(name, password, users_path)
     roles = _load_roles(roles_path)
     roles[name] = {"role": role, "device_locked": role == ROLE_USER if device_locked is None else bool(device_locked)}
@@ -319,16 +320,16 @@ def update_account(old: str, new: str, password: str | None = None, users_path: 
     ValueError with a message for the user when the change is not allowed."""
     new = new.strip()
     if not new:
-        raise ValueError("Username tidak boleh kosong.")
+        raise ValueError("Enter a username.")
     if any(ch.isspace() for ch in new):
-        raise ValueError("Username tidak boleh mengandung spasi.")
+        raise ValueError("A username can't contain spaces.")
     users = load_users(users_path)
     if old not in users:
-        raise ValueError(f"Akun {old} tidak ditemukan.")
+        raise ValueError(f"There is no account {old}.")
     if new != old and new in users:
-        raise ValueError(f"Username {new} sudah dipakai akun lain.")
+        raise ValueError(f"The username {new} is already taken.")
     if password and len(password) < MIN_PASSWORD:
-        raise ValueError(f"Password minimal {MIN_PASSWORD} karakter.")
+        raise ValueError(f"A password has at least {MIN_PASSWORD} characters.")
     stored = hash_password(password) if password else users[old]
     users = {(new if k == old else k): (stored if k == old else v) for k, v in users.items()}   # keeps the order
     users_path.parent.mkdir(parents=True, exist_ok=True)
@@ -348,10 +349,28 @@ def update_account(old: str, new: str, password: str | None = None, users_path: 
     return new
 
 
-LOGIN_CSS = """<style>
-[data-testid="stSidebar"], [data-testid="stSidebarCollapsedControl"], [data-testid="stHeader"], [data-testid="stToolbar"] { display: none; }
-[data-testid="stMain"] [data-testid="stMainBlockContainer"] { max-width: 380px; padding-top: 18vh; }
-.st-key-cg_dev_in { display: none !important; }
+LOGIN_CSS = f"""<style>
+[data-testid="stSidebar"], [data-testid="stSidebarCollapsedControl"], [data-testid="stHeader"], [data-testid="stToolbar"] {{ display:none; }}
+[data-testid="stMain"] {{ background:radial-gradient(120% 90% at 50% 45%, {TOKENS["card"]}, {TOKENS["bg"]} 62%); }}
+[data-testid="stMain"] [data-testid="stMainBlockContainer"] {{ position:relative; --logo:clamp(120px, 27dvh, 210px);
+  max-width:360px; padding:max(20px, calc(50dvh - var(--logo) / 2 - 152px)) 20px 20px; }}
+[data-testid="stMainBlockContainer"] > [data-testid="stVerticalBlock"] {{ gap:0; }}
+[data-testid="stElementContainer"]:has(> .stMarkdown style) {{ position:absolute; }}
+.cg-sky {{ position:fixed; inset:0; width:100vw; height:100dvh; pointer-events:none; }}
+/* the sky turns slowly around the logo, the scattered stars slower than the constellations */
+.cg-turn {{ transform-box:view-box; transform-origin:{CENTRE[0]}px {CENTRE[1]}px; will-change:transform; animation:cg-turn 240s linear infinite; }}
+.cg-turn.far {{ animation-duration:420s; }}
+@keyframes cg-turn {{ from {{ transform:scale(var(--near, 1)); }} to {{ transform:scale(var(--near, 1)) rotate(-360deg); }} }}
+@media (max-aspect-ratio:3/4) {{ .cg-turn {{ --near:.66; transform:scale(.66); }} }}   /* a phone shows only the middle: bring the constellations closer */
+@media (prefers-reduced-motion:reduce) {{ .cg-turn {{ animation:none; }} }}
+.cg-login {{ position:relative; text-align:center; padding-bottom:18px; }}
+.cg-login img {{ display:block; margin:0 auto 6px; width:var(--logo); height:var(--logo); }}
+.cg-login h1 {{ font-size:26px; font-weight:600; line-height:1.3; padding:0; margin:0; color:{TOKENS["accent"]}; }}
+.cg-login [data-testid="stHeaderActionElements"] {{ display:none; }}   /* its unseen link icon pushed the name to the left */
+[data-testid="stForm"] {{ position:relative; background:{TOKENS["card"]}; border-color:{TOKENS["line"]}; border-radius:8px; padding:18px; }}
+[data-testid="stForm"] label p {{ color:{TOKENS["muted"]}; }}
+[data-testid="stForm"] [data-testid="stTextInputRootElement"] {{ background-color:{TOKENS["bg"]}; }}
+.st-key-cg_dev_in {{ display:none !important; }}
 </style>"""
 
 
@@ -367,24 +386,24 @@ def require_login() -> str:
         return user
 
     import streamlit.components.v1 as components
+    from shared.workspace import picture
 
     st.markdown(LOGIN_CSS, unsafe_allow_html=True)
     components.html(DEVICE_JS, height=0)
-    st.markdown("<h2 style='text-align:center;margin-bottom:0'>ChronoGaze</h2>"
-                f"<p style='text-align:center;opacity:.6;font-size:.85rem;margin:0 0 1rem'>{version_label()}</p>",
-                unsafe_allow_html=True)
+    st.markdown(f'{full_sky(moving=True)}<div class="cg-login"><img src="{picture("logo-dial.webp")}" '
+                'alt="ChronoGaze logo: a telescope in front of a clock"><h1>ChronoGaze</h1></div>', unsafe_allow_html=True)
     with st.form("login", border=True):
         username = st.text_input("Username", autocomplete="username")
         password = st.text_input("Password", type="password", autocomplete="current-password")
         form_token = st.text_input("device", key="cg_dev_in", label_visibility="collapsed")
-        submitted = st.form_submit_button("Login", type="primary", width="stretch")
+        submitted = st.form_submit_button("Log in", type="primary", width="stretch")
 
     if submitted:
         name = username.strip()
         wait = locked_for(name)
         if wait > 0:
             log_event(name, "Login diblokir", "terlalu banyak percobaan gagal", client_ip())
-            st.error(f"Terlalu banyak percobaan gagal. Coba lagi dalam {int(wait) + 1} detik.")
+            st.error(f"Too many failed attempts. Try again in {int(wait) + 1} seconds.")
         elif name and password and check_login(name, password):
             device = check_device(name, valid_token(form_token) or device_token())
             if device == "other":
@@ -392,8 +411,8 @@ def require_login() -> str:
                 st.error(DEVICE_MSG)
             elif device == "missing":
                 log_event(name, "Login ditolak", "browser tanpa token device (cookie)", client_ip())
-                st.error("Device belum terbaca. Tunggu sebentar lalu klik Login lagi. Bila masih muncul, "
-                         "pastikan JavaScript dan cookie aktif di browser ini.")
+                st.error("Your device was not recognised yet. Wait a moment and press Log in again. If this stays, "
+                         "turn on JavaScript and cookies in this browser.")
             else:
                 if device == "bound":
                     log_event(name, "Device didaftarkan", "device pertama untuk akun ini", client_ip())
@@ -403,7 +422,7 @@ def require_login() -> str:
         else:
             if name:
                 log_event(name, "Login gagal", "username atau password salah", client_ip())
-            st.error("Username atau password salah.")
+            st.error("Wrong username or password.")
     st.stop()
 
 
@@ -423,7 +442,7 @@ if __name__ == "__main__":
     if len(sys.argv) != 3 or sys.argv[1] != "add":
         sys.exit("usage: python -m shared.auth add <username>")
     pw = getpass.getpass("Password: ")
-    if pw != getpass.getpass("Ulangi password: "):
-        sys.exit("Password tidak sama.")
+    if pw != getpass.getpass("Repeat password: "):
+        sys.exit("The passwords are not the same.")
     add_user(sys.argv[2], pw)
-    print(f"Akun {sys.argv[2]} disimpan di {USERS_PATH}")
+    print(f"Account {sys.argv[2]} saved in {USERS_PATH}")

@@ -1,70 +1,63 @@
-// ChronoGaze patch: "Retrograde" page.
+// ChronoGaze: the Retrograde page.
 // The user picks a date range and one or more planets; every change reruns the
 // search at once (no Search button). For each planet it lists the retrograde
 // periods that overlap the range: station retrograde (geocentric ecliptic
 // longitude stops and turns backwards) to station direct (turns forwards).
-// Uses Astronomy Engine, already loaded by the Astronomy page.
+// Uses Astronomy Engine, already loaded by the Astronomy page. window.CHRONOGAZE_RETRO = {name, rows} holds the
+// figures of the loaded data's last Event Backtest, or null.
 (function () {
   const A = window.Astronomy;
-  const wrap = document.querySelector('.wrap');
-  if (!A || !wrap) return;
+  if (!A) return;
 
   const PLANETS = ['Mercury', 'Venus', 'Mars', 'Jupiter', 'Saturn', 'Uranus', 'Neptune', 'Pluto'];
   const SIGNS = ['Aries', 'Taurus', 'Gemini', 'Cancer', 'Leo', 'Virgo',
                  'Libra', 'Scorpio', 'Sagittarius', 'Capricorn', 'Aquarius', 'Pisces'];
+  const WD = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
   const DAY = 864e5;
   const MAX_YEARS = 50;
   // Longest retrograde (Pluto) lasts ~160 days, so look this far outside the
   // range to catch periods that started before it or end after it.
   const PAD_DAYS = 200;
+  const RETRO = window.CHRONOGAZE_RETRO || null;
   const pad = n => String(n).padStart(2, '0');
   const tz = () => { const e = document.getElementById('tz'); return e ? parseFloat(e.value) || 0 : 7; };
   const tzLabel = () => { const z = tz(); return z === 7 ? 'WIB' : z === 8 ? 'WITA' : z === 9 ? 'WIT' : 'UTC' + (z >= 0 ? '+' : '') + z; };
 
   // ---------- page ----------
-  const page = document.createElement('div');
-  page.className = 'page';
-  page.id = 'page-retro';
-  page.innerHTML = `
-    <header>
-      <h1>Planet <em>Retrograde</em></h1>
-      <p class="lede">Retrograde periods of the selected planets that overlap the chosen date range.
-        The list updates as soon as you change the dates or the planets.</p>
-    </header>
-    <section class="panel">
-      <form class="seek-form" id="rtForm" onsubmit="return false">
-        <div class="field"><label class="label" for="rtStart">Start date</label><input id="rtStart" type="date"></div>
-        <div class="field"><label class="label" for="rtEnd">End date</label><input id="rtEnd" type="date"></div>
-      </form>
-      <fieldset class="rt-planets">
-        <legend class="label">Planet</legend>
-        ${PLANETS.map(p => `<label class="rt-chk"><input type="checkbox" value="${p}" checked> ${p}</label>`).join('')}
-        <span class="rt-all">
-          <button type="button" data-all="1">Semua</button>
-          <button type="button" data-all="0">Kosongkan</button>
-        </span>
-      </fieldset>
-      <div class="seekmsg" id="rtMsg"></div>
-      <div class="tbl-wrap"><table id="rtResults"></table></div>
-      <p class="note"><b>Mulai</b> = station retrograde: the planet's geocentric ecliptic longitude stops and starts
-        moving backwards. <b>Selesai</b> = station direct: it stops and moves forwards again.
-        <b>Puncak retrograde</b> = the moment of fastest backward motion, near the middle of the period, when the
-        planet is closest to Earth. <b>Durasi</b> = Selesai minus Mulai. Rows sorted by Mulai; a highlighted row
-        with ℞ is retrograde right now. Positions use the tropical zodiac; times use the UTC offset chosen on the
-        Sky Calculator page.</p>
-    </section>`;
-  wrap.insertBefore(page, wrap.firstChild);
+  document.body.insertAdjacentHTML('beforeend', `
+<section class="ws-under" data-page="retrograde">
+  <div class="ws-head"><h2 id="rtHead">Retrograde periods</h2><span class="row"><span class="mu sm" id="rtMsg"></span><button type="button" class="quiet csv" data-csv="rtResults">CSV</button></span></div>
+  <div class="ws-pane"><table id="rtResults"></table>
+    <div class="ws-pad"><p class="ws-note">Starts: the planet stops and begins to move backwards, seen from Earth. Ends: it stops and moves forwards again. Fastest: the quickest backward motion, near the
+      middle of the period, when the planet is closest to Earth. Length runs from start to end. A marked row is retrograde right now. Tropical zodiac; times follow the UTC offset set in the
+      Sky Calculator. Click a row to see the period on the chart.</p></div></div>
+</section>
+<aside class="ws-side" data-page="retrograde">
+  <div class="ws-head"><h1>Retrograde</h1></div>
+  <div class="ws-pane">
+    <form class="block" onsubmit="return false">
+      <div class="form">
+        <div class="field"><label for="rtStart">From</label><input id="rtStart" type="date"></div>
+        <div class="field"><label for="rtEnd">To</label><input id="rtEnd" type="date"></div>
+      </div>
+      <div class="chips" role="group" aria-label="Planets" style="margin-top:12px">
+        ${PLANETS.map(p => `<label class="chip rt-chk"><input type="checkbox" value="${p}" checked> ${p}</label>`).join('')}
+        <button type="button" class="quiet" data-all="1">All</button>
+        <button type="button" class="quiet" data-all="0">None</button>
+      </div>
+    </form>
+    <div class="block"><h3>Retrograde now</h3><div id="rtNow"></div></div>
+    <div class="block"><h3>Next</h3><div id="rtNext"></div></div>
+    <div class="block"><h3>Mercury and Venus${RETRO ? ' on ' + RETRO.name : ''}</h3>
+      ${RETRO ? RETRO.rows.map(([name, value, below]) => `<div style="margin-bottom:10px"><div class="mu sm">${name}</div><b class="big">${value}</b><div class="mu sm">${below}</div></div>`).join('')
+        : '<p class="mu" style="margin-bottom:10px">Event Backtest measures how the loaded ticker moved during their retrogrades.</p>'}
+      <button type="button" id="rtBacktest">${RETRO ? 'See their backtest' : 'Open Event Backtest'}</button></div>
+  </div>
+</aside>`);
 
   const css = document.createElement('style');
-  css.textContent = `
-    .rt-planets{border:0;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center}
-    .rt-planets legend{margin-bottom:6px;padding:0}
-    .rt-chk{display:inline-flex;align-items:center;gap:6px;font-size:14px;cursor:pointer;min-height:32px}
-    .rt-chk input{width:18px;height:18px;accent-color:var(--accent);margin:0}
-    .rt-all{display:inline-flex;gap:6px;margin-left:auto}
-    .rt-all button{padding:4px 10px;font-size:12.5px}
-    #rtResults tr.now td{background:var(--accent-soft)}
-    #rtResults td.st{font-family:var(--sans)}`;
+  css.textContent = `.rt-chk{cursor:pointer;min-height:26px}.rt-chk:has(input:checked){background:var(--accent-soft);border-color:var(--accent)}
+    #rtResults tr.now td:first-child{color:var(--accent);box-shadow:inset 3px 0 var(--accent)}`;
   document.head.appendChild(css);
 
   // ---------- astronomy ----------
@@ -118,69 +111,83 @@
   }
 
   // ---------- formatting ----------
-  function fmt(t) {
-    const l = new Date(t.date.getTime() + tz() * 3600e3);
-    return `${pad(l.getUTCDate())}/${pad(l.getUTCMonth() + 1)}/${String(l.getUTCFullYear()).slice(-2)} ${pad(l.getUTCHours())}:${pad(l.getUTCMinutes())}`;
-  }
+  const local = t => new Date(t.date.getTime() + tz() * 3600e3);
+  const day = t => { const l = local(t); return `${pad(l.getUTCDate())}/${pad(l.getUTCMonth() + 1)}/${pad(l.getUTCFullYear() % 100)}`; };
+  const fmt = t => { const l = local(t); return `${day(t)} ${pad(l.getUTCHours())}:${pad(l.getUTCMinutes())}`; };
   function pos(x) {
     const v = ((x % 360) + 360) % 360, i = Math.floor(v / 30), d = v - i * 30;
     let deg = Math.floor(d), min = Math.round((d - deg) * 60);
     if (min === 60) { deg++; min = 0; }
     return `${pad(deg)}°${pad(min)}′ ${SIGNS[i]}`;
   }
-  const cell = st => st ? `${fmt(st.time)}<br><span style="color:var(--muted)">${pos(st.lon)}</span>` : '<span style="color:var(--muted)">di luar jangkauan</span>';
+  const cell = st => st ? [`${fmt(st.time)}<br><span class="mu sm">${pos(st.lon)}</span>`, st.time.ut] : ['<span class="mu">outside the search</span>', -1e9];
 
   // ---------- run ----------
   const $ = id => document.getElementById(id);
   const parse = v => { const m = (v || '').match(/^(\d{4})-(\d\d)-(\d\d)$/); return m ? new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]) - tz() * 3600e3) : null; };
+  const span = p => [p.sr ? p.sr.time.date.getTime() : -Infinity, p.sd ? p.sd.time.date.getTime() : Infinity];
+  const byStart = (a, b) => (a.sr ? a.sr.time.ut : -1e9) - (b.sr ? b.sr.time.ut : -1e9);
+  const chosen = () => [...document.querySelectorAll('.rt-chk input:checked')].map(c => c.value);
   function run() {
-    const msg = h => { $('rtMsg').innerHTML = h; };
-    const start = parse($('rtStart').value), endDay = parse($('rtEnd').value);
-    const chosen = [...page.querySelectorAll('.rt-chk input:checked')].map(c => c.value);
-    if (!start || !endDay) { msg('<span class="err">Isi tanggal mulai dan tanggal akhir.</span>'); $('rtResults').innerHTML = ''; return; }
+    const start = parse($('rtStart').value), endDay = parse($('rtEnd').value), planets = chosen();
+    const fail = h => { $('rtMsg').innerHTML = `<span class="err">${h}</span>`; $('rtResults').innerHTML = ''; $('rtHead').textContent = 'Retrograde periods'; };
+    if (!start || !endDay) return fail('Pick both a start and an end date.');
     const end = new Date(endDay.getTime() + DAY - 1);       // include the whole end day
-    if (end <= start) { msg('<span class="err">Tanggal akhir harus setelah tanggal mulai.</span>'); $('rtResults').innerHTML = ''; return; }
-    if (end - start > MAX_YEARS * 365.25 * DAY) { msg(`<span class="err">Rentang maksimal ${MAX_YEARS} tahun.</span>`); $('rtResults').innerHTML = ''; return; }
-    if (!chosen.length) { msg('Pilih minimal satu planet.'); $('rtResults').innerHTML = ''; return; }
-    const t0 = performance.now();
+    if (end <= start) return fail('The end date must come after the start date.');
+    if (end - start > MAX_YEARS * 365.25 * DAY) return fail(`The range can be ${MAX_YEARS} years at most.`);
+    if (!planets.length) return fail('Choose at least one planet.');
     let rows = [];
-    try { chosen.forEach(b => { rows = rows.concat(periods(b, start, end)); }); }
-    catch (e) { msg(`<span class="err">Pencarian gagal: ${e.message}</span>`); return; }
+    try { planets.forEach(b => { rows = rows.concat(periods(b, start, end)); }); }
+    catch (e) { return fail(`Search failed: ${e.message}`); }
     // ascending by start time (a period already under way before the search window comes first)
-    rows.sort((a, b) => (a.sr ? a.sr.time.ut : -1e9) - (b.sr ? b.sr.time.ut : -1e9));
+    rows.sort(byStart);
     const now = Date.now();
-    const dur = (a, b) => {
-      const h = Math.round((b - a) / 36e5);
-      return `${Math.floor(h / 24)} hari ${h % 24} jam`;
+    const dur = ms => { const h = Math.round(ms / 36e5); return `${Math.floor(h / 24)} days ${h % 24} h`; };
+    // only the chosen period goes on the chart: those of eight planets together would cover all of it
+    const marks = sel => {
+      const p = sel === null ? null : rows[sel];
+      if (p && p.sr && p.sd) CG.mark(`${p.body} retrograde`, [[CG.stamp(p.sr.time.date, tz()), CG.stamp(p.sd.time.date, tz())]], [`Fastest ${p.peak ? fmt(p.peak.time) : '—'}`], 0);
+      else CG.mark('', [], [], null);
     };
-    $('rtResults').innerHTML = rows.length
-      ? `<thead><tr><th>Planet</th><th class="l">Mulai (${tzLabel()})</th><th class="l">Selesai (${tzLabel()})</th><th class="l">Puncak retrograde (${tzLabel()})</th><th>Durasi</th></tr></thead><tbody>` +
-        rows.map(p => {
-          const a = p.sr ? p.sr.time.date.getTime() : -Infinity, b = p.sd ? p.sd.time.date.getTime() : Infinity;
-          const active = now >= a && now <= b;
-          return `<tr${active ? ' class="now" title="Sedang retrograde"' : ''}><td>${p.body}${active ? ' ℞' : ''}</td>` +
-            `<td class="l">${cell(p.sr)}</td><td class="l">${cell(p.sd)}</td><td class="l">${cell(p.peak)}</td>` +
-            `<td>${p.sr && p.sd ? dur(a, b) : '—'}</td></tr>`;
-        }).join('') + '</tbody>'
-      : `<tbody><tr><td style="font-family:var(--sans);color:var(--muted)">Tidak ada retrograde untuk planet terpilih dalam rentang ini.</td></tr></tbody>`;
-    msg(`<b>${rows.length}</b> periode retrograde · ${chosen.length} planet · ${Math.round(performance.now() - t0)} ms`);
+    CG.table('rtResults', { name: 'Retrograde periods', empty: 'None of the chosen planets is retrograde in this range.', pick: marks,
+      cols: [['Planet'], [`Starts (${tzLabel()})`], [`Ends (${tzLabel()})`], [`Fastest (${tzLabel()})`], ['Length', 1]],
+      rows: rows.map(p => {
+        const [a, b] = span(p), active = now >= a && now <= b;
+        return { cls: active ? 'now' : '', c: [[`<b>${p.body}</b>${active ? ' ℞ now' : ''}`, p.body], cell(p.sr), cell(p.sd), cell(p.peak), p.sr && p.sd ? [dur(b - a), b - a] : ['—', 0]] };
+      }) });
+    $('rtHead').textContent = `${rows.length} retrograde period${rows.length === 1 ? '' : 's'}`;
+    $('rtMsg').textContent = `${planets.length === PLANETS.length ? 'All planets' : planets.join(', ')}, ${day(A.MakeTime(start))} to ${day(A.MakeTime(end))}`;
+    marks(null);
+  }
+  // what is retrograde now and what comes next, whatever range and planets are chosen
+  function today() {
+    const now = Date.now(), all = PLANETS.flatMap(b => periods(b, new Date(now), new Date(now + 366 * DAY))).sort(byStart);
+    const open = all.filter(p => { const [a, b] = span(p); return a <= now && now <= b; }), next = all.find(p => span(p)[0] > now);
+    const list = l => l.length < 2 ? l.join('') : l.slice(0, -1).join(', ') + ' and ' + l[l.length - 1];
+    $('rtNow').innerHTML = open.length ? `<div class="big au">${list(open.map(p => p.body))}</div><div class="mu">Until ${list(open.map(p => p.sd ? day(p.sd.time) : '—'))}</div>` : '<span class="mu">No planet.</span>';
+    $('rtNext').innerHTML = next ? `<div class="big">${next.body}, ${WD[local(next.sr.time).getUTCDay()]} ${day(next.sr.time)}</div><div class="mu">Until ${next.sd ? day(next.sd.time) : '—'}</div>` : '<span class="mu">—</span>';
   }
   let timer = null;
   const runSoon = () => { clearTimeout(timer); timer = setTimeout(run, 120); };
 
   // defaults: today .. +1 year (local date at the chosen UTC offset)
-  const today = new Date(Date.now() + tz() * 3600e3);
+  const first = new Date(Date.now() + tz() * 3600e3);
   const iso = d => d.toISOString().slice(0, 10);
-  $('rtStart').value = iso(today);
-  const yr = new Date(today); yr.setUTCFullYear(yr.getUTCFullYear() + 1);
+  $('rtStart').value = iso(first);
+  const yr = new Date(first); yr.setUTCFullYear(yr.getUTCFullYear() + 1);
   $('rtEnd').value = iso(yr);
   if (window.CG_PROXY_DATE) { window.CG_PROXY_DATE('rtStart', false); window.CG_PROXY_DATE('rtEnd', false); }
 
   ['rtStart', 'rtEnd'].forEach(id => { $(id).addEventListener('change', runSoon); $(id).addEventListener('input', runSoon); });
-  page.querySelectorAll('.rt-chk input').forEach(c => c.addEventListener('change', runSoon));
-  page.querySelectorAll('.rt-all button').forEach(b => b.addEventListener('click', () => {
-    page.querySelectorAll('.rt-chk input').forEach(c => { c.checked = b.dataset.all === '1'; });
+  document.querySelectorAll('.rt-chk input').forEach(c => c.addEventListener('change', runSoon));
+  document.querySelectorAll('[data-all]').forEach(b => b.addEventListener('click', () => {
+    document.querySelectorAll('.rt-chk input').forEach(c => { c.checked = b.dataset.all === '1'; });
     runSoon();
   }));
+  $('rtBacktest').addEventListener('click', () => {
+    const go = (() => { try { return parent.document.querySelector('.st-key-navc_backtest button'); } catch (e) { return null; } })();
+    if (go) go.click();
+  });
   run();
+  today();
 })();

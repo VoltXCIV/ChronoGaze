@@ -46,8 +46,8 @@
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'sg-cal';
-    btn.textContent = '📅';
-    btn.setAttribute('aria-label', 'Buka kalender');
+    btn.innerHTML = '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16v14H4zM4 10h16M8 3v4M16 3v4"/></svg>';
+    btn.setAttribute('aria-label', 'Open the calendar');
     el.parentNode.insertBefore(wrap, el);
     wrap.append(txt, btn, el);
     el.classList.add('sg-native');
@@ -79,10 +79,10 @@
 
   const css = document.createElement('style');
   css.textContent = `
-    .sg-date-wrap{position:relative;display:flex;gap:6px;align-items:stretch}
-    .sg-date-wrap .sg-date{flex:1;min-width:0}
+    .sg-date-wrap{position:relative;display:flex;align-items:stretch}
+    .sg-date-wrap .sg-date{flex:1;min-width:0;border-radius:6px 0 0 6px}
     .sg-date-wrap .sg-date.bad{border-color:var(--retro);outline:1px solid var(--retro)}
-    .sg-date-wrap .sg-cal{padding:4px 9px;line-height:1}
+    .sg-date-wrap .sg-cal{padding:4px 7px;line-height:1;border-left:0;border-radius:0 6px 6px 0;color:var(--muted)}
     .sg-date-wrap .sg-native{position:absolute;right:0;bottom:0;width:1px;height:1px;opacity:0;pointer-events:none;border:0;padding:0}`;
   document.head.appendChild(css);
 

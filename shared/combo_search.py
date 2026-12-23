@@ -121,11 +121,11 @@ def search(tagged: pd.DataFrame, eph: dict, start, end, kinds: list[str] | None 
     """Try every pair of conditions of the given kinds. Returns {"meta", "table"}: one row per candidate,
     best first, those that also hold on the newer data on top."""
     if target not in TARGETS:
-        raise ValueError(f"target tidak dikenal: {target}")
+        raise ValueError(f"unknown target: {target}")
     start, end = pd.Timestamp(start).normalize(), pd.Timestamp(end).normalize() + pd.Timedelta(days=1)
     data = tagged[(tagged["Date"] >= start) & (tagged["Date"] < end)].reset_index(drop=True)
     if len(data) < MIN_SIZE:
-        raise ValueError(f"data terlalu pendek untuk pencarian (butuh minimal {MIN_SIZE} bar)")
+        raise ValueError(f"the data is too short for a search (at least {MIN_SIZE} bars are needed)")
     split = (data["Date"].iloc[0] + SPLIT * (data["Date"].iloc[-1] - data["Date"].iloc[0])).normalize()
     old = _Part(data[data["Date"] < split].reset_index(drop=True), tf, window, target, shifts, seed)
     new = _Part(data[data["Date"] >= split].reset_index(drop=True), tf, window, target, shifts, seed + 1)
@@ -179,7 +179,7 @@ def search(tagged: pd.DataFrame, eph: dict, start, end, kinds: list[str] | None 
                 found.append({"names": combo, "p": p, "s": s, "iv": iv, "new": (k_new, length_new)})
         return found, chance, tried
 
-    pairs, chance, tried = run(list(combinations(names, 2)), 0.05, 0.6 if three else 0.9, "Menguji semua pasangan…")
+    pairs, chance, tried = run(list(combinations(names, 2)), 0.05, 0.6 if three else 0.9, "Testing every pair…")
     rows = [_judge(old, new, conds, f, target) for f in pairs]
     tried3 = found3 = 0
     if three and pairs:
@@ -188,7 +188,7 @@ def search(tagged: pd.DataFrame, eph: dict, start, end, kinds: list[str] | None 
         sets = {frozenset((*r["names"], c)) for r in good for c in names if c not in r["names"]}
         order = {n: i for i, n in enumerate(names)}
         sets = sorted((tuple(sorted(s, key=order.get)) for s in sets), key=lambda s: [order[n] for n in s])
-        triples, _, tried3 = run(sets, 0.6, 0.9, "Memperluas ke tiga kejadian…")
+        triples, _, tried3 = run(sets, 0.6, 0.9, "Extending to three events…")
         found3 = len(triples)
         for f in triples:
             r = _judge(old, new, conds, f, target,

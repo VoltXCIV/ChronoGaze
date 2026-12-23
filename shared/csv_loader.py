@@ -82,8 +82,8 @@ def load_ohlc_csv(source: Source) -> pd.DataFrame:
     missing = [c for c in ["Date", *PRICE_COLUMNS] if c not in df.columns]
     if missing:
         raise ValueError(
-            f"CSV tidak punya kolom: {', '.join(missing)}. "
-            f"Kolom yang ada: {', '.join(map(str, raw.columns))}"
+            f"The CSV has no column: {', '.join(missing)}. "
+            f"Its columns are: {', '.join(map(str, raw.columns))}"
         )
 
     if "Volume" not in df.columns:
@@ -103,5 +103,5 @@ def load_ohlc_csv(source: Source) -> pd.DataFrame:
     df = df.dropna(subset=["Date", *PRICE_COLUMNS])
     df = df.sort_values("Date").drop_duplicates("Date", keep="last").reset_index(drop=True)
     if df.empty:
-        raise ValueError("CSV tidak berisi baris data yang valid.")
+        raise ValueError("The CSV has no valid rows of prices.")
     return df
