@@ -539,6 +539,17 @@ def pips_text(pips, pct, pct_fmt: str = "{:+.2f}%") -> str:
     return f"{idn(pips, '{:+,.0f}' if abs(pips) >= 10 else '{:+,.1f}')} pips ({idn(pct, pct_fmt)})"
 
 
+def fear_greed_bars(df: pd.DataFrame, market: str) -> dict:
+    """Fear & Greed under the candles, for Indonesian tickers. Kept with the loaded data: values calculated in the background
+    meanwhile appear with the next load, so the chart is not drawn again while someone works in it."""
+    if market != "ihsg":
+        return {"fearGreed": None}
+    kept = st.session_state.get("fg_bars")
+    if kept is None or kept[0] is not df or kept[1]["fearGreed"] is None:
+        kept = st.session_state["fg_bars"] = (df, fear_greed_page.chart_data(DATA_DIR, df["Date"], not is_daily(df)))
+    return kept[1]
+
+
 def render_chart(df: pd.DataFrame, title: str) -> None:
     market = st.session_state.get("market", "ihsg")
     weekend = chart_days(df, st.session_state["name"], market)   # the market's current trading days (set of weekdays)
@@ -566,7 +577,7 @@ def render_chart(df: pd.DataFrame, title: str) -> None:
          "moonSeries": moon_series, "moonMarkers": moon_markers,
          "sunSegs": sun_segs, "sunInfo": sun_info, "market": MARKETS[market], "today": f"{now_wib():%Y-%m-%d}",
          "tf": tf or ("D" if native == "D" else ""), "tfNative": native,
-         "tfIntraday": INTRADAY if tv_symbol(st.session_state["name"]) else {}}
+         "tfIntraday": INTRADAY if tv_symbol(st.session_state["name"]) else {}, **fear_greed_bars(df, market)}
     ).replace("</", "<\\/")
     html = (CHART_PAGE.read_text(encoding="utf-8")
             .replace("__PAYLOAD__", payload)

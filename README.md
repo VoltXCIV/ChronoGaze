@@ -50,7 +50,8 @@ untuk ticker yang dipilih di menu admin Database → Intraday (`shared/intraday_
 `shared/fear_greed.py` calculates one value per trading day, 0 (extreme fear) to 100 (extreme greed), from seven parts of equal
 weight: momentum, new highs and lows, breadth, volatility, safe haven (gold), rupiah and risk appetite. Each part is ranked within
 its last 504 trading days. It uses every IDX stock of `Tag DB.xlsx` in `data/`, plus `^JKSE`, `XAUUSD` and `IDR=X`, so it follows the
-daily update. The page is `shared/fear_greed_page.py` with `modules/fear_greed/chart.html`.
+daily update. The page is `shared/fear_greed_page.py` with `modules/fear_greed/chart.html`. **Fear & Greed** in the indicator row draws the index under
+the candles of Indonesian tickers, from the last calculated values (`shared/fear_greed_store.py`, saved in `cache/fear_greed.csv`).
 
 ## Screen layout
 Every page has the same three parts: the **chart**, a panel **under** it (lists and tables) and a panel on the **right**

@@ -600,6 +600,11 @@ function loadOsc(id) {
   OSC[id].set = readOsc(own || store.get(oscKey(id, false)), OSC[id].def);
 }
 Object.keys(OSC).forEach(loadOsc);
+// Fear & Greed (shared/fear_greed.py) comes ready from Python: the index of the whole Indonesian market. One line in the colours
+// of its zones, without settings, signals or backtest (`fixed`).
+const fgZone = v => data.fgZones.find(z => v < z.top);
+if (data.fearGreed) OSC.fg = { name: 'Fear & Greed', fixed: true, calc: () => ({ k: data.fearGreed }), set: { len: [], zone: 25, marks: false }, color: v => fgZone(v).color,
+  text: v => v === null || v === undefined ? '—' : `<span style="color:${fgZone(v).color}">${idNum(v, 0, 0)} ${fgZone(v).name}</span>` };
 // The other half of a divergence: the line between the two lows or highs of the price, drawn by the chart itself so that it
 // follows every zoom, the % and Log scales and the dragged price axis.
 const divLines = {
@@ -655,7 +660,7 @@ function drawOscs() {
     c.font = '11px "IBM Plex Sans", system-ui, sans-serif';
     c.textBaseline = 'middle';
     const i = hoverBar === null ? todayBar : hoverBar, num = v => v === null || v === undefined ? '—' : idNum(v, 2, 2);
-    o.el.lastChild.innerHTML = `<span class="mu">${o.name} ${o.set.len.join(', ')}</span> <span class="tl">%K ${num(v0.k[i])}</span> <span class="au">%D ${num(v0.d[i])}</span>`;
+    o.el.lastChild.innerHTML = o.fixed ? `<span class="mu">${esc(o.name)}</span> ${o.text(v0.k[i])}` : `<span class="mu">${o.name} ${o.set.len.join(', ')}</span> <span class="tl">%K ${num(v0.k[i])}</span> <span class="au">%D ${num(v0.d[i])}</span>`;
     if (!r) continue;
     c.fillStyle = THEME.accent2; c.globalAlpha = .07;
     c.fillRect(0, y(hi), pw, y(lo) - y(hi));
@@ -673,6 +678,7 @@ function drawOscs() {
     const from = Math.max(0, Math.floor(r.from) - 1), to = Math.min(todayBar, Math.ceil(r.to) + 1);
     c.lineWidth = 1.5; c.lineJoin = 'round';
     for (const [v, color] of [[v0.d, THEME.accent], [v0.k, THEME.accent2]]) {
+      if (!v) continue;
       c.strokeStyle = color;
       c.beginPath();
       let pen = false;
@@ -680,6 +686,7 @@ function drawOscs() {
         if (v[b] === null) { pen = false; continue; }
         const x = ts.logicalToCoordinate(b);
         if (pen) c.lineTo(x, y(v[b])); else c.moveTo(x, y(v[b]));
+        if (pen && o.fixed) { c.strokeStyle = o.color(v[b]); c.stroke(); c.beginPath(); c.moveTo(x, y(v[b])); }   // each piece in the colour of its value
         pen = true;
       }
       c.stroke();
@@ -813,6 +820,7 @@ const SAMPLE = {
   ma: '<path d="M1 12C5 12 6 4 15 3" fill="none" stroke="var(--ink)" stroke-width="1.7"/><path d="M1 14C7 14 9 9 15 8" fill="none" stroke="var(--muted)" stroke-width="1.7"/>',
   vol: '<path d="M3 15V9h2.500v6zM7 15V4h2.500v11zM11 15V7h2.500v8z" fill="var(--muted)"/>',
   stoch: '<path d="M1 4.500h14M1 11.500h14" stroke="var(--muted)" stroke-dasharray="2 2"/><path d="M1 12C4 12 4 3 7.500 3S11 13 15 6" fill="none" stroke="var(--accent2)" stroke-width="1.6"/>',
+  fg: '<path d="M2 13a6 6 0 0 1 12 0" fill="none" stroke="var(--muted)" stroke-width="2"/><path d="M8 13L5 7" stroke="var(--accent)" stroke-width="1.7"/>',
   srsi: '<path d="M1 4.500h14M1 11.500h14" stroke="var(--muted)" stroke-dasharray="2 2"/><path d="M1 3l3 10 3-10 3 10 3-10 2 6" fill="none" stroke="var(--accent)" stroke-width="1.5"/>' };
 let swingOn = false, dswingOn = false, motherOn = false;
 const clampN = v => Math.min(data.denoiseMax, Math.max(1, Math.round(+v) || 1));
@@ -846,6 +854,7 @@ const INDICATORS = [
   { id: 'vol', name: 'Volume', tip: 'Traded volume per bar', def: true, apply: on => { volOn = on; vol.applyOptions({ visible: on }); } },
   { id: 'stoch', name: 'Stochastic', tip: 'Where the close lies in the range of the last candles: above 80 overbought, below 20 oversold', def: false, apply: on => setOsc('stoch', on) },
   { id: 'srsi', name: 'Stoch RSI', tip: 'The Stochastic of the RSI: faster than the Stochastic of the price', def: false, apply: on => setOsc('srsi', on) },
+  ...(OSC.fg ? [{ id: 'fg', name: 'Fear &amp; Greed', tip: 'Mood of the whole Indonesian market: 0 extreme fear, 100 extreme greed', def: false, apply: on => setOsc('fg', on) }] : []),
 ];
 denoiseN = clampN(store.get('cg.denoise.n') || 1);
 maLines = readMaLines(store.get('cg.ma'), [['EMA', 20], ['SMA', 50], ['WMA', 100], ['SMA', 200]]
@@ -861,7 +870,7 @@ INDICATORS.forEach(ind => {
     (ind.id === 'ma' ? '<button type="button" id="ma-open" aria-haspopup="dialog" aria-expanded="false" aria-label="Choose the moving averages" title="Choose type, length and colour">' +
       '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.5"/></svg></button>' : '') +
     (ind.id === 'btnext' ? `<span class="mu">≥</span><input type="number" data-opt="btnext" min="0" max="100" step="1" value="${btMin}" aria-label="Minimum % swing"><span class="mu">%</span>` : '') +
-    (OSC[ind.id] ? `<button type="button" data-osc="${ind.id}" aria-haspopup="dialog" aria-expanded="false" aria-label="Settings of ${ind.name}" title="Settings and backtest">` +
+    (OSC[ind.id] && !OSC[ind.id].fixed ? `<button type="button" data-osc="${ind.id}" aria-haspopup="dialog" aria-expanded="false" aria-label="Settings of ${ind.name}" title="Settings and backtest">` +
       '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.5"/></svg></button>' : ''));
   const btn = $('i-' + ind.id);
   const set = on => {

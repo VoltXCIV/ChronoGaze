@@ -9,7 +9,7 @@ import pytest
 import streamlit as st
 from streamlit.testing.v1 import AppTest
 
-from shared import activity_log, auth, backtest, csv_loader, price_update, tg_backtest
+from shared import activity_log, auth, backtest, csv_loader, fear_greed_store, price_update, tg_backtest
 
 ROOT = Path(__file__).resolve().parent.parent
 MENU = {"Time Geometry": {"tg": "Vibrational Dates", "tg_backtest": "Weight Backtest"},
@@ -237,6 +237,18 @@ def test_fear_greed_page_is_open_to_every_role(app):
     assert any("Fear and Greed" in m.value and "<svg" in m.value for m in at.markdown)
     click(at, "tabs_fg_1")
     assert not at.exception
+
+
+def test_fear_greed_under_the_candles_of_indonesian_tickers_only(app, monkeypatch):
+    saved = pd.Series(40., index=pd.bdate_range("2026-01-01", "2026-12-31"))
+    monkeypatch.setattr(fear_greed_store, "last_index", lambda data_dir: saved)
+
+    def values(at):
+        text = chart_page(at)
+        return json.JSONDecoder().raw_decode(text, text.index("const data = ") + len("const data = "))[0]["fearGreed"]
+    at = app().run()
+    assert values(at)[-1] == 40 and values(at)[0] is None
+    assert values(send(at, "LOAD:EURUSD=X")) is None
 
 
 def test_first_page_loads_jkse_with_its_backtests(app):
