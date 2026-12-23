@@ -143,20 +143,20 @@ def test_trades_buy_and_sell_at_the_next_open_after_fees():
     c = [{"open": o, "high": max(o, x) + 1, "low": min(o, x) - 1, "close": x}
          for o, x in [(10, 10), (10, 9), (9, 8), (8, 7), (7, 9), (10, 12), (12, 15), (15, 14), (14, 11), (10, 9), (9, 8), (8, 12), (13, 14)]]
     first, still = run(f"maTrades(maStudy(c, 4), {SMA3}, 0.01)", c)
-    assert (first["buy"], first["in"], first["sell"], first["out"]) == (4, 5, 8, 9)       # closes 9 > 8 and 11 < 13.3
+    assert (first["on"], first["in"], first["off"], first["out"]) == (4, 5, 8, 9)       # closes 9 > 8 and 11 < 13.3
     assert first["profit"] == pytest.approx(10 / 10 * 0.99 - 1)
     assert first["missed"] == pytest.approx(10 / 6 - 1) and first["gave"] == pytest.approx(1 - 10 / 16)
-    assert (still["buy"], still["in"], still["sell"], still["out"]) == (11, 12, None, 13)
+    assert (still["on"], still["in"], still["off"], still["out"]) == (11, 12, None, 13)
     assert still["profit"] == pytest.approx(14 / 13 * 0.99 - 1)
 
 
 def test_profit_of_both_parts_is_the_profit_of_the_trades():
     c = dated(walk(6))
     out = run(f"""(() => {{ const st = maStudy(c, 4), sp = maSpans(st), r = maProfit(st, sp, {SMA3}, 0.004, {{}});
-        return [r.old.profit + r.new.profit, maTrades(st, {SMA3}, 0.004).filter(t => t.sell !== null).map(t => t.profit), r.old.n + r.new.n,
+        return [r.old.profit + r.new.profit, maTrades(st, {SMA3}, 0.004).filter(t => t.off !== null).map(t => t.profit), r.old.n + r.new.n,
                 maTrades(st, {SMA3}, 0.004).at(-1), sp.old.hold + sp.new.hold]; }})()""", c)
     total = sum(np.log1p(p) for p in out[1])
-    if out[3]["sell"] is None:
+    if out[3]["off"] is None:
         total += np.log1p(out[3]["profit"]) - np.log(1 - 0.004) / 2                       # not sold yet: half of the fees
     assert out[0] == pytest.approx(total) and out[2] >= len(out[1]) > 100
     assert out[4] == pytest.approx(np.log(c[-1]["close"] / c[0]["close"]))
@@ -180,7 +180,7 @@ def test_a_trending_market_pays_and_random_prices_do_not():
 def test_what_to_do_after_the_last_candle():
     c = [{"open": x, "high": x, "low": x, "close": x} for x in [10, 9, 8, 7, 9, 12]]
     now = lambda n: run(f"(r => [!!r.trade, r.next])(maNow(maStudy(c.slice(0, {n}), 4), {SMA3}, 0))", c)
-    assert now(4) == [False, 0] and now(5) == [False, 1] and now(6) == [True, 0]
+    assert now(4) == [False, None] and now(5) == [False, 1] and now(6) == [True, None]
 
 
 def test_lines_together_sell_below_all_lines_without_meeting_again():
@@ -191,6 +191,67 @@ def test_lines_together_sell_below_all_lines_without_meeting_again():
     low = [lines[0][i] is not None and b["close"] < lines[0][i] for i, b in enumerate(c)]
     assert len(trades) > 10
     for t in trades:
-        assert c[t["buy"]]["close"] > lines[1][t["buy"]]
-        first = next((i for i in range(t["buy"] + 2, len(c)) if low[i] and low[i - 1]), None)
-        assert t["sell"] == (first if first is not None and first + 1 < len(c) else None)
+        assert c[t["on"]]["close"] > lines[1][t["on"]]
+        first = next((i for i in range(t["on"] + 2, len(c)) if low[i] and low[i - 1]), None)
+        assert t["off"] == (first if first is not None and first + 1 < len(c) else None)
+
+
+def side3(side):
+    return SMA3.replace("}", f", side: '{side}'}}")
+
+
+def test_short_trades_earn_when_price_falls():
+    c = [{"open": o, "high": max(o, x) + 1, "low": min(o, x) - 1, "close": x}
+         for o, x in [(10, 10), (10, 11), (11, 12), (12, 13), (13, 11), (10, 8), (8, 5), (5, 6), (6, 9), (10, 11), (11, 12)]]
+    [t] = run(f"maTrades(maStudy(c, 4), {side3('short')}, 0.01)", c)
+    assert (t["dir"], t["on"], t["in"], t["off"], t["out"]) == (-1, 4, 5, 8, 9)
+    assert t["profit"] == pytest.approx((2 - 10 / 10) * 0.99 - 1)
+    assert t["missed"] == pytest.approx(1 - 10 / 14) and t["gave"] == pytest.approx(10 / 4 - 1)
+
+
+def test_both_sides_are_the_long_and_the_short_trades_together():
+    c = walk(6)
+    key = "map(t => [t.dir, t.in, t.out, t.profit, t.missed, t.gave])"
+    for rule in ("rule: 'cross', kind: 'EMA', lens: [10, 30], hold: 2", "rule: 'break', kind: 'EMA', lens: [5, 20], tight: 1, hold: 2"):
+        long, short, both = (run(f"maTrades(maStudy(c, 4), {{{rule}, side: '{side}'}}, 0.004).{key}", c) for side in ("long", "short", "both"))
+        assert len(long) > 5 and len(short) > 5
+        assert all(t[0] == 1 for t in long) and all(t[0] == -1 for t in short)
+        assert [t[:4] for t in both] == [t[:4] for t in sorted(long + short, key=lambda t: t[1])]
+        assert all(a[2] <= b[1] for a, b in zip(both, both[1:]))                           # never two at once
+
+
+@pytest.mark.parametrize("side", ["short", "both"])
+def test_profit_of_both_parts_is_the_profit_of_the_trades_with_shorts(side):
+    c = dated(walk(6))
+    parts, trades = run(f"""(() => {{ const st = maStudy(c, 4), s = {side3(side)}, r = maProfit(st, maSpans(st), s, 0.004, {{}});
+        return [r.old.profit + r.new.profit, maTrades(st, s, 0.004)]; }})()""", c)
+    total = sum(np.log1p(t["profit"]) for t in trades) - (np.log(1 - 0.004) / 2 if trades[-1]["off"] is None else 0)
+    assert parts == pytest.approx(total)
+
+
+def test_a_short_is_lost_when_price_doubles():
+    closes = [10, 11, 12, 13, 10, 10, 15, 21, 9, 8, 7]
+    c = [{"open": x, "high": x, "low": x, "close": x} for x in closes]
+    t = run(f"maTrades(maStudy(c, 4), {{rule: 'cross', kind: 'SMA', lens: [3], hold: 3, side: 'short'}}, 0)", c)
+    assert t == []                                                                         # never 3 closes below in a row
+    first = run("[maWorth(-1, 10, 25), maWorth(-1, 10, 8), maWorth(1, 10, 25)]", c)
+    assert first == pytest.approx([0.001, 1.2, 2.5])
+    c = [{"open": x, "high": h, "low": x, "close": x} for x, h in [(10, 10), (11, 11), (12, 12), (10, 10), (10, 10), (9, 25), (8, 8), (7, 7)]]
+    [t] = run(f"maTrades(maStudy(c, 4), {side3('short')}, 0)", c)
+    assert t["off"] == t["out"] == 5 and t["profit"] == pytest.approx(-0.999)
+
+
+def test_short_and_both_pay_in_a_market_that_swings_and_not_at_random():
+    t = np.arange(3000)
+    c = dated(bars([float(x) for x in (1000 + 100 * np.sin(t / 25) + np.random.default_rng(5).normal(0, 2, 3000)).round(3)], wick=1))
+    made = {side: run(f"(r => [r.verdict, r.rows[0].new.profit])(maProfitBacktest(c, 4, 'cross', undefined, 0.004, '{side}'))", c) for side in ("long", "short", "both")}
+    assert {v for v, _ in made.values()} == {"held"} and made["both"][1] > max(made["long"][1], made["short"][1])
+    for side in ("short", "both"):
+        assert [run(f"maProfitBacktest(c, 4, 'cross', undefined, 0.004, '{side}').verdict", dated(walk(seed))) for seed in range(8)].count("held") <= 2
+
+
+def test_what_to_do_after_the_last_candle_with_shorts():
+    c = [{"open": x, "high": x, "low": x, "close": x} for x in [10, 9, 8, 7, 9, 12, 11, 8, 7]]
+    now = lambda n, side: run(f"(r => [r.trade && r.trade.dir, r.next])(maNow(maStudy(c.slice(0, {n}), 4), {side3(side)}, 0))", c)
+    assert now(8, "both") == [1, -1] and now(9, "both") == [-1, None]
+    assert now(8, "long") == [1, 0] and now(8, "short") == [None, -1]

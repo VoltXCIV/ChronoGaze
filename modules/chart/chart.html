@@ -35,6 +35,7 @@
     <button type="button" id="ma-add">Add a line</button>
     <div id="ma-bt"><button type="button" id="ma-run" title="Tries many settings on this ticker and draws the one that called its turns best">Backtest: find the best setting</button>
       <select id="ma-goal" aria-label="What to look for" title="What the best setting is best at"><option value="profit">Most profit</option><option value="turns">Turns called right</option></select>
+      <select id="ma-side" aria-label="Positions" title="Long earns when price rises, short when it falls"><option value="long">Long only</option><option value="short">Short only</option><option value="both">Long and short</option></select>
       <select id="ma-method" aria-label="What makes a signal" title="What makes a signal"><option value="cross">Crosses, 1 or 2 lines</option><option value="meet">Lines together, 2 to 5</option></select>
       <select id="ma-hold" aria-label="Candles in a row past the line" title="How many candles in a row must stay past the line before the signal counts"></select>
       <select id="ma-size" aria-label="Size of the reversals" title="How big a reversal has to be"></select></div>
@@ -146,7 +147,7 @@ __FONTS__
   #ma.wide { width:530px; }
   #ma-bt { display:flex; flex-wrap:wrap; gap:6px; margin-top:6px; padding:8px 4px 4px; border-top:1px solid var(--line); }
   #ma-run { flex:1 0 100%; padding:6px 8px; border-radius:4px; background:var(--accent); color:var(--on_accent); font-weight:600; } #ma-run:disabled { opacity:.6; cursor:default; }
-  #ma-goal, #ma-method, #ma-hold, #ma-size { flex:1 1 40%; min-width:0; height:28px; padding:0 4px; background:var(--bg); border:1px solid var(--line); border-radius:4px; color:var(--ink); font:inherit; color-scheme:dark; }
+  #ma-side[hidden] { display:none; } #ma-goal, #ma-side, #ma-method, #ma-hold, #ma-size { flex:1 1 40%; min-width:0; height:28px; padding:0 4px; background:var(--bg); border:1px solid var(--line); border-radius:4px; color:var(--ink); font:inherit; color-scheme:dark; }
   #ma-res { padding:0 4px; } #ma-res p { margin:8px 0; } #ma-res small { display:block; color:var(--muted); font-size:11px; font-weight:400; }
   #ma-res table { width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums; }
   #ma-res th { padding:4px; text-align:left; vertical-align:bottom; color:var(--muted); font-size:11px; font-weight:400; } #ma-res td { padding:4px; border-top:1px solid var(--line); }
@@ -187,7 +188,7 @@ __FONTS__
   @media (max-width:860px) { #nm { display:none; } }
   @media (max-width:700px) { #head { flex-wrap:wrap; padding:6px 8px 3px; } #px { margin-right:auto; } #tfbar { order:9; margin:0; width:100%; } #tfbar button { flex:1; padding:5px 2px; }
     .q { padding:4px 5px; } #pick { top:46px; max-height:calc(100% - 54px); } #legend { font-size:11.5px; }
-    :is(#sym, .q, #tfbar button, .in1 button, #cats button, #oset :is(button, select, input[type="number"], label), #ma-add, #ma-run, #ma-goal, #ma-method, #ma-hold, #ma-size, #ma-res td button, .ma1 :is(select, .del, input[type="number"], input[type="color"])) { min-height:40px; } .ma1 .del, #oset .x { width:40px; } .in1 input { height:30px; font-size:13px; } #scalebar button { min-height:30px; min-width:30px; }
+    :is(#sym, .q, #tfbar button, .in1 button, #cats button, #oset :is(button, select, input[type="number"], label), #ma-add, #ma-run, #ma-goal, #ma-side, #ma-method, #ma-hold, #ma-size, #ma-res td button, .ma1 :is(select, .del, input[type="number"], input[type="color"])) { min-height:40px; } .ma1 .del, #oset .x { width:40px; } .in1 input { height:30px; font-size:13px; } #scalebar button { min-height:30px; min-width:30px; }
     #head { padding:2px 8px 3px; gap:0 8px; } #sym i { display:none; } #res .row { padding:10px 8px; } #grip { height:16px; } }
 </style>
 <script src="__LWC_URL__"></script>
@@ -274,8 +275,8 @@ function buildMa() {
   applySwings();
 }
 // The reversal signals of the setting the backtest put on the chart ('cg.ma.bt', this ticker and timeframe only), as
-// arrows at the candles (applySwings draws them): grey when it turned out wrong. Looking for profit: every buy and sell, the
-// sell with the result of the trade, grey after a loss. They go when the line is switched off or changed.
+// arrows at the candles (applySwings draws them): grey when it turned out wrong. Looking for profit: every entry and exit, the
+// exit with the result of the trade, grey after a loss; L and S = a long or a short starts. They go when the line is switched off or changed.
 const MA_COST = data.market === 'IHSG' ? 0.004 : 0.001;   // fees of one buy and sell: IDX broker fee and sales tax, or a spread
 let maPick = null, maStudied = null, maMarks = new Map();
 function markMa() {
@@ -285,11 +286,12 @@ function markMa() {
   if (!maStudied || maStudied.size !== s.size) maStudied = maStudy(data.candles, s.size);
   if (s.goal !== 'profit') { maMarks = new Map(maSignals(maStudied, s).map(g => [g.i, g])); return; }
   for (const t of maTrades(maStudied, s, MA_COST)) {
-    maMarks.set(t.buy, { dir: 1 });
-    if (t.sell !== null) maMarks.set(t.sell, { dir: -1, right: t.profit > 0, text: (t.profit < 0 ? '−' : '+') + idNum(Math.abs(t.profit * 100), 0, 0) + '%' });
+    const at = maMarks.get(t.on), start = (s.side || 'long') === 'long' ? '' : t.dir > 0 ? 'L' : 'S';
+    maMarks.set(t.on, { ...at, dir: t.dir, text: [at && at.text, start].filter(Boolean).join(' ') });      // at: the trade it turned from
+    if (t.off !== null) maMarks.set(t.off, { dir: -t.dir, right: t.profit > 0, text: (t.profit < 0 ? '−' : '+') + idNum(Math.abs(t.profit * 100), 0, 0) + '%' });
   }
-  const { next } = maNow(maStudied, s, MA_COST);
-  if (next) maMarks.set(data.candles.length - 1, { dir: next });
+  const { trade, next } = maNow(maStudied, s, MA_COST);
+  if (next !== null) maMarks.set(data.candles.length - 1, { dir: next || -trade.dir });
 }
 function drawMa() {                                   // in the units of the axis, like the candles
   const k = pctBase ? 100 / pctBase : 1;
@@ -933,7 +935,7 @@ function openMa(on) {
   maOpen.setAttribute('aria-expanded', String(on));
   if (on) { drawMaRows(); placeMa(); } else sizeFrame();
 }
-const maRes = $('ma-res'), maRun = $('ma-run'), maSize = $('ma-size'), maMethod = $('ma-method'), maHold = $('ma-hold'), maGoal = $('ma-goal');
+const maRes = $('ma-res'), maRun = $('ma-run'), maSize = $('ma-size'), maMethod = $('ma-method'), maHold = $('ma-hold'), maGoal = $('ma-goal'), maSide = $('ma-side');
 let maFound = null;
 maSize.innerHTML = MABT_SIZES.map(([name, k]) => `<option value="${k}">${name} turns</option>`).join('');
 maSize.value = store.get('cg.ma.size') || MABT_SIZES[1][1];
@@ -942,12 +944,14 @@ maHold.innerHTML = '<option value="">Candles past: best</option>' + [1, 2, 3, 4,
 maHold.value = store.get('cg.ma.hold') || '';
 if (maHold.selectedIndex < 0) maHold.value = '';
 maGoal.value = store.get('cg.ma.goal') === 'turns' ? 'turns' : 'profit';
+maSide.value = MABT_SIDES.includes(store.get('cg.ma.side')) ? store.get('cg.ma.side') : 'long';
+maSide.hidden = maGoal.value !== 'profit';
 maMethod.value = store.get('cg.ma.method') === 'meet' ? 'meet' : 'cross';
 function runMaBacktest() {
   maRun.disabled = true; maRun.textContent = 'Testing…';
   setTimeout(() => {                                  // the button shows it first
     const args = [data.candles, +maSize.value, maMethod.value, maHold.value ? [+maHold.value] : undefined];
-    maFound = maGoal.value === 'profit' ? maProfitBacktest(...args, MA_COST) : maBacktest(...args);
+    maFound = maGoal.value === 'profit' ? maProfitBacktest(...args, MA_COST, maSide.value) : maBacktest(...args);
     maRun.disabled = false; maRun.textContent = 'Backtest: find the best setting';
     maBox.classList.add('wide');
     if (maFound.rows.length) useMaSetting(maFound.rows[0]); else drawMaResult();
@@ -957,7 +961,7 @@ function runMaBacktest() {
 }
 // its lines go on the chart, the others are switched off but stay in the list
 function useMaSetting(s) {
-  maPick = { title: data.title, goal: maGoal.value, size: +maSize.value, rule: s.rule, kind: s.kind, lens: s.lens, tight: s.tight, hold: s.hold };
+  maPick = { title: data.title, goal: maGoal.value, side: s.side, size: +maSize.value, rule: s.rule, kind: s.kind, lens: s.lens, tight: s.tight, hold: s.hold };
   store.set('cg.ma.bt', JSON.stringify(maPick));
   const want = s.lens, is = l => l.kind === s.kind && want.includes(l.n);
   maLines = maLines.filter(l => !l.bt || is(l));      // lines of an earlier backtest make room
@@ -1005,30 +1009,38 @@ const MABT_PROFIT_SAYS = {
   short: MABT_SAYS.short, none: MABT_SAYS.none,
   few: r => `<b class="au">Too early to tell.</b> The best setting made only ${r.rows[0].new.n} trades on the newest candles.`,
   loss: () => '<b class="dn">Lost money on the newest candles.</b> The best setting of the older candles did not keep working.',
-  behind: () => '<b class="dn">Made less than holding.</b> On the newest candles, buying once and doing nothing paid more.',
-  ahead: () => '<b class="au">Made more than holding, but it may be luck.</b> On the newest candles price did not rise clearly faster while the setting held it.',
-  held: () => '<b class="up">Held up on the newest candles.</b> It made more than holding, and price rose clearly faster while it held. Luck does that for about 1 ticker in 20.',
+  behind: r => `<b class="dn">Made less than holding.</b> On the newest candles, ${r.side === 'long' ? 'buying once' : 'one position'} and doing nothing paid more.`,
+  ahead: r => `<b class="au">Made more than holding, but it may be luck.</b> On the newest candles ${{ long: 'price did not rise clearly faster while the setting held it', short: 'price did not fall clearly faster while the setting was short', both: 'price did not do clearly better in its longs than in its shorts' }[r.side]}.`,
+  held: r => `<b class="up">Held up on the newest candles.</b> It made more than holding, and price ${{ long: 'rose clearly faster while it held', short: 'fell clearly faster while it was short', both: 'did clearly better in its longs than in its shorts' }[r.side]}. Luck does that for about 1 ticker in 20.`,
+};
+const MABT_SIDE_SAYS = {                                // crosses, lines together
+  long: ['Buys after an up signal, sells after the next down signal.', 'Buys after an up signal, sells once the close is below all lines for the same number of candles.'],
+  short: ['Sells short after a down signal, buys back after the next up signal.', 'Sells short after a down signal, buys back once the close is above all lines for the same number of candles.'],
+  both: ['Long after an up signal, short after a down signal, always in one of the two.', 'Long after an up signal, short after a down signal; out once the close is past all lines the other way for the same number of candles.'],
 };
 function drawMaProfit(r) {
   const p0 = x => idNum(x * 100, 0, 0) + '%', p1 = x => (x < -.0005 ? '−' : x > .0005 ? '+' : '') + idNum(Math.abs(x * 100), 0, 1) + '%';
-  const rate = (log, span) => p1(Math.exp(log / Math.max(1, span.years)) - 1);
-  const per = span => span.years >= 1 ? ' a year' : '';
-  const cell = (x, span) => `<span class="${x.profit < 0 ? 'dn' : 'up'}">${rate(x.profit, span)}</span>${per(span)}<small>${x.n} trades${x.n ? `, ${p0(x.wins)} won` : ''}</small>`;
+  const rate = (log, span) => log <= Math.log(MABT_BROKE) ? 'all lost' : p1(Math.exp(log / Math.max(1, span.years)) - 1);
+  const per = (span, log = 0) => span.years >= 1 && log > Math.log(MABT_BROKE) ? ' a year' : '';
+  const cell = (x, span) => `<span class="${x.profit < 0 ? 'dn' : 'up'}">${rate(x.profit, span)}</span>${per(span, x.profit)}<small>${x.n} trades${x.n ? `, ${p0(x.wins)} won` : ''}</small>`;
   const now = () => {
     const { trade, last, next } = maNow(maStudied, maPick, MA_COST), day = i => barDay(data.candles[i].time);
-    const go = next ? ` <b class="${next > 0 ? 'up' : 'dn'}">${next > 0 ? 'Buy' : 'Sell'}</b> signal on the last candle.` : '';
-    if (trade) return `Now <b class="up">holding</b> since ${day(trade.in)}, ${p1(trade.profit)} so far.${go}`;
+    const does = next === null ? '' : trade && next ? `Turn ${next > 0 ? 'long' : 'short'}` : next ? (next > 0 ? 'Buy' : 'Sell short') : trade.dir > 0 ? 'Sell' : 'Buy back';
+    const go = does ? ` <b class="${(next || -trade.dir) > 0 ? 'up' : 'dn'}">${does}</b> signal on the last candle.` : '';
+    if (trade) return `Now <b class="${trade.dir > 0 ? 'up' : 'dn'}">${r.side === 'long' ? 'holding' : trade.dir > 0 ? 'long' : 'short'}</b> since ${day(trade.in)}, ${p1(trade.profit)} so far.${go}`;
     return (last ? `Now <b>out</b> since ${day(last.out)}; the last trade made ${p1(last.profit)}.` : 'No trade yet.') + go;
   };
   maRes.innerHTML = `<p>${MABT_PROFIT_SAYS[r.verdict](r)}</p>` + (!r.rows.length ? '' :
     '<table><thead><tr><th>Setting</th><th title="The candles used to choose">Profit, older 70%</th><th title="Candles the choice did not see">Profit, newest 30%</th>' +
-    '<th title="Rise from the low before the buy that was missed, and fall from the high before the sale; the middle trade">Missed / given back</th></tr></thead><tbody>' +
+    '<th title="The part of the move missed between the turn and the entry, and the part lost between the best price and the exit; the middle trade">Missed / given back</th></tr></thead><tbody>' +
     r.rows.slice(0, 5).map((s, i) => `<tr data-s="${i}" class="${isPick(s) ? 'on' : ''}"><td><button type="button" title="Draw this setting">${maSettingName(s)}</button>${MABT_RULE[s.rule](s)}</td>` +
       `<td>${cell(s.old, r.spans.old)}</td><td>${cell(s.new, r.spans.new)}</td><td>${p0(s.missed)} / ${s.gave === null ? '—' : p0(s.gave)}</td></tr>`).join('') +
-    `<tr class="hold"><td>Buy once and hold</td><td>${rate(r.spans.old.hold, r.spans.old)}${per(r.spans.old)}</td><td>${rate(r.spans.new.hold, r.spans.new)}${per(r.spans.new)}</td><td></td></tr></tbody></table>` +
+    [['Buy once and hold', 'hold'], ...(r.side === 'long' ? [] : [['Short once and hold', 'short']])].map(([name, k]) =>
+      `<tr class="hold"><td>${name}</td>${[r.spans.old, r.spans.new].map(x => `<td>${rate(x[k], x)}${per(x, x[k])}</td>`).join('')}<td></td></tr>`).join('') + '</tbody></table>' +
     `<p>${now()}</p>` +
-    `<p class="mu">${idNum(r.tried, 0, 0)} settings tried. Buys at the open after an up signal, ${r.method === 'meet' ? 'sells once the close is below all lines for the same number of candles' : 'sells at the open after the next down signal'}; no short selling. ` +
-    `Fees of ${idNum(r.cost * 100, 0, 2)}% per buy and sell are taken off. Dividends are not counted.</p>`);
+    `<p class="mu">${idNum(r.tried, 0, 0)} settings tried. ${MABT_SIDE_SAYS[r.side][r.method === 'meet' ? 1 : 0]} All trades are at the next open. ` +
+    `Fees of ${idNum(r.cost * 100, 0, 2)}% per trade, in and out, are taken off. ` +
+    (r.side === 'long' ? 'Dividends are not counted.' : 'Dividends and the cost of borrowing for a short are not counted. A short is lost when price doubles. Check that your broker lets you short this ticker.') + '</p>');
 }
 function placeMa() {
   const a = maOpen.getBoundingClientRect();
@@ -1039,7 +1051,8 @@ function placeMa() {
 maRun.addEventListener('click', runMaBacktest);
 maSize.addEventListener('change', () => { store.set('cg.ma.size', maSize.value); if (maFound) runMaBacktest(); });
 maMethod.addEventListener('change', () => { store.set('cg.ma.method', maMethod.value); if (maFound) runMaBacktest(); });
-maGoal.addEventListener('change', () => { store.set('cg.ma.goal', maGoal.value); if (maFound) runMaBacktest(); });
+maGoal.addEventListener('change', () => { store.set('cg.ma.goal', maGoal.value); maSide.hidden = maGoal.value !== 'profit'; if (maFound) runMaBacktest(); });
+maSide.addEventListener('change', () => { store.set('cg.ma.side', maSide.value); if (maFound) runMaBacktest(); });
 maHold.addEventListener('change', () => { store.set('cg.ma.hold', maHold.value); if (maFound) runMaBacktest(); });
 maRes.addEventListener('click', e => { const r = e.target.closest('[data-s]'); if (r) useMaSetting(maFound.rows[+r.dataset.s]); });
 maOpen.addEventListener('click', () => openMa(maBox.hidden));
