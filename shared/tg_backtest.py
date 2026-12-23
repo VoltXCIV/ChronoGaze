@@ -32,6 +32,8 @@ Weights are 0..1, rounded to 3 decimals.
 """
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
+
 import numpy as np
 import pandas as pd
 
@@ -88,7 +90,7 @@ def _rate(hits: float, n: float) -> float:
     return float(hits / n) if n > 0 else 0.0
 
 
-BATCH = 1000          # steps per block of array work
+BATCH = 40            # steps per block of array work: small blocks stay in the processor's cache
 
 
 def _blocks(steps: list, batch: int = BATCH):
@@ -233,9 +235,14 @@ def run_tg_backtest(tagged: pd.DataFrame, history: int = HISTORY) -> dict:
     counts = _counts(steps)
     options, fits = [], {}
     for tw in TOL_OPTIONS:
-        fit = setting_weights(steps, tw, counts)
-        top1, topn = rank_hits(steps, fit["weights"], fit["cross"], tw) if fit else (0, 0)
-        fits[tw] = fit
+        fits[tw] = setting_weights(steps, tw, counts)
+
+    def ranked(tw: float) -> tuple[int, int]:
+        fit = fits[tw]
+        return rank_hits(steps, fit["weights"], fit["cross"], tw) if fit else (0, 0)
+    with ThreadPoolExecutor(len(TOL_OPTIONS)) as pool:     # numpy works outside Python's lock
+        hits = list(pool.map(ranked, TOL_OPTIONS))
+    for tw, (top1, topn) in zip(TOL_OPTIONS, hits):
         options.append({"tw": tw, "top1": top1, "topn": topn, "steps": len(steps)})
     usable = [o for o in options if fits[o["tw"]]]
     if not usable:

@@ -94,18 +94,20 @@ def swing_moves(tagged: pd.DataFrame) -> list[dict]:
     high. `bars` counts bars between the two swings. The last swing has no
     next swing yet, so its move fields are None.
     """
-    data = tagged.reset_index(drop=True)
-    pos = data.index[data["Tag"].isin([TAG_SWING_HIGH, TAG_SWING_LOW])].tolist()
+    pos = np.flatnonzero(tagged["Tag"].isin([TAG_SWING_HIGH, TAG_SWING_LOW]).to_numpy()).tolist()
+    at = tagged.iloc[pos]
+    kinds, dates = at["Tag"].tolist(), at["Date"].dt.strftime("%Y-%m-%d").tolist()
+    highs, lows = at["High"].astype(float).tolist(), at["Low"].astype(float).tolist()
     moves = []
     for k, i in enumerate(pos):
-        kind = data.at[i, "Tag"]
-        price = float(data.at[i, "High"] if kind == TAG_SWING_HIGH else data.at[i, "Low"])
-        rec = {"date": data.at[i, "Date"].strftime("%Y-%m-%d"), "type": kind, "price": price,
+        kind = kinds[k]
+        price = highs[k] if kind == TAG_SWING_HIGH else lows[k]
+        rec = {"date": dates[k], "type": kind, "price": price,
                "next_date": None, "next_price": None, "bars": None, "change": None, "pct": None}
         if k + 1 < len(pos):
             j = pos[k + 1]
-            nxt = float(data.at[j, "Low"] if kind == TAG_SWING_HIGH else data.at[j, "High"])
-            rec.update(next_date=data.at[j, "Date"].strftime("%Y-%m-%d"), next_price=nxt,
+            nxt = lows[k + 1] if kind == TAG_SWING_HIGH else highs[k + 1]
+            rec.update(next_date=dates[k + 1], next_price=nxt,
                        bars=int(j - i), change=nxt - price, pct=(nxt - price) / price * 100)
         moves.append(rec)
     return moves
@@ -146,7 +148,8 @@ def _collapse(points: list[tuple[int, str]], high: np.ndarray, low: np.ndarray) 
     return out
 
 
-def denoised_swings(high: np.ndarray, low: np.ndarray, period: int) -> list[tuple[int, str]]:
+def denoised_swings(high: np.ndarray, low: np.ndarray, period: int,
+                    regular: list[tuple[int, str]] | None = None) -> list[tuple[int, str]]:
     """Swings that survive merging every `period` bars into one bar.
 
     1. Bars are grouped in blocks of `period`, counted from the first bar
@@ -157,10 +160,10 @@ def denoised_swings(high: np.ndarray, low: np.ndarray, period: int) -> list[tupl
        of the same type. Its own date is kept, not the block's.
     4. Valid swings are made to alternate again (see `_collapse`).
 
-    period=1 gives exactly the regular swings.
+    period=1 gives exactly the regular swings. `regular`: find_swings(high, low), when already known.
     """
     period = max(1, int(period))
-    regular = find_swings(high, low)
+    regular = find_swings(high, low) if regular is None else regular
     if period == 1:
         return regular
     n = len(high)

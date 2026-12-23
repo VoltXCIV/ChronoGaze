@@ -278,11 +278,18 @@ def load_buttons() -> str | None:
 DENOISE_MAX = 30
 
 
+@st.cache_resource(max_entries=12, show_spinner=False)
+def _swing_sets(high: bytes, low: bytes) -> dict[int, list[tuple[int, str]]]:
+    """Kept per price series: long intraday data takes seconds, and every click needs it several times.
+    The result is shared, so callers must not change it."""
+    h, lo = np.frombuffer(high), np.frombuffer(low)
+    regular = denoised_swings(h, lo, 1)
+    return {p: denoised_swings(h, lo, p, regular) for p in range(1, DENOISE_MAX + 1)}
+
+
 def swing_sets(df: pd.DataFrame) -> dict[int, list[tuple[int, str]]]:
     """Denoised swings for every period; period 1 is the regular Swing indicator."""
-    high = df["High"].to_numpy(dtype=float)
-    low = df["Low"].to_numpy(dtype=float)
-    return {p: denoised_swings(high, low, p) for p in range(1, DENOISE_MAX + 1)}
+    return _swing_sets(df["High"].to_numpy(dtype=float).tobytes(), df["Low"].to_numpy(dtype=float).tobytes())
 
 
 def time_geometry_payload(df: pd.DataFrame, name: str, market: str, last_n: int) -> dict:

@@ -29,7 +29,7 @@ ALTERNATIVE = {
     "NYMEX:CL1!": "OANDA:WTICOUSD", "NYMEX:NG1!": "OANDA:NATGASUSD",
     "CBOT:ZC1!": "CAPITALCOM:CORN", "CBOT:ZW1!": "CAPITALCOM:WHEAT", "CBOT:ZS1!": "CAPITALCOM:SOYBEAN",
 }
-MAX_SHOWN = 50_000      # newest bars given to the chart
+MAX_SHOWN = 150_000     # newest bars given to the chart
 MIN_BARS = 30           # fewer is not a chart
 MAX_GAP_PCT = 2.0       # stored and new prices further apart than this: a split, or another series
 COLUMNS = ["Date", "Open", "High", "Low", "Close", "Volume"]

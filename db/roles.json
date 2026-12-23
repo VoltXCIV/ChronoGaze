@@ -5,5 +5,8 @@
   },
   "voltage": {
     "role": "Administrator"
+  },
+  "TheBillionaire": {
+    "role": "VIP"
   }
 }
