@@ -3,6 +3,7 @@ import pandas as pd
 import pytest
 
 from shared import fear_greed as fg
+from shared import fear_greed_store as store
 
 CODES = [f"S{i:03}" for i in range(130)]
 
@@ -96,3 +97,40 @@ def test_load_market_skips_holidays_and_missing_files(tmp_path):
     m = fg.load_market(tmp_path, ["AAAA", "GONE"], ["2024-01-01"])
     assert list(m["ihsg"]) == [2, 3] and list(m["close"].columns) == ["AAAA"]
     assert list(m["close"]["AAAA"]) == [5, 7] and m["gold"].empty
+
+
+def test_on_bars_takes_the_last_value_of_each_candle():
+    index = pd.Series([10., 20, 30, 40, 50], index=pd.to_datetime(["2024-01-04", "2024-01-05", "2024-01-08", "2024-01-09", "2024-01-12"]))
+    on = lambda dates, **k: fg.on_bars(index, pd.Series(pd.to_datetime(dates)), **k)
+    assert on(["2024-01-03", "2024-01-04", "2024-01-05", "2024-01-08"]) == [None, 10, 20, 50]      # the newest candle: the newest value
+    assert on(["2024-01-01", "2024-01-08"]) == [20, 50]                                          # weeks, dated on their Monday
+    assert on(["2024-01-08 09:00", "2024-01-09 09:00"], intraday=True) == [20, 30]               # today's value is not known yet
+    assert on(["2024-01-12", "2024-03-01"]) == [50, None]
+
+
+@pytest.fixture
+def saved(monkeypatch, tmp_path):
+    monkeypatch.setattr(store, "SAVED", tmp_path / "fear_greed.csv")
+    monkeypatch.setattr(store, "_known", {"version": None, "result": None})
+    monkeypatch.setenv("CHRONOGAZE_NO_SCHEDULER", "1")
+    return tmp_path
+
+
+def test_chart_gets_saved_values_without_calculating(saved, monkeypatch):
+    monkeypatch.setattr(fg, "load_market", lambda *a: pytest.fail("the chart must not wait for this"))
+    assert store.last_index(saved) is None
+    index = pd.Series([12.34, 56.7], index=pd.to_datetime(["2024-01-04", "2024-01-05"]))
+    store._save(index)
+    assert list(store.last_index(saved)) == [12.34, 56.7]
+
+
+def test_result_is_calculated_once_until_prices_change(saved, monkeypatch, market):
+    calls = []
+    monkeypatch.setattr(fg, "load_market", lambda *a: calls.append(1) or market)
+    (saved / "^JKSE.csv").write_text("Date,Close\n2024-01-04,1\n")
+    first = store.result(saved)
+    (saved / "BBCA.csv").write_text("Date,Close\n2024-01-04,9\n")        # opening a ticker rewrites its own file
+    assert store.result(saved) is first and len(calls) == 1
+    (saved / "^JKSE.csv").write_text("Date,Close\n2024-01-04,1\n2024-01-05,2\n")
+    store.result(saved)
+    assert len(calls) == 2 and store.last_index(saved).iloc[-1] == pytest.approx(first[0]["index"].iloc[-1])

@@ -147,6 +147,16 @@ def compute(m: dict) -> pd.DataFrame:
     return out.loc[first:] if first is not None else out.iloc[:0]
 
 
+def on_bars(index: pd.Series, dates: pd.Series, intraday: bool = False) -> list[float | None]:
+    """The index value of every candle: the last one within its day, week or month. An intraday candle gets the value of the
+    day before, because a day's value is only known at its close. None where the last value is over ten days older."""
+    dates = pd.Series(pd.to_datetime(dates)).reset_index(drop=True)
+    index = index.dropna()
+    before = dates.dt.normalize() if intraday else dates.shift(-1).fillna(pd.Timestamp("2200-01-01"))
+    at = index.index.searchsorted(before.to_numpy(), side="left") - 1
+    return [round(float(index.iloc[k]), 1) if k >= 0 and index.index[k] >= day - pd.Timedelta(days=10) else None for k, day in zip(at, dates)]
+
+
 def after_zones(result: pd.DataFrame, horizons=(20, 60)) -> list[dict]:
     """What IHSG did after the days of each zone, and after any day (the last row): days, separate visits to the zone,
     and per horizon in trading days the mean return, the share that rose and the days that have an outcome."""

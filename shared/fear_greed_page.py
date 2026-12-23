@@ -10,10 +10,9 @@ import streamlit as st
 import streamlit.components.v1 as components
 
 from shared import fear_greed as fg
+from shared import fear_greed_store as store
 from shared import parts, table, workspace
-from shared.market_holidays import holidays_version, load_ihsg_holidays
 from shared.numfmt import idn
-from shared.tag_db import TAG_DB_PATH, load_idx_tags
 from shared.theme import CSS_VARS, FONT_LINK, TOKENS
 
 PAGE = Path(__file__).resolve().parent.parent / "modules" / "fear_greed" / "chart.html"
@@ -23,23 +22,15 @@ HISTORY_ROWS = 1000
 AGO = [("Previous day", 1), ("1 week ago", 5), ("1 month ago", 21), ("1 year ago", 250)]
 
 
-def data_version(data_dir: Path) -> tuple:
-    """Changes when prices or holidays do. An update rewrites the stock files one by one for minutes, so their time counts
-    in steps of ten minutes: the page is not calculated again for every file."""
-    def when(name: str) -> int:
-        path = data_dir / f"{name}.csv"
-        return path.stat().st_mtime_ns if path.exists() else 0
-    newest = max((f.stat().st_mtime for f in data_dir.glob("*.csv")), default=0)
-    return when(fg.INDEX), when(fg.GOLD), when(fg.RUPIAH), int(newest // 600), holidays_version()
+def chart_data(data_dir: Path, dates: pd.Series, intraday: bool) -> dict:
+    """The part of the ticker chart's payload that draws the index under its candles; "fearGreed" is None without values."""
+    index = store.last_index(data_dir)
+    values = None if index is None else fg.on_bars(index, dates, intraday)
+    return {"fearGreed": values if values and any(v is not None for v in values) else None, "fgZones": zones()}
 
 
-@st.cache_data(show_spinner=False, max_entries=1)
-def result(data_dir: str, version: tuple) -> tuple[pd.DataFrame, list[dict], int]:
-    """(one row per day, what followed each zone, stocks with a price on the last day)."""
-    codes = [s["code"] for s in load_idx_tags()] if TAG_DB_PATH.exists() else []
-    market = fg.load_market(Path(data_dir), codes, load_ihsg_holidays())
-    days = fg.compute(market)
-    return days, fg.after_zones(days), int(market["close"].iloc[-1].notna().sum())
+def zones() -> list[dict]:
+    return [{"name": n, "top": t, "color": ZONE_COLORS[n]} for n, t in fg.ZONES]
 
 
 def gauge(value: float) -> str:
@@ -71,7 +62,7 @@ def _reading(key: str, raw: float) -> tuple[str, float | None]:
 
 
 def _chart(days: pd.DataFrame, lwc_url: str) -> None:
-    payload = {"theme": TOKENS, "zones": [{"name": n, "top": t, "color": ZONE_COLORS[n]} for n, t in fg.ZONES],
+    payload = {"theme": TOKENS, "zones": zones(),
                "rows": [[f"{d:%Y-%m-%d}", round(p, 2), None if pd.isna(v) else round(v, 1)]
                         for d, p, v in zip(days.index, days["ihsg"], days["index"])]}
     html = (PAGE.read_text(encoding="utf-8").replace("__PAYLOAD__", json.dumps(payload).replace("</", "<\\/"))
@@ -127,7 +118,7 @@ def _history(days: pd.DataFrame) -> None:
 def render(data_dir: Path, lwc_url: str, loading) -> None:
     try:
         with loading("Calculating Fear & Greed…", delay=0.6):
-            days, after, stocks = result(str(data_dir), data_version(data_dir))
+            days, after, stocks = store.result(data_dir)
         problem = "" if len(days) else "There is not enough price data to calculate the index yet."
     except (OSError, ValueError) as exc:      # no ^JKSE file, Tag DB.xlsx open in Excel mid-save, ...
         problem = f"The index can't be calculated: {exc}"
