@@ -64,7 +64,7 @@ export default function ({ data, parentElement, setStateValue }) {
     mem.sel = tr.dataset.id; mem.sent = mem.sel;
     box.querySelectorAll('tr.on').forEach(x => { x.classList.remove('on'); x.setAttribute('aria-selected', 'false'); });
     tr.classList.add('on'); tr.setAttribute('aria-selected', 'true');
-    setStateValue('pick', mem.sel);
+    setStateValue('pick', mem.sel + '|' + Date.now());      // a time, so the same row counts as a new choice
   };
   box.onclick = e => {
     const th = e.target.closest('th button'), tr = e.target.closest('tbody tr');

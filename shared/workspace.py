@@ -102,6 +102,7 @@ WORK_CSS = f"""<style>
 .cg-night b {{ font-size:18px; font-weight:600; }} .cg-night span {{ color:{TOKENS["muted"]}; }}
 .st-key-cg_under:has(.cg-night) :is([data-testid="stElementContainer"], .stMarkdown, [data-testid="stMarkdownContainer"]) {{ height:100%; }}
 
+@media (min-width:{NARROW + 1}px) {{ [data-testid="stMain"] {{ overflow:hidden; }} }}
 /* ---- narrow screens: one column, the page scrolls ---- */
 @media (max-width:{NARROW}px) {{
   [data-testid="stMainBlockContainer"] > [data-testid="stVerticalBlock"] {{ height:auto; min-height:100dvh; }}

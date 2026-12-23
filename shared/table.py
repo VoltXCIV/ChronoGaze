@@ -32,29 +32,40 @@ def col(name: str, kind: str = "", tip: str = "") -> dict:
 
 def table(key: str, cols: Sequence[dict], rows: Sequence[Sequence], *, title: str = "", info: str = "", csv: str = "",
           pick: bool = False, first: bool = True, ids: Sequence | None = None, more: str = "", extra: Sequence[bool] | None = None,
-          empty: str = "", panel: bool = False) -> int | None:
+          empty: str = "", panel: bool = False, state: str = "") -> int | None:
     """Draw a table; returns the index of the selected row (None: no row, or pick=False).
 
     ids name the rows (default: their position); `first` selects the first row until the user picks one. Rows marked in
     `extra` are only shown after ticking the box labelled `more`. `info` is HTML beside the title. `panel`: it sits in
-    the side panel."""
+    the side panel. `state`: the name the selection is kept under, for two tables of the same rows (default: key)."""
     names = [str(x) for x in (range(len(rows)) if ids is None else ids)]
-    state = f"sel_{key}"
-    sel = st.session_state.get(state)
-    if not pick:
-        sel = None
-    elif sel not in names:
-        shown = [n for i, n in enumerate(names) if not (extra is not None and extra[i])] or names
-        sel = shown[0] if first and shown else None
+    state = f"sel_{state or key}"
+    sel = _selected(state, names, first, extra) if pick else None
 
     def picked() -> None:
-        st.session_state[state] = st.session_state[f"tbl_{key}"].get("pick")
+        value = st.session_state[f"tbl_{key}"].get("pick")          # "<row id>|<time>"
+        st.session_state[state] = value.rsplit("|", 1)[0] if value else None
 
     clean = [[_cell(c) for c in row] for row in rows]
     with st.container(key=f"cgt{'p' if panel else 'u'}_{key}"):
         _component()(key=f"tbl_{key}", on_pick_change=picked, height="content",
                      data={"title": title, "info": info, "csv": csv, "cols": list(cols), "rows": clean, "ids": names, "pick": pick,
                            "sel": sel, "more": more, "extra": None if extra is None else [bool(x) for x in extra], "empty": empty})
+    return names.index(sel) if sel is not None else None
+
+
+def _selected(state: str, names: list[str], first: bool, extra: Sequence[bool] | None) -> str | None:
+    sel = st.session_state.get(state)
+    if sel in names:
+        return sel
+    shown = [n for i, n in enumerate(names) if not (extra is not None and extra[i])] or names
+    return shown[0] if first and shown else None
+
+
+def chosen(key: str, ids: Sequence, *, first: bool = True, extra: Sequence[bool] | None = None) -> int | None:
+    """The index table(key) would return for these rows, where the table itself is not drawn."""
+    names = [str(x) for x in ids]
+    sel = _selected(f"sel_{key}", names, first, extra)
     return names.index(sel) if sel is not None else None
 
 

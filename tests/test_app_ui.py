@@ -397,3 +397,178 @@ def test_chart_label_tells_the_market_of_an_uploaded_file(app):
     at = upload(app().run(), "MY.csv", price_csv(), "global")
     page = next(e.proto.srcdoc for e in at.get("iframe") if "ChronoGaze main chart" in e.proto.srcdoc)
     assert '"uploaded": "Global"' in page
+
+
+# ---- pages that fill both panels -------------------------------------------------------------------------------
+def grid(at, title):
+    """The table whose CSV name ends with this, or that has this key: (columns, rows)."""
+    t = next(t for t in tables(at).values() if t["csv"].endswith(title))
+    return [c["n"] for c in t["cols"]], t["rows"]
+
+
+def words(at):
+    """All text of the page that is not inside a table."""
+    return " ".join(m.value for m in at.markdown)
+
+
+def test_event_page_keeps_everything(app):
+    at = go(app(backtests=True).run(), "backtest")
+    assert not at.exception
+    r = at.session_state["backtest"]["result"]
+    cols, rows = grid(at, "events")
+    assert len(cols) == 11 and len(rows) == len(r["summary"])            # those that did not pass wait behind the checkbox
+    t = next(t for t in tables(at).values() if t["csv"].endswith("events"))
+    assert t["extra"].count(False) == r["summary"]["passed"].sum()
+    for name, n in (("Event types tested", r["meta"]["event_types"]), ("Events tested", r["meta"]["occurrences"]),
+                    ("Passed the filter", r["meta"]["passed"])):
+        assert name in t["info"] and f"{n:,}".replace(",", ".") in t["info"]
+    first = t["ids"][0]
+    occ = r["hits"][r["hits"]["event"] == first]
+    assert sorted(len(t["rows"]) for t in tables(at).values()) == sorted([len(rows), len(occ)])      # beside the chart: the samples
+    click(at, "bt_full_All ")                                                               # and with every column under it
+    assert len(grid(at, first)[0]) == 8 and len(grid(at, first)[1]) == len(occ)
+    click(at, "bt_full_Back")
+    click(at, "tabs_bt_fam_1")
+    cols, rows = grid(at, "retrograde")
+    assert len(cols) == 11 and len(rows) == len(r["retro"])
+    assert "Mercury ℞" in words(at) and "Venus ℞" in words(at)
+    for i, body in enumerate(backtest.SIGN_BODIES):
+        click(at, f"tabs_bt_fam_{i + 2}")
+        assert not at.exception, body
+        cols, rows = grid(at, f"{body} in sign")
+        assert len(cols) == 14 and len(rows) == 12
+    click(at, "tabs_bt_side_1")
+    nxt = at.session_state["backtest"]["next"]
+    assert words(at).count('class="cg-li"') == (nxt["pct_swing"] >= 70).sum()
+    click(at, "tabs_bt_side_2")
+    assert [n.label for n in at.number_input] == ["Denoised swing (candles)", "Time window (± days)", "Minimum % swing", "Minimum samples"]
+    assert [d.label for d in at.date_input] == ["From", "To"]
+
+
+def test_picking_an_event_or_a_sample_tells_the_chart(app):
+    at = go(app(backtests=True).run(), "backtest")
+    page = chart_page(at)
+    event = at.session_state["backtest"]["result"]["summary"]["event"].iloc[1]
+    at.session_state["sel_bt_ev"] = event
+    at.run()
+    assert state_sent(at)["label"] == event and state_sent(at)["sel"] is None
+    send(at, "SMP:3")                                                    # a sample clicked on the chart itself
+    assert state_sent(at)["sel"] == 3 and len(state_sent(at)["notes"]) == len(state_sent(at)["spans"])
+    assert chart_page(at) == page
+
+
+def test_event_page_of_a_global_ticker_shows_pips(app):
+    at = go(send(app(backtests=True).run(), "LOAD:EURUSD=X"), "backtest")
+    assert not at.exception
+    assert any("pips" in str(row[7]) for row in grid(at, "events")[1])
+    assert "1 pip of" in words(at)
+
+
+def test_a_user_gets_no_aspects_in_event_backtest(app):
+    at = go(app(auth.ROLE_USER, backtests=True).run(), "backtest")
+    assert not at.exception
+    assert {row[1] for row in grid(at, "events")[1]} == {"Moon phase", "Station"}
+    assert at.button(key="tabs_bt_fam_0").label == "Phases and stations"
+
+
+def test_event_page_without_result_opens_the_settings(app):
+    at = go(app().run(), "backtest")                                     # the backtests are left out in this fixture
+    assert not at.exception
+    assert "No result for this data yet" in words(at) and any(b.label == "Run backtest" for b in at.button)
+
+
+def test_combo_page_keeps_everything(app):
+    at = go(app().run(), "combo")
+    assert not at.exception
+    assert "Moon in Sagittarius + Sun in Taurus" in words(at) and "happened" in words(at)
+    assert [n.label for n in at.number_input] == ["Aspect orb (± degrees)", "Moon phase (± days)", "Denoised swing (candles)",
+                                                  "Extra window (± days)", "Minimum samples"]
+    assert state_sent(at)["label"] == "Moon in Sagittarius + Sun in Taurus"
+    click(at, "combo_go")
+    assert not at.exception
+    result = at.session_state["combo"]["result"]
+    for name in ("Samples", "% swing", "Lift", "Added value", "Chance of coincidence", "Older half", "Newer half"):
+        assert name in words(at)
+    cols, rows = grid(at, "Moon in Sagittarius + Sun in Taurus")
+    assert cols == ["Start (WIB)", "End (WIB)", "Bars", "First open", "Last close", "Change", "Swing H / L", "Trend start", "Trend end"]
+    assert len(rows) == len(result["samples"])
+    click(at, "tabs_combo_u_1")
+    cols, rows = grid(at, "compared")
+    assert len(cols) == 7 and [r[0] for r in rows] == ["Combination", "Only Moon in Sagittarius", "Only Sun in Taurus", "Random dates",
+                                                       "Chance of coincidence"]
+    click(at, "tabs_combo_u_2")
+    assert words(at).count('class="cg-li"') == 5
+
+
+def test_combo_page_explains_what_is_missing(app):
+    at = go(app().run(), "combo")
+    at.multiselect(key="combo_names").set_value(["Moon in Aries"]).run()
+    assert not at.exception and "Pick at least 2 events" in words(at)
+
+
+def test_combo_candidate_opens_its_report(app):
+    at = go(app().run(), "combo")
+    click(at, "seg_combo_mode_1")
+    at.session_state["combo_kinds"] = ["Fase bulan", "Retrograde"]
+    click(at, "combo_find")
+    assert not at.exception
+    m, found = (at.session_state["combo_search"]["found"][k] for k in ("meta", "table"))
+    for name in ("Pairs tested", "Candidates", "Held on new data", "Held by luck"):
+        assert name in words(at)
+    t = tables(at)["combo_found"]
+    assert len(t["cols"]) == 9 and len(t["rows"]) == min(100, len(found))
+    if t["ids"]:
+        at.session_state["sel_combo_found"] = t["ids"][0]
+        at.run()
+        assert not at.exception and "In the search" in words(at) and state_sent(at)["label"] == t["ids"][0]
+        click(at, "combo_back")
+        assert "combo_found" in tables(at)
+
+
+def test_a_user_cannot_combine_aspects(app):
+    at = go(app(auth.ROLE_USER).run(), "combo")
+    assert not at.exception
+    assert not any("Aspect" in o for o in at.multiselect(key="combo_names").options)
+
+
+def test_universe_page_keeps_everything(app):
+    at = go(app().run(), "universe")
+    assert not at.exception
+    if not tables(at):
+        pytest.skip("this copy has no Universe Backtest yet")
+    t = tables(at)["uv_ev"]
+    assert len(t["cols"]) == 13 and all(n in t["info"] for n in ("Tickers in this tag", "Event types tested", "Passed the filter"))
+    assert "Last run" in words(at) and "Tickers tested" in words(at)
+    click(at, "tabs_uv_fam_1")
+    assert len(tables(at)["uv_retro"]["cols"]) == 9 and "Mercury ℞" in tables(at)["uv_retro"]["info"]
+    for i, body in enumerate(backtest.SIGN_BODIES):
+        click(at, f"tabs_uv_fam_{i + 2}")
+        t = tables(at)[f"uv_sign_{body}"]
+        assert not at.exception and len(t["cols"]) == 15 and len(t["rows"]) == 12
+    click(at, "seg_uv_mode_1")
+    event = at.selectbox(key="uv_event")
+    for i, n in ((0, 11), (next(i for i, o in enumerate(event.options) if o.startswith("In sign")), 14), (len(event.options) - 1, 8)):
+        at.selectbox(key="uv_event").select_index(i).run()
+        t = tables(at)["uv_tags"]
+        assert not at.exception and len(t["cols"]) == n and "All tickers" in [r[0] for r in t["rows"]]
+
+
+def test_weight_page_keeps_everything_and_applies(app):
+    at = go(app(backtests=True).run(), "tg_backtest")
+    assert not at.exception
+    res = at.session_state["tg_backtest"]["result"]
+    t = tables(at)
+    assert names(t["tgbt_weights"]) == ["Variable", "Weight", "Points", "Projections", "Hit rate", "Swing exact", "Swing ±1 bar"]
+    assert len(t["tgbt_weights"]["rows"]) == len(res["rows"]) == 11 and len(t["tgbt_tol"]["rows"]) == 3
+    assert all(x in words(at) for x in ("Data tested", "How it works", "Swing highs / lows", "same-type intervals"))
+    click(at, "tgbt_apply")
+    assert not at.exception and at.session_state["nav_sel"] == "tg"
+    got = at.session_state["tg_weights"]
+    assert {k: got[k] for k in res["setting"]} == res["setting"]
+
+
+def test_weight_page_without_enough_swings(app):
+    at = go(app().run(), "tg_backtest")
+    assert not at.exception and "Press Run backtest" in words(at)
+    click(at, "tgbt_go")
+    assert not at.exception and "left out in this test" in words(at)

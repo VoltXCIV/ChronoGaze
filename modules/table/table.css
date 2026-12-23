@@ -17,5 +17,7 @@
 .cgt .bar i { display:block; height:100%; background:var(--accent); }
 .cgt .up { color:var(--up); } .cgt .dn { color:var(--down); } .cgt .au { color:var(--accent); } .cgt .tl { color:var(--accent2); } .cgt .mu { color:var(--muted); }
 .cgt .none { padding:14px; margin:0; } .cgt .end { height:1px; }
-.cgt .ms { display:flex; flex-wrap:wrap; gap:6px 28px; } .cgt .ms span { color:var(--muted); font-size:12px; } .cgt .ms b { display:block; color:var(--ink); font-size:15px; font-weight:600; }
-.cgt .ms b.au { color:var(--accent); }
+.cgt .cg-ms { display:flex; flex-wrap:wrap; gap:6px 28px; }
+.cgt .cg-ms > div { color:var(--muted); font-size:12px; line-height:1.35; }
+.cgt .cg-ms b { display:block; color:var(--ink); font-size:15px; font-weight:600; }
+.cgt .cg-au { color:var(--accent) !important; } .cgt .cg-up { color:var(--up) !important; } .cgt .cg-dn { color:var(--down) !important; }
