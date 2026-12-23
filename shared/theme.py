@@ -24,6 +24,8 @@ TOKENS = {
 RAISED = "#30334E"           # a surface on a card
 GOLD_SOFT, TEAL_SOFT = "#453A26", "#27424F"   # tinted backgrounds for gold and teal text
 THIN = "#3A3E5C"             # hairlines inside the workspace
+# moving averages on the chart, in the order new lines take them; none looks like a colour with a meaning above
+MA_COLORS = ["#5C9DFF", "#FF9A5C", "#F28AD0", "#EDE58A", "#7FE0E8", "#B9BCD0"]
 PANEL = "#1F2135"            # the side panel, between page and card
 
 FONT_URL = "https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap"
