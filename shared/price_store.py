@@ -62,12 +62,14 @@ def price_files(data_dir: Path = DATA_DIR, prices_dir: Path = PRICES_DIR) -> dic
 def trend_of_file(path: Path, data_dir: Path = DATA_DIR) -> dict:
     """Current trend (shared.trend.stock_trend) of one price CSV, plus where the data came from."""
     from shared.csv_loader import load_ohlc_csv
+    from shared.market_holidays import is_idx_file, trading_bars
     from shared.trend import stock_trend
     try:
         stem = Path(path).stem
         own = Path(path).parent == data_dir and stem.startswith("IDX_") and "(Yahoo)" not in stem
         src = "data/" if own else "TradingView"
-        return {**stock_trend(load_ohlc_csv(path)), "src": src}
+        df = load_ohlc_csv(path)
+        return {**stock_trend(trading_bars(df) if is_idx_file(stem) else df), "src": src}
     except Exception:
         return {"trend": "", "since": "", "last": "", "error": True}
 

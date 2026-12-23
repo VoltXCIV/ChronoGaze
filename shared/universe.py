@@ -37,6 +37,7 @@ from shared.config import DATA_DIR
 from shared.csv_loader import load_ohlc_csv
 from shared.ephemeris import load_ephemeris
 from shared.idx_filter import is_idx_stock, traded_bars
+from shared.market_holidays import is_idx_file, trading_bars
 from shared.swing_detector import TAG_SWING_HIGH, TAG_SWING_LOW, tag_bars
 from shared.tag_db import IDX_SHEET, OTHER_SHEET, TAG_DB_PATH, clean, column, split_tags
 
@@ -167,6 +168,8 @@ def backtest_file(path: Path, eph: dict, idx_stock: bool = False) -> dict | None
     data = tag_bars(load_ohlc_csv(path))
     if not bool((data["Date"].dt.normalize() == data["Date"]).all()):
         return None
+    if is_idx_file(path.stem):
+        data = trading_bars(data)
     if idx_stock:
         data = traded_bars(data)
     return run_backtest(data, data["Date"].iloc[0], data["Date"].iloc[-1], at.WINDOW, at.MIN_PCT,

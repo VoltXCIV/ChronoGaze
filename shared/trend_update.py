@@ -68,9 +68,11 @@ def _find(head: list[str], *names: str) -> int | None:
 def trend_of(path: Path) -> dict:
     """{"trend", "since", "last"} of one price file ("" values when it is missing or unreadable)."""
     from shared.csv_loader import load_ohlc_csv
+    from shared.market_holidays import is_idx_file, trading_bars
     from shared.trend import stock_trend
     try:
-        t = stock_trend(load_ohlc_csv(path))
+        df = load_ohlc_csv(path)
+        t = stock_trend(trading_bars(df) if is_idx_file(Path(path).stem) else df)
         return {"trend": t["trend"], "since": t["since"], "last": t["last"]}
     except Exception:
         return {"trend": "", "since": "", "last": ""}

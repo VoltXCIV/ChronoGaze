@@ -17,10 +17,11 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
+from shared.market_holidays import holidays_version
 from shared.price_store import PRICES_DIR, download_prices, price_files, trend_of_file
 
 _lock = threading.Lock()          # one download at a time
-_cache: dict[tuple[str, float], dict] = {}
+_cache: dict[tuple[str, float, int], dict] = {}
 
 
 def trend_for(code: str) -> dict:
@@ -38,7 +39,7 @@ def trend_for(code: str) -> dict:
                     return {"trend": "", "since": "", "last": "", "error": True,
                             "msg": "TradingView tidak punya data harga"}
                 path = PRICES_DIR / f"{code}.csv"
-    key = (str(path), path.stat().st_mtime)
+    key = (str(path), path.stat().st_mtime, holidays_version())
     if key not in _cache:
         _cache[key] = trend_of_file(path)
     return _cache[key]

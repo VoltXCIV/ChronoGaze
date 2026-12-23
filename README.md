@@ -34,6 +34,9 @@ Data is cached to `data/<TICKER>.csv`. Use `refresh=True` to re-download.
 Sidebar **Load Data**: pick a CSV from `data/` or upload one, then click **Load**.
 Needs columns Date, Open, High, Low, Close (Volume optional; any letter case; yfinance CSVs work).
 
+Libur bursa BEI (`db/ihsg_holidays.csv`) diatur admin di menu Administrator → 📅 Libur Bursa; tanggalnya tidak
+tampil dan tidak dihitung untuk ticker Indonesia (`shared/market_holidays.py`). File harga tidak diubah.
+
 Tombol timeframe di chart: **1M 5M 15M 1H 4H** (diambil dari TradingView saat diklik, jam WIB,
 `shared/intraday.py`) dan **D W 1MO** (dari file harian). Chart, Backtest, dan Calculator memakai timeframe yang
 sama. Bar intraday disimpan di `db/intraday/` dan bertambah setiap kali ticker itu dibuka lagi, dan otomatis setiap hari 16:40 WIB
