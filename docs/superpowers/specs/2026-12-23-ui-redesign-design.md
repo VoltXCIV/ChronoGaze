@@ -58,6 +58,8 @@ Kunci internal menu dan hak akses per role tidak berubah. Log lama tetap memakai
 
 Setiap tahap selesai dengan semua test lulus dan dicoba di browser (laptop, HP).
 
+Tahap 1 selesai. Tahap 2 dan 3 diganti oleh opsi B: `2026-12-23-workspace-b-design.md`. Tahap 4 tetap berlaku.
+
 1. **Warna, navigasi, ticker.** Tema J di semua halaman, nama menu baru, label Soon, chart lipat dan tidak tampil di
    halaman admin, pencarian ticker, popup upload, sidebar HP menutup setelah memilih menu, tombol Deploy disembunyikan.
 2. **Vibrational Dates.** Urutan: tanggal terkuat dan terdekat, Top 5, pengaturan skor (terlipat), swing yang dipakai
