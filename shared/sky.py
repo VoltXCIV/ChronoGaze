@@ -28,11 +28,33 @@ CONSTELLATIONS: dict[str, dict] = {
                   (16.598, -28.22, 1), (16.836, -34.29, 2), (16.864, -38.05, 1), (16.91, -42.36, 1), (17.203, -43.24, 1),
                   (17.622, -43, 2), (17.793, -40.13, 1), (17.708, -39.03, 1), (17.56, -37.1, 3)],
         "lines": [(0, 1), (1, 2), (1, 3), (3, 4), (4, 5), (5, 6), (6, 7), (7, 8), (8, 9), (9, 10), (10, 11), (11, 12), (12, 13)]},
+    "cygnus": {
+        "stars": [(20.69, 45.28, 3), (20.37, 40.26, 2), (20.77, 33.97, 2), (19.75, 45.13, 2), (19.938, 35.08, 1), (19.512, 27.96, 2)],
+        "lines": [(0, 1), (1, 2), (1, 3), (1, 4), (4, 5)]},
+    "lyra": {
+        "stars": [(18.616, 38.78, 3), (18.746, 37.61, 1), (18.908, 36.9, 1), (18.982, 32.69, 2), (18.835, 33.36, 2)],
+        "lines": [(0, 1), (1, 2), (2, 3), (3, 4), (4, 1)]},
+    "pegasus": {
+        "stars": [(23.079, 15.21, 3), (23.063, 28.08, 2), (24.14, 29.09, 3), (24.22, 15.18, 2), (22.691, 10.83, 1), (22.17, 6.2, 1),
+                  (21.736, 9.88, 2), (22.717, 30.22, 1)],
+        "lines": [(0, 1), (1, 2), (2, 3), (3, 0), (0, 4), (4, 5), (5, 6), (1, 7)]},
+    "taurus": {
+        "stars": [(4.599, 16.51, 3), (4.478, 15.87, 1), (4.33, 15.63, 1), (4.382, 17.54, 1), (4.477, 19.18, 1), (5.438, 28.61, 2),
+                  (5.627, 21.14, 2), (4.011, 12.49, 1)],
+        "lines": [(0, 1), (1, 2), (2, 3), (3, 4), (4, 5), (0, 6), (2, 7)]},
+    "gemini": {
+        "stars": [(7.577, 31.89, 3), (7.755, 28.03, 3), (6.732, 25.13, 2), (6.383, 22.51, 1), (6.248, 22.51, 1), (7.335, 21.98, 1),
+                  (7.068, 20.57, 1), (6.629, 16.4, 2)],
+        "lines": [(0, 1), (0, 2), (2, 3), (3, 4), (1, 5), (5, 6), (6, 7)]},
 }
 STAR, LINE, RING = "#EED49C", "#BF9F75", "#5C6190"      # the logo's gold and bronze; rings in the theme's blue
 
 FULL = [("dipper", 250, 150, 250), ("cassiopeia", 1130, 120, 170), ("orion", 1260, 430, 150), ("scorpius", 210, 560, 200),
         ("leo", 1010, 660, 210)]
+CENTRE = (720, 360)
+# On the login page the sky turns around CENTRE. These start above and below the picture and turn into view.
+AROUND = [("pegasus", 373, -154, 230), ("cygnus", 700, -190, 230), ("lyra", 1000, -125, 110), ("gemini", 875, 940, 190),
+          ("taurus", 410, 897, 200)]
 STRIP = [("dipper", 250, 43, 112), ("cassiopeia", 450, 42, 72)]
 
 
@@ -63,8 +85,10 @@ def _constellation(name: str, cx: float, cy: float, width: float) -> str:
 
 
 def sky_svg(width: int, height: int, place: list[tuple[str, float, float, float]], seed: int = 7, stars: int = 60,
-            rings: tuple[float, float, list[float]] | None = None, css: str = "") -> str:
+            rings: tuple[float, float, list[float]] | None = None, css: str = "",
+            turn: tuple[float, float] | None = None) -> str:
     """`place`: (constellation, centre x, centre y, width). `rings`: (centre x, centre y, radii) of the orbits.
+    `turn`: the point the page's CSS turns the sky around; the stars then also cover what comes into view.
     The scattered stars are the same for the same seed."""
     state = seed
 
@@ -72,17 +96,29 @@ def sky_svg(width: int, height: int, place: list[tuple[str, float, float, float]
         nonlocal state
         state = state * 16807 % 2147483647
         return state / 2147483647
-    dots = "".join(f'<circle cx="{rnd() * width:.0f}" cy="{rnd() * height:.0f}" r="{.6 + rnd() * 1.3:.1f}" '
-                   f'opacity="{.25 + rnd() * .5:.2f}"/>' for _ in range(stars))
+
+    def dot(x: float, y: float) -> str:
+        return f'<circle cx="{x:.0f}" cy="{y:.0f}" r="{.6 + rnd() * 1.3:.1f}" opacity="{.25 + rnd() * .5:.2f}"/>'
+    dots = "".join(dot(rnd() * width, rnd() * height) for _ in range(stars))
+    figures = "".join(_constellation(*p) for p in place)
+    if turn:
+        tx, ty = turn
+        reach = max(math.hypot(x - tx, y - ty) for x in (0, width) for y in (0, height))
+        for _ in range(round(stars * (2 * reach) ** 2 / (width * height))):     # as dense as inside the picture
+            x, y = tx + (2 * rnd() - 1) * reach, ty + (2 * rnd() - 1) * reach
+            if not (0 <= x <= width and 0 <= y <= height) and math.hypot(x - tx, y - ty) <= reach:
+                dots += dot(x, y)
+        dots, figures = f'<g class="cg-turn far">{dots}</g>', f'<g class="cg-turn">{figures}</g>'
     orbits = "" if not rings else f'<g fill="none" stroke="{RING}" stroke-width="1.5">' + "".join(
         f'<circle cx="{rings[0]}" cy="{rings[1]}" r="{r}" opacity="{.42 - .07 * i:.2f}"/>' for i, r in enumerate(rings[2])) + "</g>"
     return (f'<svg class="cg-sky {css}" viewBox="0 0 {width} {height}" preserveAspectRatio="xMidYMid slice" aria-hidden="true">'
-            f'{orbits}<g fill="{STAR}">{dots}{"".join(_constellation(*p) for p in place)}</g></svg>')
+            f'{orbits}<g fill="{STAR}">{dots}{figures}</g></svg>')
 
 
-def full_sky() -> str:
-    """For the login page and the pages that are not built yet: orbits around the logo, constellations around them."""
-    return sky_svg(1440, 780, FULL, stars=130, rings=(720, 360, [250, 350, 470, 610, 770]))
+def full_sky(moving: bool = False) -> str:
+    """For the login page (moving) and the pages that are not built yet: orbits around the logo, constellations around them."""
+    return sky_svg(1440, 780, FULL + (AROUND if moving else []), stars=130, rings=(*CENTRE, [250, 350, 470, 610, 770]),
+                   turn=CENTRE if moving else None)
 
 
 def strip_sky() -> str:

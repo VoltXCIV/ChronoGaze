@@ -1,4 +1,5 @@
 """The three-part workspace: its CSS, the starry sky and the owner's logo."""
+import math
 import re
 from pathlib import Path
 
@@ -97,3 +98,25 @@ def test_buttons_are_large_enough_to_touch_on_a_phone():
     chart = (root / "modules/chart/chart.html").read_text(encoding="utf-8").split("@media (max-width:700px)")[1]
     assert "min-height:40px" in chart
     assert f"@media (max-width:{theme.NARROW}px)" in (root / "modules/table/table.css").read_text(encoding="utf-8")
+
+
+def test_login_sky_turns_and_never_runs_empty():
+    """The constellations circle the logo; whatever the angle, some are in view and none touches the logo or the form."""
+    from shared import auth
+    moving, still = sky.full_sky(moving=True), sky.full_sky()
+    assert 'class="cg-turn"' in moving and "cg-turn" not in still          # the "coming soon" pages stay as they are
+    assert re.search(r"\.cg-turn[^{]*\{[^}]*animation:cg-turn \d+s linear infinite", auth.LOGIN_CSS)
+    assert re.search(r"prefers-reduced-motion:reduce\)[^@]*animation:none", auth.LOGIN_CSS)
+    (cx, cy), placed = sky.CENTRE, sky.FULL + sky.AROUND
+    assert {p[0] for p in placed} == set(sky.CONSTELLATIONS) and len(placed) == len(sky.CONSTELLATIONS)
+    for name, x, y, width in sky.AROUND:                                   # these start outside the picture
+        assert y + width / 2 < 0 or y - width / 2 > 780, name
+    for name, x, y, width in placed:                                       # the logo and the name reach 250 from the centre
+        assert math.hypot(x - cx, y - cy) - width / 2 > 250, name
+    for angle in range(0, 360, 5):
+        seen = 0
+        for _, x, y, _ in placed:
+            r, a = math.hypot(x - cx, y - cy), math.atan2(y - cy, x - cx) - math.radians(angle)
+            px, py = cx + r * math.cos(a), cy + r * math.sin(a)
+            seen += 0 < px < 1440 and 0 < py < 780
+        assert seen >= 3, angle
