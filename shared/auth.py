@@ -11,18 +11,18 @@ Security level: salted PBKDF2-SHA256 hashes, constant-time comparison, one
 generic error message, and a short lockout after repeated failures per
 username. The login lasts for the browser session (a page refresh logs out).
 
-Device lock (DEVICE_LOCKED accounts): a web page cannot read a device's MAC
+Device lock (a setting per account, whatever its role): a web page cannot read a device's MAC
 address, so each browser gets a random device token in a long-lived cookie
 instead. The first successful login of such an account binds it to that
 token (stored hashed in db/devices.json); later logins from a browser with a
-different token are refused. The admin can reset the binding in Release Token.
+different token are refused. The admin can reset the binding with Release token.
 
 Roles: every account is an Administrator, a VIP or a User (ROLES), kept in
-db/roles.json as {username: {"role": ...}}. A User may only log in from its first
-device (the device lock above); Administrator and VIP may use any device. Names the
-file does not list fall back to ADMINS (Administrator), DEVICE_LOCKED (User) or
-DEFAULT_ROLE. Administrator > Manage Account creates accounts, renames them (the role
-and device move along) and changes roles.
+db/roles.json as {username: {"role": ..., "device_locked": bool}}. An entry without
+"device_locked" (written before the lock was separate from the role) is locked when the
+role is User. Names the file does not list fall back to ADMINS (Administrator),
+DEVICE_LOCKED (User) or DEFAULT_ROLE. Administrator > Manage Account creates accounts,
+renames them (role, lock and device move along) and changes the role and the lock.
 """
 from __future__ import annotations
 
@@ -130,9 +130,12 @@ def role_of(username: str | None, path: Path | None = None) -> str:
 
 
 def roles_of(username: str | None, path: Path | None = None) -> dict:
-    """{"role", "admin": bool, "device_locked": bool} of an account (a User is device-locked)."""
+    """{"role", "admin": bool, "device_locked": bool} of an account. The lock is its own setting;
+    an account that has none yet is locked when it is a User."""
     role = role_of(username, path)
-    return {"role": role, "admin": role == ROLE_ADMIN, "device_locked": role == ROLE_USER}
+    entry = (_load_roles(path).get(username) if username else None) or {}
+    return {"role": role, "admin": role == ROLE_ADMIN,
+            "device_locked": bool(entry.get("device_locked", role == ROLE_USER))}
 
 
 def _save_roles(roles: dict, path: Path | None = None) -> None:
@@ -146,21 +149,36 @@ def admins(path: Path | None = None, users_path: Path | None = None) -> list[str
 
 
 def set_role(username: str, role: str, path: Path | None = None, users_path: Path | None = None) -> None:
-    """Give an account a role. Refuses an unknown role and taking the role away from the last
+    """Give an account a role; its device lock stays as it is. Refuses an unknown role and taking the role away from the last
     Administrator (ValueError with a message for the user)."""
     if role not in ROLES:
         raise ValueError(f"Role tidak dikenal: {role}")
     if role_of(username, path) == ROLE_ADMIN and role != ROLE_ADMIN \
             and admins(path, users_path) == [username]:
         raise ValueError("Ini Administrator terakhir: role-nya tidak bisa diturunkan.")
+    locked = roles_of(username, path)["device_locked"]
     roles = _load_roles(path)
-    roles[username] = {"role": role}
+    roles[username] = {"role": role, "device_locked": locked}
     _save_roles(roles, path)
 
 
+def set_device_lock(username: str, locked: bool, path: Path | None = None,
+                    devices_path: Path | None = None) -> None:
+    """Turn the account's 1-device lock on or off, for any role. A change forgets the
+    registered device, so after turning it on the next login registers one."""
+    now = roles_of(username, path)
+    if now["device_locked"] == bool(locked):
+        return
+    roles = _load_roles(path)
+    roles[username] = {"role": now["role"], "device_locked": bool(locked)}
+    _save_roles(roles, path)
+    reset_device(username, devices_path)
+
+
 def create_account(username: str, password: str, role: str, users_path: Path = USERS_PATH,
-                   roles_path: Path | None = None) -> str:
-    """New account with a hashed password and a role. Returns the username; raises ValueError
+                   roles_path: Path | None = None, device_locked: bool | None = None) -> str:
+    """New account with a hashed password, a role and the 1-device lock on or off (None:
+    on for a User only). Returns the username; raises ValueError
     with a message for the user when the name is empty, taken or the password too short."""
     name = username.strip()
     if not name:
@@ -175,7 +193,7 @@ def create_account(username: str, password: str, role: str, users_path: Path = U
         raise ValueError(f"Role tidak dikenal: {role}")
     add_user(name, password, users_path)
     roles = _load_roles(roles_path)
-    roles[name] = {"role": role}
+    roles[name] = {"role": role, "device_locked": role == ROLE_USER if device_locked is None else bool(device_locked)}
     _save_roles(roles, roles_path)
     return name
 
@@ -189,7 +207,7 @@ def is_device_locked(username: str) -> bool:
 
 
 def device_locked_users() -> list[str]:
-    """Accounts with the device lock (role User)."""
+    """Accounts with the device lock."""
     return sorted(u for u in load_users() if is_device_locked(u))
 
 
@@ -297,7 +315,7 @@ def add_user(username: str, password: str, path: Path = USERS_PATH) -> None:
 def update_account(old: str, new: str, password: str | None = None, users_path: Path = USERS_PATH,
                    devices_path: Path | None = None, roles_path: Path | None = None) -> str:
     """Rename `old` to `new` and/or set a new password (None or "" keeps it). The account's
-    roles and registered device move with a rename. Returns the new username; raises
+    role, device lock and registered device move with a rename. Returns the new username; raises
     ValueError with a message for the user when the change is not allowed."""
     new = new.strip()
     if not new:
@@ -316,12 +334,12 @@ def update_account(old: str, new: str, password: str | None = None, users_path: 
     users_path.parent.mkdir(parents=True, exist_ok=True)
     users_path.write_text(json.dumps(users, indent=2) + "\n", encoding="utf-8")
     if new != old:
-        role = role_of(old, roles_path)
+        kept = roles_of(old, roles_path)
         overrides = _load_roles(roles_path)
         overrides.pop(old, None)
         if old in ADMINS or old in DEVICE_LOCKED:
             overrides[old] = {"role": DEFAULT_ROLE}   # the old name must not get a default role back
-        overrides[new] = {"role": role}
+        overrides[new] = {"role": kept["role"], "device_locked": kept["device_locked"]}
         _save_roles(overrides, roles_path)
         devices = load_devices(devices_path)
         if old in devices:

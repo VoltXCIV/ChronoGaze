@@ -19,8 +19,8 @@ import streamlit.components.v1 as components
 
 from shared.activity_log import distinct as log_distinct, log_event, now_wib, read_log
 from shared.auth import (MIN_PASSWORD, ROLE_ADMIN, ROLE_USER, ROLE_VIP, ROLES, client_ip, create_account,
-                         is_admin, load_devices, load_users, logout, require_login, reset_device, role_of,
-                         set_role, update_account)
+                         is_admin, load_devices, load_users, logout, require_login, reset_device, role_of, roles_of,
+                         set_device_lock, set_role, update_account)
 from shared import astro_tested, universe
 from shared import combo_backtest, combo_search
 from shared.chart_focus import bar_spans, event_spans
@@ -1728,15 +1728,17 @@ def show_tg_backtest(res: dict, name: str, source: str, daily: bool = True) -> N
 
 
 ROLE_ICON = {ROLE_ADMIN: "🛡️", ROLE_VIP: "⭐", ROLE_USER: "👤"}
-ROLE_NOTE = {ROLE_ADMIN: "semua menu + Administrator", ROLE_VIP: "semua menu, device bebas",
-             ROLE_USER: "menu terbatas, 1 device"}
+ROLE_NOTE = {ROLE_ADMIN: "semua menu + Administrator", ROLE_VIP: "semua menu", ROLE_USER: "menu terbatas"}
+LOCK_LABEL = "🔒 Lock 1 device"
+LOCK_HELP = ("Berlaku untuk semua role. Akun hanya bisa login dari device pertama yang dipakai setelah lock "
+             "aktif. Bila tidak dicentang, device bebas.")
 
 
 @st.dialog("✏️ Edit akun", on_dismiss=lambda: st.session_state.pop("acct_edit", None))
 def edit_account_dialog(user: str) -> None:
     """Popup: change the account's username, password and/or role. Open while
     st.session_state["acct_edit"] names the account; closing clears it."""
-    old_role = role_of(user)
+    old_role, old_lock = role_of(user), roles_of(user)["device_locked"]
     with st.form("edit_account", border=False):
         new = st.text_input("Username", value=user)
         pw = st.text_input("Password baru", type="password", autocomplete="new-password",
@@ -1746,7 +1748,9 @@ def edit_account_dialog(user: str) -> None:
                             format_func=lambda r: f"{ROLE_ICON[r]} {r} — {ROLE_NOTE[r]}",
                             disabled=user == auth_user,
                             help="Role akun Anda sendiri tidak bisa diubah dari sini." if user == auth_user else None)
-        st.caption(f"Password minimal {MIN_PASSWORD} karakter. Role dan device terdaftar ikut pindah ke username baru.")
+        lock = st.checkbox(LOCK_LABEL, value=old_lock, help=LOCK_HELP)
+        st.caption(f"Password minimal {MIN_PASSWORD} karakter. Role, lock dan device terdaftar ikut pindah ke "
+                   "username baru. Mengubah lock melepas device yang terdaftar.")
         c = st.columns(2)
         save = c[0].form_submit_button("💾 Simpan", type="primary", width="stretch")
         cancel = c[1].form_submit_button("Batal", width="stretch")
@@ -1761,13 +1765,16 @@ def edit_account_dialog(user: str) -> None:
     try:
         if role != old_role:
             set_role(user, role)               # before a rename, so the role moves with it
+        if lock != old_lock:
+            set_device_lock(user, lock)
         new = update_account(user, new, pw or None)
     except ValueError as exc:
         st.error(str(exc))
         return
     st.session_state.pop("acct_edit", None)
     changed = (([f"username {user} → {new}"] if new != user else []) + (["password"] if pw else [])
-               + ([f"role {old_role} → {role}"] if role != old_role else []))
+               + ([f"role {old_role} → {role}"] if role != old_role else [])
+               + ([f"lock 1 device {'aktif' if lock else 'nonaktif'}"] if lock != old_lock else []))
     if not changed:
         st.rerun()
     log_activity("Edit akun", f"{user}: {', '.join(changed)}")
@@ -1785,7 +1792,8 @@ def create_account_dialog() -> None:
         pw2 = st.text_input("Ulangi password", type="password", autocomplete="new-password")
         role = st.selectbox("Role", ROLES, index=ROLES.index(ROLE_USER),
                             format_func=lambda r: f"{ROLE_ICON[r]} {r} — {ROLE_NOTE[r]}")
-        st.caption(f"Password minimal {MIN_PASSWORD} karakter. Akun User terkunci ke device pertama yang dipakai login.")
+        lock = st.checkbox(LOCK_LABEL, value=True, help=LOCK_HELP)
+        st.caption(f"Password minimal {MIN_PASSWORD} karakter.")
         c = st.columns(2)
         save = c[0].form_submit_button("➕ Buat akun", type="primary", width="stretch")
         cancel = c[1].form_submit_button("Batal", width="stretch")
@@ -1798,13 +1806,14 @@ def create_account_dialog() -> None:
         st.error("Password dan ulangannya tidak sama.")
         return
     try:
-        name = create_account(name, pw, role)
+        name = create_account(name, pw, role, device_locked=lock)
     except ValueError as exc:
         st.error(str(exc))
         return
     st.session_state.pop("acct_create", None)
-    log_activity("Create akun", f"{name} ({role})")
-    st.session_state["account_done"] = f"Akun **{name}** dibuat dengan role **{role}**."
+    device = "lock 1 device" if lock else "device bebas"
+    log_activity("Create akun", f"{name} ({role}, {device})")
+    st.session_state["account_done"] = f"Akun **{name}** dibuat dengan role **{role}**, {device}."
     st.rerun()
 
 
@@ -1821,8 +1830,8 @@ def _last(user: str, action: str) -> str:
 
 
 def render_manage_account() -> None:
-    """Administrator view: every account with its role, device token (User role) and an Edit popup
-    for username, password and role; plus Create account."""
+    """Administrator view: every account with its role, 1-device lock and an Edit popup
+    for username, password, role and lock; plus Create account."""
     if not is_admin(auth_user):
         st.error("Menu ini hanya untuk administrator.")
         return
@@ -1831,9 +1840,9 @@ def render_manage_account() -> None:
     top = st.columns([1.3, 4], vertical_alignment="center")
     top[0].button("➕ Create account", key="acct_create_btn", type="primary", width="stretch",
                   on_click=st.session_state.__setitem__, args=("acct_create", True))
-    top[1].caption("🛡️ **Administrator**: semua menu + Administrator · ⭐ **VIP**: semua menu, device bebas · "
-                   "👤 **User**: menu terbatas dan hanya device pertama. **Release token** melepas device User "
-                   "yang terdaftar, sehingga login berikutnya mendaftarkan device baru.")
+    top[1].caption("🛡️ **Administrator**: semua menu + Administrator · ⭐ **VIP**: semua menu · "
+                   "👤 **User**: menu terbatas. **Lock 1 device** diatur per akun lewat Edit, untuk role apa pun. "
+                   "**Release token** melepas device yang terdaftar, sehingga login berikutnya mendaftarkan device baru.")
     devices = load_devices()
     widths = [1.8, 1.8, 2.2, 1.6, 1.4, 1.0]
     h = st.columns(widths)
@@ -1846,17 +1855,18 @@ def render_manage_account() -> None:
             c[0].markdown(f"**{user}**" + ("  \n<small>akun Anda</small>" if user == auth_user else ""),
                           unsafe_allow_html=True)
             c[1].markdown(f"{ROLE_ICON[role]} {role}")
-            known = devices.get(user) if role == ROLE_USER else None
-            if role != ROLE_USER:
+            locked = roles_of(user)["device_locked"]
+            known = devices.get(user) if locked else None
+            if not locked:
                 c[2].markdown("<small>device bebas</small>", unsafe_allow_html=True)
             elif known:
                 c[2].markdown(f"🔒 Terkunci  \n<small>sejak {pd.Timestamp(known['since']):%d/%m/%y %H:%M:%S}</small>",
                               unsafe_allow_html=True)
             else:
-                c[2].markdown("⚪ Belum ada device  \n<small>login pertama mendaftarkannya</small>",
+                c[2].markdown("🔒 Lock aktif, belum ada device  \n<small>login pertama mendaftarkannya</small>",
                               unsafe_allow_html=True)
             c[3].markdown(f"<small>{_last(user, 'Login')}</small>", unsafe_allow_html=True)
-            if role == ROLE_USER:
+            if locked:
                 if st.session_state.get("release_confirm") == user:
                     c[4].button("✅ Ya, release", key=f"release_yes_{user}", type="primary", width="stretch",
                                 on_click=_release_token, args=(user,))
