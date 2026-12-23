@@ -7,7 +7,7 @@
     <div id="sunfg"></div>
     <div id="tgl"></div>
     <div id="legend"><button type="button" id="sym" aria-haspopup="dialog" aria-expanded="false" title="Change ticker"><span></span>
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button><i id="upl-tag" hidden>uploaded</i><span id="lg"></span></div>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button><i id="upl-tag" hidden></i><span id="lg"></span></div>
     <div id="pick" role="dialog" aria-label="Choose a ticker" hidden>
       <input id="q" type="text" placeholder="Search code or name" autocomplete="off" spellcheck="false"
              role="combobox" aria-expanded="true" aria-controls="res" aria-label="Search code or name">
@@ -124,7 +124,7 @@ __FONTS__
                    border-radius:4px; padding:2px 4px; font:inherit; }
   .ind-opt input:focus { outline:none; border-color:var(--accent); }
   .ind-opt.off { display:none; }
-  @media (max-width:560px) { #tfbar { gap:0; padding:1px; } #tfbar button { font-size:11px; padding:5px 4px; } #ind { width:44px; } #ind .h, .ind-row .nm, .ind-opt, #fold span { display:none; } }
+  @media (max-width:560px) { #tfbar { gap:0; padding:1px; } #tfbar button { font-size:11px; padding:5px 2px; min-width:22px; } #fold { margin-left:0; } #ind { width:44px; } #ind .h, .ind-row .nm, .ind-opt, #fold span { display:none; } }
 </style>
 <script src="__LWC_URL__"></script>
 <script>
@@ -675,7 +675,8 @@ if (logOn) rightScale.applyOptions({ mode: LightweightCharts.PriceScaleMode.Loga
 // (shared/timeframe.py). Intraday data also gets a button for its own timeframe.
 const placeTf = () => {
   const right = chart.priceScale('right').width() + 8, room = box.clientWidth - right - tfbar.offsetWidth - 24;
-  tfbar.style.right = right + 'px';
+  // never cut off at the left: on a very narrow chart the buttons reach over the price scale
+  tfbar.style.right = Math.max(2, Math.min(right, box.clientWidth - tfbar.offsetWidth - 4)) + 'px';
   // the legend wraps beside the buttons, or goes under them when the chart is narrow
   legend.style.maxWidth = (room > 230 ? room : box.clientWidth - right - 12) + 'px';
   legend.style.top = room > 230 ? '8px' : (tfbar.offsetHeight + 10) + 'px';
@@ -733,7 +734,8 @@ const sym = document.getElementById('sym'), pick = document.getElementById('pick
 const CATS = ['All', 'Stocks', 'Index', 'Commodities', 'Forex', 'Crypto'], MAX_ROWS = 50;
 let cat = 'All', hits = [], act = 0;
 sym.querySelector('span').textContent = data.title;
-document.getElementById('upl-tag').hidden = !data.uploaded;
+document.getElementById('upl-tag').hidden = !data.uploaded;      // the market the user chose for the file
+document.getElementById('upl-tag').textContent = 'uploaded · ' + data.uploaded;
 function searchTickers(text) {
   const s = text.trim().toLowerCase();
   const bare = c => c.replace(/^\^/, '');                    // "jkse" finds ^JKSE

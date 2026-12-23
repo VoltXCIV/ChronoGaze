@@ -1094,7 +1094,7 @@ function showPage(name){
     if(b.dataset.page===name) b.setAttribute('aria-current','page'); else b.removeAttribute('aria-current');
   });
   try{ localStorage.setItem('klangPage', name); }catch(e){}
-  if(location.hash.slice(1)!==name) history.replaceState(null,'','#'+name);
+  try{ if(location.hash.slice(1)!==name) history.replaceState(null,'','#'+name); }catch(e){}   // not allowed inside the app's frame
   if(name==='seeker' && !state.seekInit){ state.seekInit=true; runSeek(); }
   window.scrollTo(0,0);
 }

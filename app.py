@@ -636,7 +636,7 @@ def render_chart(df: pd.DataFrame, title: str) -> None:
     payload = json.dumps(
         {"candles": candles, "volumes": volumes, "title": title, "theme": TOKENS,
          "tickers": [[r["id"], r["name"], r["cat"]] for r in tickers()], "ticker": st.session_state["name"],
-         "uploaded": bool(st.session_state.get("uploaded")),
+         "uploaded": MARKETS[st.session_state["market"]] if st.session_state.get("uploaded") else "",
          "swings": swings, "mother": mother.nonzero()[0].tolist(), "denoiseMax": DENOISE_MAX,
          "moonSeries": moon_series, "moonMarkers": moon_markers,
          "sunSegs": sun_segs, "sunInfo": sun_info, "btNext": backtest_next_marks(st.session_state["name"]) if is_daily(df) else [], "btNextMin": bt_next_min(),

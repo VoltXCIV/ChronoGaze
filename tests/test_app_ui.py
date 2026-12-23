@@ -251,3 +251,9 @@ def test_choosing_a_ticker_ends_the_upload(app):
     at = send(at, "LOAD:BBCA")
     assert loaded(at) == ("BBCA", "ihsg") and not at.session_state["uploaded"]
 
+
+
+def test_chart_label_tells_the_market_of_an_uploaded_file(app):
+    at = upload(app().run(), "MY.csv", price_csv(), "global")
+    page = next(e.proto.srcdoc for e in at.get("iframe") if "ChronoGaze main chart" in e.proto.srcdoc)
+    assert '"uploaded": "Global"' in page
