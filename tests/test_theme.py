@@ -59,5 +59,5 @@ def test_chart_has_no_colors_of_its_own():
     html = (ROOT / "modules" / "chart" / "chart.html").read_text(encoding="utf-8")
     assert "__THEME__" in html
     assert set(re.findall(r"#[0-9a-fA-F]{6}\b", html)) <= {"#c77dff", "#2196f3"}
-    used = set(re.findall(r"var\(--([\w-]+)\)", html)) - {"hover"}
+    used = set(re.findall(r"var\(--([\w-]+)\)", html)) - {"bar"}      # a height
     assert [u for u in used if f"--{u}:" not in CSS_VARS] == []

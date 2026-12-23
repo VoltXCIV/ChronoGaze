@@ -2,9 +2,9 @@
 
 Run:  streamlit run app.py
 
-Sidebar "Load Data" menu picks a CSV (from the data/ folder or an upload)
-and shows it as an interactive candlestick chart drawn with TradingView's
-open-source Lightweight Charts library.
+Shows a price file from data/ (chosen from the ticker label on the chart) as an
+interactive candlestick chart drawn with TradingView's open-source Lightweight
+Charts library, with the Time Geometry and Astronomy tools below it.
 """
 import json
 from contextlib import contextmanager
@@ -51,6 +51,7 @@ from shared.tag_db import load_db_files
 from shared.trend_update import (RETRY_MINUTES as TREND_RETRY, SCHEDULE as TREND_SCHEDULE,
                                  progress as trend_progress, read_trends as read_tag_trends,
                                  update_trends as trend_update_run)
+from shared.tickers import DEFAULT_TICKER, find_ticker, ticker_list
 from shared.version import version_label
 from shared.theme import APP_CSS, CSS_VARS, FONT_LINK, RAISED, TOKENS, page_css
 from shared.swing_detector import (TAG_SWING_HIGH, TAG_SWING_LOW, denoised_swings, mother_candle_mask,
@@ -264,27 +265,22 @@ TG_LAST_N = 10
 MARKETS = {"ihsg": "IHSG", "global": "Global"}
 
 
-def load_buttons() -> str | None:
-    """Two load buttons; return the market of the one clicked, else None."""
-    if st.button("🇮🇩 Load Saham IHSG", type="primary", use_container_width=True,
-                 help="Emiten BEI. Time Geometry memakai kalender IHSG (libur BEI dilewati)."):
-        return "ihsg"
-    if st.button("🌐 Load Komoditas Global", use_container_width=True,
-                 help="Emas, forex, crypto, saham luar. Time Geometry memakai aturan Global."):
-        return "global"
-    return None
-
-
 # Denoised Swing: the user picks how many candles are merged into one, 1..DENOISE_MAX.
 # Every choice is computed up front so the chart can switch without a rerun.
 DENOISE_MAX = 30
 
 
 def swing_sets(df: pd.DataFrame) -> dict[int, list[tuple[int, str]]]:
-    """Denoised swings for every period; period 1 is the regular Swing indicator."""
+    """Denoised swings for every period; period 1 is the regular Swing indicator. Kept for the data on the chart:
+    every click draws the page again and needs them two or three times."""
+    kept = st.session_state.get("swing_sets")
+    if kept and kept[0] is df:
+        return kept[1]
     high = df["High"].to_numpy(dtype=float)
     low = df["Low"].to_numpy(dtype=float)
-    return {p: denoised_swings(high, low, p) for p in range(1, DENOISE_MAX + 1)}
+    sets = {p: denoised_swings(high, low, p) for p in range(1, DENOISE_MAX + 1)}
+    st.session_state["swing_sets"] = (df, sets)
+    return sets
 
 
 def time_geometry_payload(df: pd.DataFrame, name: str, market: str, last_n: int) -> dict:
@@ -637,6 +633,8 @@ def render_chart(df: pd.DataFrame, title: str) -> None:
     sun_segs, sun_info = sun_sign_records(df, tf or "D", weekend)
     payload = json.dumps(
         {"candles": candles, "volumes": volumes, "title": title, "theme": TOKENS,
+         "tickers": [[r["id"], r["name"], r["cat"]] for r in tickers()], "ticker": st.session_state["name"],
+         "uploaded": bool(st.session_state.get("uploaded")),
          "swings": swings, "mother": mother.nonzero()[0].tolist(), "denoiseMax": DENOISE_MAX,
          "moonSeries": moon_series, "moonMarkers": moon_markers,
          "sunSegs": sun_segs, "sunInfo": sun_info, "btNext": backtest_next_marks(st.session_state["name"]) if is_daily(df) else [], "btNextMin": bt_next_min(),
@@ -2612,19 +2610,20 @@ if is_admin(auth_user):
 CHARTLESS_VIEWS = ADMIN_VIEWS | COMING_SOON      # pages that are not about the loaded ticker
 
 
-def update_message(name: str, res) -> tuple[str, str]:
-    """(level, text) shown under the Load menu after a price update."""
-    if res.status == "updated":
-        level, text = "success", f"🔄 **{name}** ({res.symbol}): {res.message}."
-    elif res.status == "up_to_date":
-        level, text = "info", f"🔄 **{name}** ({res.symbol}): {res.message} (terakhir {res.last_after})."
-    elif res.status == "skipped":
-        level, text = "info", f"🔄 **{name}** tidak di-update: {res.message}."
-    else:
-        level, text = "warning", f"🔄 **{name}** tidak di-update: {res.message}. Data lama yang dipakai."
-    if res.warnings:
-        level, text = "warning", text + " ⚠️ " + " ".join(res.warnings)
-    return level, text
+def update_prices(row: dict) -> None:
+    """Bring a price file up to date from TradingView. Any problem leaves the saved file as it is and becomes a
+    short message on the page."""
+    name = row["id"]
+    try:
+        res = update_price_file(DATA_DIR / row["file"], symbol=ticker_symbols(tag_db_mtime()).get(row["file"]))
+        problem, warnings = "" if res.status in ("updated", "up_to_date") else res.message or res.status, res.warnings
+    except Exception as exc:
+        problem, warnings = str(exc) or type(exc).__name__, []
+    if problem:
+        log_activity("Update harga gagal", f"{name}: {problem}")
+        st.session_state["notice"] = f"Couldn't update the prices of {name}. Showing the saved data."
+    elif warnings:
+        st.session_state["notice"] = f"{name}: " + " ".join(warnings)
 
 
 LOADER_HTML = """<style>
@@ -2823,80 +2822,56 @@ def ticker_symbols(mtime: float) -> dict[str, str]:
         return {}
 
 
-# File picked when the Load Data menu opens: IDX Composite.
-DEFAULT_FILE = "^JKSE"
-# Clicking the file picker empties its search text so a new code can be typed at once. Leaving without
-# a pick shows the previous file again. (Cleared with select + delete, so Streamlit sees a normal edit.)
-CLEAR_SEARCH_JS = """<script>
-const doc = window.parent.document;
-if (!doc.cgClearSearch) {
-  doc.cgClearSearch = true;
-  doc.addEventListener('pointerdown', e => {
-    const box = e.target.closest && e.target.closest('.st-key-file_pick');
-    if (!box) return;
-    setTimeout(() => {
-      const i = box.querySelector('input');
-      if (!i || !i.value || doc.activeElement !== i) return;
-      i.select();
-      doc.execCommand('delete');
-    }, 50);
-  }, true);
-}
-</script>"""
+@st.cache_data
+def _tickers(files: tuple[str, ...], mtime: float) -> list[dict]:
+    if not mtime:
+        return ticker_list(list(files), [], set(), [])
+    return ticker_list(list(files), load_db_files(), {s["code"] for s in load_idx_tags()}, instruments.load_other_tag())
 
 
-def load_data_menu() -> None:
-    """Folder/upload picker and the two load buttons. On success the app reruns
-    so the (then collapsed) menu and the chart show the new data."""
-    source = st.radio("Sumber CSV", ["Folder data/", "Upload file"], horizontal=True)
-    chosen = None
-    if source == "Folder data/":
-        files = sorted(DATA_DIR.glob("*.csv")) if DATA_DIR.exists() else []
-        if files:
-            names = ticker_names(tag_db_mtime())
-            default = next((i for i, f in enumerate(files) if f.stem == DEFAULT_FILE), 0)
-            pick = st.selectbox("Pilih file", files, index=default, placeholder="Cari kode atau nama ticker",
-                                key="file_pick",
-                                format_func=lambda p: f"{p.stem} - {names[p.name]}" if names.get(p.name) else p.name)
-            components.html(CLEAR_SEARCH_JS, height=0)
-            auto_update = st.checkbox("🔄 Update harga terbaru saat Load", value=True, key="auto_update",
-                                      help="Dari TradingView. Bar terakhir di file diganti, lalu bar yang lebih "
-                                           "baru ditambahkan. Baris lama tidak diubah.")
-            market = load_buttons()
-            if market:
-                loader = show_loader(f"Memuat {pick.stem}…")
-                st.session_state.pop("update_msg", None)
-                if auto_update:
-                    res = update_price_file(pick, symbol=ticker_symbols(tag_db_mtime()).get(pick.name))
-                    st.session_state["update_msg"] = update_message(pick.stem, res)
-                chosen = (pick.stem, pick.read_bytes(), market)
-        else:
-            st.info(f"Belum ada file .csv di folder:\n\n`{DATA_DIR}`")
-    else:
-        up = st.file_uploader("Pilih file CSV", type=["csv"])
-        if up is not None:
-            market = load_buttons()
-            if market:
-                loader = show_loader(f"Memuat {Path(up.name).stem}…")
-                chosen = (Path(up.name).stem, up.getvalue(), market)
-    st.caption("Kolom: Date, Open, High, Low, Close (Volume opsional).")
+def tickers() -> list[dict]:
+    """Every ticker the chart can open (shared/tickers.py)."""
+    files = sorted(p.name for p in DATA_DIR.glob("*.csv")) if DATA_DIR.exists() else []
+    return _tickers(tuple(files), tag_db_mtime())
 
-    if chosen is None:
-        return
-    name, content, market = chosen
+
+def load_prices(source, name: str, market: str, action: str) -> bool:
+    """Read a price CSV (a path or its bytes) and make it the data of the chart and every calculation. False, with
+    the reason in "error", when it cannot be read; the data shown before then stays."""
     try:
-        tagged = tag_bars(load_ohlc_csv(content))
+        tagged = tag_bars(load_ohlc_csv(source))
         CACHE_DIR.mkdir(exist_ok=True)
         tagged.to_csv(CACHE_DIR / f"{name}_tags.csv", index=False)
     except Exception as exc:  # show the reason instead of crashing the app
-        st.session_state["error"] = f"Gagal load **{name}**: {exc}"
+        st.session_state["error"] = f"Couldn't open {name}: {exc}"
         log_activity("Load data gagal", f"{name}: {exc}")
-        loader.empty()
-        return
+        return False
     show_loaded(tagged, name, market)
     st.session_state.pop("error", None)
-    log_activity("Load data", f"{name} · {MARKETS[market]}")
-    st.rerun()
+    st.session_state["uploaded"] = False
+    log_activity(action, f"{name} · {MARKETS[market]}")
+    return True
+
+
+def load_ticker(row: dict, market: str | None = None, action: str = "Load data", update: bool = True) -> bool:
+    """Open a row of tickers() with its newest prices. `market`: the user's choice for a file without one."""
+    loader = show_loader(f"Loading {row['id']}…")
+    try:
+        if update:
+            update_prices(row)
+        return load_prices(DATA_DIR / row["file"], row["id"], market or row["market"], action)
+    finally:
+        loader.empty()
+
+
+def choose_ticker(row: dict | None) -> None:
+    """The user picked a ticker; one whose market is not known opens the market question first."""
+    if row is None:
+        return
+    if row["market"] is None:
+        st.session_state["dialog"] = ("market", row["id"])
+    else:
+        load_ticker(row)
 
 
 NAV_CSS = f"""<style>
@@ -2945,12 +2920,20 @@ def nav_tree() -> tuple[str, str, str]:
     return views[sel][0], sel, views[sel][1]
 
 
-def open_stock_from_calendar() -> None:
-    """Callback of the hidden bridge input. A click on an Emiten chip in the Aspect
-    Calendar writes "CODE|nonce" into it: download that stock's full daily history
-    from TradingView (an existing file is updated), load it as the chart data, open Astronomy · Backtest and run it."""
+def on_bridge() -> None:
+    """Callback of the hidden bridge input, into which the chart and the Calendar write "message|nonce":
+    LOAD:<ticker> and UPLOAD (the chart's ticker label), TF:<timeframe> and BTMIN:<percent> (chart), or a stock code
+    (an Emiten chip in the Calendar: download that stock's full daily history or update it, load it and open
+    Event Backtest). Anything else is ignored."""
     import re
-    code = str(st.session_state.get("cg_bridge_in", "")).split("|")[0].strip().upper()
+    message = str(st.session_state.get("cg_bridge_in", "")).split("|")[0].strip()
+    if message == "UPLOAD":
+        st.session_state["dialog"] = "upload"
+        return
+    if message.startswith("LOAD:"):
+        choose_ticker(find_ticker(tickers(), message[5:]))
+        return
+    code = message.upper()
     # the chart's "Event Backtest" % input sends "BTMIN:65|nonce"
     if m := re.fullmatch(r"BTMIN:(\d+(?:\.\d+)?)", code):
         st.session_state["bt_next_min"] = min(100.0, max(0.0, float(m[1])))
@@ -2971,26 +2954,20 @@ def open_stock_from_calendar() -> None:
     if not view_allowed("calendar"):   # the Calendar is not open to this account
         log_activity("Akses ditolak", f"Calendar → {code}")
         return
-    loader = show_loader(f"Mengambil {code} dari TradingView…")
-    try:
-        path = DATA_DIR / f"{code}.csv"
-        if path.exists():
-            st.session_state["update_msg"] = update_message(code, update_price_file(path))
-        else:
+    path = DATA_DIR / f"{code}.csv"
+    new = not path.exists()
+    if new:
+        loader = show_loader(f"Downloading {code} from TradingView…")
+        try:
             from shared.db_update import save_tv_history
             save_tv_history(f"IDX:{code}", path)
-        tagged = tag_bars(load_ohlc_csv(path))
-        CACHE_DIR.mkdir(exist_ok=True)
-        tagged.to_csv(CACHE_DIR / f"{path.stem}_tags.csv", index=False)
-        show_loaded(tagged, path.stem, "ihsg")
-    except Exception as exc:
-        st.session_state["error"] = f"Gagal mengambil **{code}** dari TradingView: {exc}"
-        return
-    finally:
-        loader.empty()
-    log_activity("Load dari Calendar", f"{path.stem} · IHSG")
-    st.session_state["nav_sel"] = "backtest"
-    st.session_state.pop("error", None)
+        except Exception as exc:
+            st.session_state["error"] = f"Couldn't download {code} from TradingView: {exc}"
+            return
+        finally:
+            loader.empty()
+    if load_ticker({"id": code, "file": path.name, "market": "ihsg"}, action="Load dari Calendar", update=not new):
+        st.session_state["nav_sel"] = "backtest"
 
 
 BRIDGE_CSS = "<style>.st-key-cg_bridge { display:none !important; }</style>"
@@ -3004,32 +2981,19 @@ if "df" in st.session_state and "market" not in st.session_state:
 with st.container(key="cg_busy"):
     st.markdown(BUSY_HTML, unsafe_allow_html=True)
 
+# First page after signing in: IDX Composite. Once per session, so a failure is not tried again on every click.
+if "df" not in st.session_state and not st.session_state.get("first_load"):
+    st.session_state["first_load"] = True
+    choose_ticker(find_ticker(tickers(), DEFAULT_TICKER))
+
 with st.sidebar:
     st.markdown(BRIDGE_CSS, unsafe_allow_html=True)
     lc, rc = st.columns([3, 2], vertical_alignment="center")
     lc.caption(f"👤 {auth_user}")
     rc.button("Logout", key="logout", on_click=logout, type="tertiary")
     with st.container(key="cg_bridge"):
-        st.text_input("bridge", key="cg_bridge_in", on_change=open_stock_from_calendar,
+        st.text_input("bridge", key="cg_bridge_in", on_change=on_bridge,
                       label_visibility="collapsed")
-    loaded = "df" in st.session_state
-    with st.expander("📂 Load Data", expanded=not loaded):
-        load_data_menu()
-
-    if "error" in st.session_state:
-        st.error(st.session_state["error"])
-    if "update_msg" in st.session_state:
-        level, text = st.session_state["update_msg"]
-        getattr(st, level)(text)
-
-    if loaded:
-        df = st.session_state["df"]
-        counts = df["Tag"].value_counts()
-        st.markdown(f"**{chart_name()}** · {MARKETS[st.session_state['market']]}")
-        st.caption(f"{idn(len(df), '{:,}')} bar · {df['Date'].iloc[0]:%d/%m/%y} → {df['Date'].iloc[-1]:%d/%m/%y}  \n"
-                   f"^ {counts.get(TAG_SWING_HIGH, 0)} swing high · v {counts.get(TAG_SWING_LOW, 0)} swing low")
-
-    st.divider()
     nav, nav_view, nav_view_label = nav_tree()
     st.caption(f"ChronoGaze {version_label()}")
 
@@ -3040,19 +3004,26 @@ if st.session_state.get("logged_view") != nav_view:   # one row per menu change,
 # ---------------------------------------------------------------- main
 focus_sent = False   # set when a backtest report told the chart what to highlight
 show_chart = nav_view not in CHARTLESS_VIEWS
+if "error" in st.session_state:
+    st.error(st.session_state["error"])
+if notice := st.session_state.pop("notice", None):
+    st.toast(notice, icon="⚠️", duration="long")
 if not show_chart:
     pass
 elif "df" not in st.session_state:
     st.title("ChronoGaze")
-    st.write("Buka **📂 Load Data** di sidebar kiri, pilih file CSV, lalu klik "
-             "**Load Saham IHSG** untuk emiten BEI atau **Load Komoditas Global** untuk emas, forex, crypto.")
+    st.write("Choose a ticker to start.")
+    st.selectbox("Ticker", tickers(), index=None, key="first_pick", placeholder="Search code or name",
+                 format_func=lambda r: f"{r['id']} · {r['name']}" if r["name"] else r["id"],
+                 on_change=lambda: choose_ticker(st.session_state["first_pick"]))
 else:
     if ("raw_df" in st.session_state and st.session_state.get("holidays_seen") != holidays_version()
             and has_bei_holidays(st.session_state["name"], st.session_state["market"])):
         # the administrator changed the BEI holidays: chart and calculations start again without them
         show_loaded(st.session_state["raw_df"], st.session_state["name"], st.session_state["market"])
     df = st.session_state["df"]
-    render_chart(df, chart_name())
+    with st.container(key="cg_chart"):
+        render_chart(df, chart_name())
     if note := st.session_state.get("tf_note"):
         st.caption(note)
     if not (nav == NAV_TIME_GEOMETRY and nav_view == "tg") and view_allowed("tg"):
