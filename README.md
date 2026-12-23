@@ -53,7 +53,7 @@ height. Below 1000 px wide everything is one column.
 - `shared/workspace.py` — the grid, menu and status line; `shared/theme.py` — colours (palette J) and the style of the HTML pages;
   `shared/parts.py` — headings, tabs, figures and notes inside the panels.
 - `shared/table.py` with `modules/table/` — the table with sorting, row choice and CSV used by all pages.
-- `modules/chart/chart.html` — the chart; `modules/time_geometry/index.html` — Vibrational Dates;
+- `modules/chart/chart.html` — the chart (`oscillators.js`: Stochastic and Stoch RSI under the candles; `reversal.js`: the backtest of their reversal signals); `modules/time_geometry/index.html` — Vibrational Dates;
   `modules/astronomy/index.html` — Calendar, Aspect Seeker, Retrograde and Sky Calculator.
 - All text of the app is English. Log rows keep their stored Indonesian names; `shared/english.py` translates them for display.
 

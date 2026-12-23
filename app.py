@@ -254,6 +254,7 @@ LWC_URL = "https://unpkg.com/lightweight-charts@4.2.0/dist/lightweight-charts.st
 CHART_HEIGHT = 640
 CHART_PAGE = ROOT / "modules" / "chart" / "chart.html"
 CHART_LINES = ROOT / "modules" / "chart" / "lines.js"
+CHART_OSC = [ROOT / "modules" / "chart" / f for f in ("reversal.js", "oscillators.js")]
 
 st.set_page_config(page_title="ChronoGaze", page_icon=str(ROOT / "assets" / "logo-icon.png"), layout="wide")
 st.markdown(APP_CSS, unsafe_allow_html=True)
@@ -569,6 +570,7 @@ def render_chart(df: pd.DataFrame, title: str) -> None:
     html = (CHART_PAGE.read_text(encoding="utf-8")
             .replace("__PAYLOAD__", payload)
             .replace("__LINES__", CHART_LINES.read_text(encoding="utf-8"))
+            .replace("__OSCILLATORS__", "\n".join(f.read_text(encoding="utf-8") for f in CHART_OSC))
             .replace("__FONTS__", FONT_LINK)
             .replace("__THEME__", CSS_VARS)
             .replace("__LWC_URL__", LWC_URL))

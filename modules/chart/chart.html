@@ -1,4 +1,4 @@
-<!-- ChronoGaze main chart. app.py fills in __PAYLOAD__, __LWC_URL__, __LINES__ (lines.js), __FONTS__ and __THEME__.
+<!-- ChronoGaze main chart. app.py fills in __PAYLOAD__, __LWC_URL__, __LINES__ (lines.js), __OSCILLATORS__ (reversal.js, oscillators.js), __FONTS__ and __THEME__.
      The page gives the frame its height (--ch); this file changes it when the user drags the grip or hides the chart. -->
 <div id="wrap">
   <header id="head">
@@ -16,6 +16,7 @@
     <div id="cur"></div>
     <div id="chart"></div>
     <div id="tgl"></div>
+    <div id="oscs"></div>
     <div id="lanes"></div>
     <div id="legend"></div>
     <button type="button" class="jump" id="prev" hidden></button>
@@ -28,6 +29,7 @@
     <div id="tip" role="tooltip" hidden></div>
   </div>
   <div id="grip" role="separator" aria-orientation="horizontal" tabindex="0" aria-label="Height of the chart" title="Drag to resize the chart; double-click for the normal height"></div>
+  <div id="oset" role="dialog" aria-label="Oscillator settings" hidden></div>
   <div id="pick" role="dialog" aria-label="Choose a ticker" hidden>
     <input id="q" type="text" placeholder="Search code or name" autocomplete="off" spellcheck="false"
            role="combobox" aria-expanded="true" aria-controls="res" aria-label="Search code or name">
@@ -84,6 +86,10 @@ __FONTS__
   #tgl .ln.ev { border-left:1.25px dotted var(--event); }
   #tgl .lb { position:absolute; padding:0 4px; font-size:12px; line-height:16px; font-weight:600; white-space:nowrap; color:var(--accent2); background:var(--panel); }
   #tgl .lb.one { color:var(--accent); } #tgl .lb.ev { color:var(--event); font-size:11.5px; }
+  #oscs { position:absolute; left:0; right:0; z-index:3; pointer-events:none; background:var(--bg); }
+  .osc { position:relative; border-top:1px solid var(--line); box-sizing:border-box; overflow:hidden; }
+  .osc canvas { position:absolute; inset:0; width:100%; height:100%; }
+  .osc div { position:absolute; left:4px; top:2px; padding:0 5px; border-radius:4px; background:color-mix(in srgb, var(--bg) 82%, transparent); font-size:11.5px; font-variant-numeric:tabular-nums; white-space:nowrap; }
   #lanes { position:absolute; left:0; right:0; z-index:3; pointer-events:none; background:var(--bg); }
   .lane { position:relative; height:19px; border-top:1px solid var(--thin); box-sizing:border-box; }
   .lane > .in { position:absolute; left:0; top:0; bottom:0; overflow:hidden; }
@@ -115,6 +121,22 @@ __FONTS__
           background:linear-gradient(var(--line), var(--line)) center/44px 2px no-repeat; }
   #grip:hover { background-color:var(--hover); }
   .folded :is(#inds, #box, #grip) { visibility:hidden; }
+  #oset { position:absolute; z-index:8; width:400px; max-width:calc(100% - 16px); box-sizing:border-box; overflow-y:auto; padding:10px 12px 12px;
+          background:var(--card); border:1px solid var(--line); border-radius:8px; box-shadow:0 10px 30px rgba(0,0,0,.5); font-variant-numeric:tabular-nums; }
+  #oset header { display:flex; align-items:center; justify-content:space-between; font-size:14px; font-weight:600; }
+  #oset .x { width:26px; height:26px; margin-right:-6px; border-radius:4px; color:var(--muted); font-size:17px; line-height:1; } #oset .x:hover { background:var(--hover); color:var(--ink); }
+  #oset label { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:3px 0; color:var(--muted); }
+  #oset :is(input[type="number"], select) { height:27px; box-sizing:border-box; padding:0 4px 0 7px; background:var(--bg); border:1px solid var(--line); border-radius:4px; color:var(--ink); font:inherit; color-scheme:dark; }
+  #oset input[type="number"] { width:70px; }
+  #oset input[type="checkbox"] { width:16px; height:16px; margin:0; accent-color:var(--accent); }
+  #oset .two { display:grid; grid-template-columns:1fr 1fr; gap:0 20px; }
+  #oset .own { margin:6px 0 0; color:var(--muted); font-size:12px; } #oset .own button { padding:2px 0; color:var(--accent2); font-weight:600; }
+  #oset .bt { margin-top:10px; padding-top:9px; border-top:1px solid var(--line); }
+  #oset .run { width:100%; margin-top:7px; padding:7px; border-radius:5px; background:var(--accent); color:var(--on_accent); font-weight:600; } #oset .run:disabled { opacity:.6; cursor:default; }
+  #oset p { margin:9px 0 6px; } #oset p b { font-weight:600; }
+  #oset table { width:100%; border-collapse:collapse; font-size:12px; } #oset th { padding:3px 4px; text-align:right; white-space:nowrap; color:var(--muted); font-weight:400; vertical-align:bottom; }
+  #oset td { padding:4px; text-align:right; border-top:1px solid var(--thin); white-space:nowrap; } #oset :is(th, td):first-child { padding-left:0; text-align:left; white-space:normal; }
+  #oset td button { padding:3px 8px; border:1px solid var(--line); border-radius:4px; color:var(--accent2); font-weight:600; } #oset td button:hover { background:var(--hover); }
   #pick { position:absolute; left:8px; top:40px; z-index:9; width:400px; max-width:calc(100% - 16px); max-height:calc(100% - 48px); box-sizing:border-box;
           display:flex; flex-direction:column; background:var(--bg); border:1px solid var(--line); border-radius:8px; box-shadow:0 10px 30px rgba(0,0,0,.5); overflow:hidden; }
   #q { margin:10px 10px 8px; padding:8px 10px; background:var(--card); border:1px solid var(--line); border-radius:6px; font-size:14px; }
@@ -134,12 +156,13 @@ __FONTS__
   @media (max-width:860px) { #nm { display:none; } }
   @media (max-width:700px) { #head { flex-wrap:wrap; padding:6px 8px 3px; } #px { margin-right:auto; } #tfbar { order:9; margin:0; width:100%; } #tfbar button { flex:1; padding:5px 2px; }
     .q { padding:4px 5px; } #pick { top:46px; max-height:calc(100% - 54px); } #legend { font-size:11.5px; }
-    :is(#sym, .q, #tfbar button, .in1 button, #cats button) { min-height:40px; } .in1 input { height:30px; font-size:13px; } #scalebar button { min-height:30px; min-width:30px; }
+    :is(#sym, .q, #tfbar button, .in1 button, #cats button, #oset :is(button, select, input[type="number"], label)) { min-height:40px; } #oset .x { width:40px; } .in1 input { height:30px; font-size:13px; } #scalebar button { min-height:30px; min-width:30px; }
     #head { padding:2px 8px 3px; gap:0 8px; } #sym i { display:none; } #res .row { padding:10px 8px; } #grip { height:16px; } }
 </style>
 <script src="__LWC_URL__"></script>
 <script>
 __LINES__
+__OSCILLATORS__
 const data = __PAYLOAD__;
 const THEME = data.theme;                           // shared/theme.py
 const $ = id => document.getElementById(id);
@@ -204,6 +227,12 @@ const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;',
 const wib = s => s ? `${s.slice(8, 10)}/${s.slice(5, 7)}/${s.slice(2, 4)} ${s.slice(11, 16)}` : '…';   // 'YYYY-MM-DD HH:MM:SS'
 const plotW = () => el.clientWidth - chart.priceScale('right').width();
 const plotH = () => el.clientHeight - ts.height();             // above the dates, the lanes included
+
+const store = {
+  get: k => { try { return localStorage.getItem(k); } catch (e) { return null; } },
+  set: (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} },
+  del: k => { try { localStorage.removeItem(k); } catch (e) {} },
+};
 
 // ---------------- vertical lines: Top 5 and next events ----------------
 // Vibrational Dates saves its Top 5 to localStorage ('cg.tg.top5'): #1 is a gold line, the other four are teal.
@@ -452,7 +481,7 @@ function sendBridge(msg) {
 const LANE = 19;
 let sunOn = true, moonOn = true, laneFrame = 0;
 const laneList = () => [sunOn && data.sunSegs.length && 'sun', moonOn && data.moonMarkers.length && 'moon', btOn && btNext.length && 'evt'].filter(Boolean);
-const lanesH = () => laneList().length * LANE;
+const lanesH = () => laneList().length * LANE + oscH() * oscList().length;   // the oscillator panels stand on the lanes
 const moonAt = data.moonMarkers.map(m => ({ i: barIndex(m.time), full: m.id.startsWith('FULL'), at: m.id.split('|')[1] }));
 const todayBar = data.candles.length - 1;
 function drawLanes() {
@@ -460,7 +489,8 @@ function drawLanes() {
   const pw = plotW(), r = ts.getVisibleLogicalRange(), list = laneList();
   lanes.style.bottom = ts.height() + 'px';
   scalebar.style.right = (el.clientWidth - pw + 6) + 'px';
-  scalebar.style.bottom = (ts.height() + list.length * LANE + 4) + 'px';
+  scalebar.style.bottom = (ts.height() + lanesH() + 4) + 'px';
+  drawOscs();
   if (!r) return;
   const half = ts.options().barSpacing / 2, X = i => ts.logicalToCoordinate(i);
   const body = { sun: () => data.sunSegs.map((s, k) => {
@@ -494,10 +524,126 @@ function drawLanes() {
   lanes.innerHTML = list.map(k => `<div class="lane"><div class="in" style="width:${pw}px">${body[k]()}</div><small style="width:${el.clientWidth - pw}px">${name[k]}</small></div>`).join('');
 }
 const redrawLanes = () => { if (!laneFrame) laneFrame = requestAnimationFrame(drawLanes); };
+
+// ---------------- oscillator panels between the candles and the lanes ----------------
+// Each entry of OSC (oscillators.js) gets a panel of its own while it is on. The mouse goes through to the chart, so
+// scrolling and zooming work here too.
+const oscKey = (id, own) => `cg.osc.${id}${own ? '@' + data.title : ''}`, studies = {};
+function loadOsc(id) {
+  const own = store.get(oscKey(id, true));
+  OSC[id].own = own !== null; OSC[id].v = null;
+  OSC[id].set = readOsc(own || store.get(oscKey(id, false)), OSC[id].def);
+}
+Object.keys(OSC).forEach(loadOsc);
+// The other half of a divergence: the line between the two lows or highs of the price, drawn by the chart itself so that it
+// follows every zoom, the % and Log scales and the dragged price axis.
+const divLines = {
+  redraw() {}, attached(p) { this.redraw = p.requestUpdate; }, updateAllViews() {},
+  paneViews: () => [{ zOrder: () => 'top', renderer: () => ({ draw: target => target.useMediaCoordinateSpace(({ context: c }) => {
+    const r = ts.getVisibleLogicalRange(), y = v => candle.priceToCoordinate(pctBase ? v * 100 / pctBase : v);
+    if (!r) return;
+    c.strokeStyle = THEME.ink; c.lineWidth = 1.6;
+    for (const o of oscList()) { oscValues(o); for (const { i, dir, info } of o.marks) {
+      if (!info || i < r.from || info.p[0] > r.to) continue;
+      const [a, b] = info.p, side = dir === 1 ? 'low' : 'high';
+      c.beginPath(); c.moveTo(ts.logicalToCoordinate(a), y(data.candles[a][side])); c.lineTo(ts.logicalToCoordinate(b), y(data.candles[b][side])); c.stroke();
+    } }
+  }) }) }],
+};
+candle.attachPrimitive(divLines);
+const oscsEl = $('oscs');
+let pctBase;                                          // Open that reads 0% on the axis; undefined until the first applyPct()
+let hoverBar = null, hoverX = null;                   // the bar and place of the crosshair
+const oscList = () => Object.values(OSC).filter(o => o.on);
+function oscH() {                                     // panels and lanes together leave at least half of the chart to the candles
+  const n = oscList().length;
+  return n ? Math.round(Math.max(40, Math.min(110, (plotH() * .5 - laneList().length * LANE) / n))) : 0;
+}
+function setOsc(id, on) {
+  const o = OSC[id];
+  o.on = on;
+  if (on && !o.el) {
+    o.el = document.createElement('div');
+    o.el.className = 'osc';
+    o.el.innerHTML = '<canvas></canvas><div></div>';
+  }
+  oscsEl.replaceChildren(...oscList().map(x => x.el));
+  divLines.redraw();
+}
+// values and, when asked for, the signals of the settings in use; worked out again after a change
+function oscValues(o) {
+  if (!o.v) {
+    o.v = o.calc(data.candles, o.set.len);
+    o.marks = !o.set.marks ? [] : revSignals(studies[o.set.size] = studies[o.set.size] || revStudy(data.candles, o.set.size), oscSignals(o.v, o.set.zone, o.set.rule, data.candles));
+  }
+  return o.v;
+}
+function drawOscs() {
+  oscsEl.style.bottom = (ts.height() + laneList().length * LANE) + 'px';
+  const r = ts.getVisibleLogicalRange(), pw = plotW(), W = el.clientWidth, H = oscH(), dpr = window.devicePixelRatio || 1;
+  for (const o of oscList()) {
+    o.el.style.height = H + 'px';
+    const v0 = oscValues(o), lo = o.set.zone, hi = 100 - lo;
+    const cv = o.el.firstChild, c = cv.getContext('2d'), y = v => 5 + (100 - v) / 100 * (H - 11);
+    if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
+    c.setTransform(dpr, 0, 0, dpr, 0, 0);
+    c.clearRect(0, 0, W, H);
+    c.font = '11px "IBM Plex Sans", system-ui, sans-serif';
+    c.textBaseline = 'middle';
+    const i = hoverBar === null ? todayBar : hoverBar, num = v => v === null || v === undefined ? '—' : idNum(v, 2, 2);
+    o.el.lastChild.innerHTML = `<span class="mu">${o.name} ${o.set.len.join(', ')}</span> <span class="tl">%K ${num(v0.k[i])}</span> <span class="au">%D ${num(v0.d[i])}</span>`;
+    if (!r) continue;
+    c.fillStyle = THEME.accent2; c.globalAlpha = .07;
+    c.fillRect(0, y(hi), pw, y(lo) - y(hi));
+    c.globalAlpha = 1;
+    c.strokeStyle = THEME.line; c.lineWidth = 1; c.setLineDash([4, 3]);
+    for (const v of [hi, lo]) { c.beginPath(); c.moveTo(0, Math.round(y(v)) + .5); c.lineTo(pw, Math.round(y(v)) + .5); c.stroke(); }
+    c.setLineDash([]);
+    c.save();
+    c.beginPath(); c.rect(0, 0, pw, H); c.clip();
+    if (hoverX !== null) {
+      c.strokeStyle = THEME.muted; c.setLineDash([3, 3]);
+      c.beginPath(); c.moveTo(Math.round(hoverX) + .5, 0); c.lineTo(Math.round(hoverX) + .5, H); c.stroke();
+      c.setLineDash([]);
+    }
+    const from = Math.max(0, Math.floor(r.from) - 1), to = Math.min(todayBar, Math.ceil(r.to) + 1);
+    c.lineWidth = 1.5; c.lineJoin = 'round';
+    for (const [v, color] of [[v0.d, THEME.accent], [v0.k, THEME.accent2]]) {
+      c.strokeStyle = color;
+      c.beginPath();
+      let pen = false;
+      for (let b = from; b <= to; b++) {
+        if (v[b] === null) { pen = false; continue; }
+        const x = ts.logicalToCoordinate(b);
+        if (pen) c.lineTo(x, y(v[b])); else c.moveTo(x, y(v[b]));
+        pen = true;
+      }
+      c.stroke();
+    }
+    c.lineWidth = 1.6;
+    for (const g of o.marks) if (g.info && g.info.k[0] <= to && g.i >= from) {      // the two dips or tops of a divergence
+      const [a, b] = g.info.k;
+      c.strokeStyle = THEME.ink;
+      c.beginPath(); c.moveTo(ts.logicalToCoordinate(a), y(v0.k[a])); c.lineTo(ts.logicalToCoordinate(b), y(v0.k[b])); c.stroke();
+    }
+    for (const g of o.marks) {                        // up signals stand on the floor of the panel, down signals hang from the top
+      if (g.i < from || g.i > to) continue;
+      const x = ts.logicalToCoordinate(g.i), up = g.dir === 1, tipY = up ? H - 12 : 11, base = tipY + (up ? 8 : -8);
+      c.beginPath(); c.moveTo(x, tipY); c.lineTo(x - 5, base); c.lineTo(x + 5, base); c.closePath();
+      c.fillStyle = c.strokeStyle = g.right === null ? THEME.muted : up ? THEME.up : THEME.down;
+      if (g.right === false) { c.fillStyle = THEME.bg; }
+      c.fill(); c.lineWidth = 1.3; c.stroke();
+    }
+    c.restore();
+    c.fillStyle = THEME.muted;
+    for (const v of [hi, lo]) c.fillText(String(v), pw + 7, y(v));
+  }
+}
+
 // room for the lanes, the volume and the labels: the candles keep clear of them
 let margins = '';
 function layout() {
-  const h = Math.max(80, plotH()), low = Math.min(.5, lanesH() / h), top = Math.min(.25, 26 / h + .05);
+  const h = Math.max(80, plotH()), low = Math.min(.55, lanesH() / h), top = Math.min(.25, 26 / h + .05);
   const m = { top, bottom: Math.min(.7 - top, low + (volOn ? .16 : .06)) };
   if (margins !== JSON.stringify([m, low])) {
     margins = JSON.stringify([m, low]);
@@ -580,7 +726,13 @@ function updateLegend(p) {
       (volOn && data.volumes[i].value ? ` <span class="mu">Vol ${idVol(data.volumes[i].value)}</span>` : '') : `<span class="mu">no candle yet${barsAhead(i)}</span>`) +
     `<br><span class="mu">${row2.join(' · ')}</span>`;
 }
-chart.subscribeCrosshairMove(p => { updateLegend(p); hoverTip(p); });
+chart.subscribeCrosshairMove(p => {
+  updateLegend(p); hoverTip(p);
+  const on = p.point && p.logical !== undefined && p.logical !== null;
+  hoverBar = on ? Math.max(0, Math.round(p.logical)) : null;
+  hoverX = on ? ts.logicalToCoordinate(Math.round(p.logical)) : null;
+  if (oscList().length) redrawLanes();
+});
 
 // ---------------- indicators ----------------
 // One row of switches; the sample in each button looks like the thing on the chart. The choice is remembered in this
@@ -594,7 +746,9 @@ const SAMPLE = {
   btnext: '<path d="M8 0v16" stroke="var(--event)" stroke-width="1.5" stroke-dasharray="2 2"/><path d="M8 4l3.500 4-3.500 4-3.500-4z" fill="var(--event)"/>',
   focus: '<rect x="4" y="1" width="8" height="14" fill="var(--accent2)" opacity=".45"/>',
   tg: '<path d="M5 1v14" stroke="var(--accent)" stroke-width="2"/><path d="M11 1v14" stroke="var(--accent2)" stroke-width="1.5" stroke-dasharray="3 2.500"/>',
-  vol: '<path d="M3 15V9h2.500v6zM7 15V4h2.500v11zM11 15V7h2.500v8z" fill="var(--muted)"/>' };
+  vol: '<path d="M3 15V9h2.500v6zM7 15V4h2.500v11zM11 15V7h2.500v8z" fill="var(--muted)"/>',
+  stoch: '<path d="M1 4.500h14M1 11.500h14" stroke="var(--muted)" stroke-dasharray="2 2"/><path d="M1 12C4 12 4 3 7.500 3S11 13 15 6" fill="none" stroke="var(--accent2)" stroke-width="1.6"/>',
+  srsi: '<path d="M1 4.500h14M1 11.500h14" stroke="var(--muted)" stroke-dasharray="2 2"/><path d="M1 3l3 10 3-10 3 10 3-10 2 6" fill="none" stroke="var(--accent)" stroke-width="1.5"/>' };
 let swingOn = false, dswingOn = false, motherOn = false;
 const clampN = v => Math.min(data.denoiseMax, Math.max(1, Math.round(+v) || 1));
 let denoiseN = 1;
@@ -621,11 +775,9 @@ const INDICATORS = [
   { id: 'focus', name: 'Backtest samples', tip: 'Every time the selected event happened', def: true, apply: on => { focusOn = on; } },
   { id: 'tg', name: 'Top 5 dates', tip: 'The five strongest Vibrational Dates', def: true, apply: on => { tgOn = on; } },
   { id: 'vol', name: 'Volume', tip: 'Traded volume per bar', def: true, apply: on => { volOn = on; vol.applyOptions({ visible: on }); } },
+  { id: 'stoch', name: 'Stochastic', tip: 'Where the close lies in the range of the last candles: above 80 overbought, below 20 oversold', def: false, apply: on => setOsc('stoch', on) },
+  { id: 'srsi', name: 'Stoch RSI', tip: 'The Stochastic of the RSI: faster than the Stochastic of the price', def: false, apply: on => setOsc('srsi', on) },
 ];
-const store = {
-  get: k => { try { return localStorage.getItem(k); } catch (e) { return null; } },
-  set: (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} },
-};
 denoiseN = clampN(store.get('cg.denoise.n') || 1);
 const list = $('inds'), setters = {};
 INDICATORS.forEach(ind => {
@@ -634,7 +786,9 @@ INDICATORS.forEach(ind => {
   cell.insertAdjacentHTML('beforeend', `<button type="button" id="i-${ind.id}" title="${ind.tip}">` +
     (ind.join ? '' : `<svg viewBox="0 0 16 16" aria-hidden="true">${SAMPLE[ind.id]}</svg>`) + `${ind.name}</button>` +
     (ind.id === 'dswing' ? `<input type="number" data-opt="dswing" min="1" max="${data.denoiseMax}" step="1" value="${denoiseN}" aria-label="Candles merged into one" title="Candles merged into one (1 to ${data.denoiseMax})">` : '') +
-    (ind.id === 'btnext' ? `<span class="mu">≥</span><input type="number" data-opt="btnext" min="0" max="100" step="1" value="${btMin}" aria-label="Minimum % swing"><span class="mu">%</span>` : ''));
+    (ind.id === 'btnext' ? `<span class="mu">≥</span><input type="number" data-opt="btnext" min="0" max="100" step="1" value="${btMin}" aria-label="Minimum % swing"><span class="mu">%</span>` : '') +
+    (OSC[ind.id] ? `<button type="button" data-osc="${ind.id}" aria-haspopup="dialog" aria-expanded="false" aria-label="Settings of ${ind.name}" title="Settings and backtest">` +
+      '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.5"/></svg></button>' : ''));
   const btn = $('i-' + ind.id);
   const set = on => {
     btn.setAttribute('aria-pressed', String(on));
@@ -659,6 +813,107 @@ INDICATORS.forEach(ind => {
   setters[ind.id].set(on);
 });
 
+// ---------------- settings and backtest of an oscillator ----------------
+// Opened by the arrow beside its switch. A change is kept for every ticker ('cg.osc.<id>'), unless a backtest result is in
+// use: those settings belong to one ticker and timeframe ('cg.osc.<id>@<title>') until the user goes back.
+const oset = $('oset');
+let osetId = null;
+const RULES = { cross: '%K crosses %D in the zone', exit: '%K leaves the zone', div: 'Divergence with the price' };
+const SHORT_RULE = { cross: 'cross in the zone', exit: 'leaves the zone', div: 'divergence' };
+const setName = s => `${s.len.join(', ')} · ${s.zone}/${100 - s.zone}<br><span class="mu">${SHORT_RULE[s.rule]}</span>`;
+const pc = x => idNum(x * 100, 0, 0) + '%';
+function changeOsc(id, patch, own = OSC[id].own) {
+  const o = OSC[id];
+  o.set = readOsc({ ...o.set, ...patch }, o.def);
+  o.own = own;
+  o.v = null; divLines.redraw();
+  store.set(oscKey(id, own), JSON.stringify(o.set));
+  setters[id].set(true);                              // a change is worth seeing
+}
+const sizeName = v => REV_SIZES.find(s => s[1] === v)[0];
+const VERDICT = {
+  held: ['up', 'Still worked on new candles.', 'The best setting also beat the usual share on the newest 30% of candles, which it was not chosen on. Luck alone does that once in 20 tries.'],
+  chance: ['au', 'Not proven on new candles.', 'On the newest 30%, the best setting was not clearly better than chance. Do not rely on it alone.'],
+  few: ['au', 'Too few new signals to tell.', `The best setting gave fewer than ${REV_MIN_NEW} signals on the newest 30% of candles. A smaller reversal gives more.`],
+  none: ['mu', 'Not enough signals.', `No setting gave ${REV_MIN_OLD} signals on the older candles. Try a smaller reversal or a shorter timeframe.`],
+  short: ['mu', 'Not enough candles.', `The backtest needs at least ${REV_MIN_BARS} candles.`],
+};
+function resultHtml(o) {
+  const r = o.bt && o.bt[o.set.size];
+  if (!r) return '';
+  const [cls, head, text] = VERDICT[r.verdict], top = r.rows[0], same = s => JSON.stringify([s.len, s.zone, s.rule]) === JSON.stringify([o.set.len, o.set.zone, o.set.rule]);
+  const cell = p => p.n ? `<b>${pc(p.right)}</b> <span class="mu">of ${p.n}<br>usual ${pc(p.usual)}</span>` : '<span class="mu">none</span>';
+  return (r.size !== o.set.size ? `<p class="mu">${sizeName(o.set.size)} reversals gave too few signals, so this is for ${sizeName(r.size).toLowerCase()} ones.</p>` : '') +
+    `<p role="status"><b class="${cls}">${head}</b> ${text}</p>` + (!top ? '' :
+    `<table><tr><th>Best of ${r.tried} settings</th><th>Right in older<br>70%, chosen on</th><th>Right in newest<br>30%, the test</th><th></th></tr>` +
+    r.rows.slice(0, 5).map((s, k) => `<tr><td>${setName(s)}</td><td>${cell(s.old)}</td><td>${cell(s.new)}</td><td>${same(s) ? '<span class="tl">In use</span>' : `<button type="button" data-use="${k}">Use</button>`}</td></tr>`).join('') + '</table>' +
+    `<p class="mu">A reversal here is about ${pct1(r.pct)}%. The first setting signalled ${pc(top.caught)} of ${top.turns} reversals before they were confirmed` +
+    (top.lag === null ? '.' : `, typically ${idNum(top.lag, 0, 0)} candles after the high or low.`) + ' "Usual" is the share right on any candle, without a signal.</p>');
+}
+function drawSet() {
+  const o = OSC[osetId], s = o.set;
+  oset.setAttribute('aria-label', o.title + ' settings');
+  oset.innerHTML = `<header>${o.title}<button type="button" class="x" aria-label="Close">×</button></header><div class="two">` +
+    o.fields.map((f, i) => `<label>${f}<input type="number" data-len="${i}" min="1" max="500" step="1" value="${s.len[i]}"></label>`).join('') +
+    `<label title="Overbought is as far from the top">Oversold level<input type="number" data-f="zone" min="1" max="49" step="1" value="${s.zone}"></label></div>` +
+    `<label>Signal<select data-f="rule">${Object.entries(RULES).map(([k, t]) => `<option value="${k}"${k === s.rule ? ' selected' : ''}>${t}</option>`).join('')}</select></label>` +
+    `<label title="Triangles in the panel: up = a rise is due, down = a fall is due. Filled = right, hollow = wrong, grey = still open">Show reversal signals in the panel<input type="checkbox" data-f="marks"${s.marks ? ' checked' : ''}></label>` +
+    `<div class="own">${o.own ? `Only for ${esc(data.title)}. <button type="button" data-do="general">Use the general settings</button>` : 'For every ticker. <button type="button" data-do="reset">Reset</button>'}</div>` +
+    `<div class="bt"><label>Reversal to look for<select data-f="size">${REV_SIZES.map(([t, v]) => `<option value="${v}"${v === s.size ? ' selected' : ''}>${t}: ${v} × ATR</option>`).join('')}</select></label>` +
+    `<button type="button" class="run" data-do="run">Backtest ${esc(data.title)}</button>${resultHtml(o)}</div>`;
+}
+const oscBtn = id => list.querySelector(`[data-osc="${id}"]`);
+function openSet(id) {                                // null closes it
+  if (osetId) oscBtn(osetId).setAttribute('aria-expanded', 'false');
+  osetId = id;
+  oset.hidden = !id;
+  sizeFrame();
+  if (!id) return;
+  drawSet();
+  oscBtn(id).setAttribute('aria-expanded', 'true');
+  placeSet();
+}
+function placeSet() {
+  if (!osetId) return;
+  const a = oscBtn(osetId).getBoundingClientRect(), top = a.bottom + 4;
+  oset.style.top = top + 'px';
+  oset.style.maxHeight = Math.max(160, wrap.clientHeight - top - 8) + 'px';
+  oset.style.left = Math.max(8, Math.min(wrap.clientWidth - oset.offsetWidth - 8, a.right - oset.offsetWidth)) + 'px';
+}
+new ResizeObserver(placeSet).observe(wrap);
+list.addEventListener('scroll', placeSet);
+list.addEventListener('click', e => { const b = e.target.closest('[data-osc]'); if (b) openSet(osetId === b.dataset.osc ? null : b.dataset.osc); });
+oset.addEventListener('change', e => {
+  const t = e.target, o = OSC[osetId], key = t.dataset.len !== undefined ? `[data-len="${t.dataset.len}"]` : `[data-f="${t.dataset.f}"]`;
+  if (t.dataset.len !== undefined) changeOsc(osetId, { len: o.set.len.map((x, i) => i === +t.dataset.len ? (readOsc({ len: [t.value] }, { ...o.def, len: [x] }).len[0]) : x) });
+  else changeOsc(osetId, { [t.dataset.f]: t.type === 'checkbox' ? t.checked : t.dataset.f === 'rule' ? t.value : +t.value });
+  drawSet();
+  oset.querySelector(key).focus({ preventScroll: true });       // the box was drawn again
+});
+oset.addEventListener('click', e => {
+  const b = e.target.closest('button'), id = osetId, o = OSC[id];
+  if (!b) return;
+  if (b.classList.contains('x')) { openSet(null); oscBtn(id).focus(); return; }
+  if (b.dataset.use) { const r = o.bt[o.set.size], { len, zone, rule } = r.rows[+b.dataset.use]; changeOsc(id, { len, zone, rule, size: r.size, marks: true }, true); drawSet(); }
+  if (b.dataset.do === 'general') { store.del(oscKey(id, true)); loadOsc(id); setters[id].set(true); drawSet(); }
+  if (b.dataset.do === 'reset') { changeOsc(id, o.def); drawSet(); }
+  if (b.dataset.do === 'run') {
+    b.disabled = true; b.textContent = 'Trying every setting…';
+    setTimeout(() => {                                // let the button show it first
+      const asked = o.set.size;
+      let k = REV_SIZES.findIndex(s => s[1] === asked), r;
+      do r = oscBacktest(o, data.candles, REV_SIZES[k][1]); while (r.verdict === 'none' && k-- > 0);
+      k = Math.max(k, 0);                             // too few large turns in this ticker: the next smaller size is tried
+      const size = REV_SIZES[k][1];
+      o.bt = { ...o.bt, [size]: { ...r, size }, [asked]: { ...r, size } };
+      if (osetId === id) { drawSet(); oset.querySelector('.run').focus({ preventScroll: true }); }
+    }, 60);
+  }
+});
+oset.addEventListener('keydown', e => { if (e.key === 'Escape') { const id = osetId; openSet(null); oscBtn(id).focus(); } });
+document.addEventListener('pointerdown', e => { if (osetId && !oset.contains(e.target) && !e.target.closest('[data-osc]')) openSet(null); }, true);
+try { window.parent.document.addEventListener('pointerdown', () => { if (oset.isConnected && osetId && window.parent !== window) openSet(null); }, true); } catch (e) {}
+
 // ---------------- price scale switches (% / log / auto) ----------------
 // %    : the Y axis reads as percent change from the Open of the leftmost
 //        bar on screen (that Open = 0%; e.g. 0%, +15%, −5%). Scrolling or
@@ -678,7 +933,7 @@ const PCT_FMT = { type: 'custom', minMove: 0.01, formatter: v => {
   if (Math.abs(d) < 0.005) return '0%';
   return (d < 0 ? '−' : '+') + idNum(Math.abs(d), 0, 2) + '%';
 } };
-let pctOn = store.get('cg.scale.pct') === '1', logOn = store.get('cg.scale.log') === '1', pctBase;   // undefined until the first applyPct()
+let pctOn = store.get('cg.scale.pct') === '1', logOn = store.get('cg.scale.log') === '1';
 function leftmostOpen() {
   const r = ts.getVisibleLogicalRange();
   const i = r ? Math.min(data.candles.length - 1, Math.max(0, Math.ceil(r.from))) : 0;
@@ -754,6 +1009,7 @@ function sizeFrame() {
   const own = +store.get('cg.ch') || 0;
   let h = own ? Math.min(maxH(), Math.max(MIN_H, own)) : 0;
   if (folded) h = $('head').offsetHeight + 4;
+  if (!oset.hidden) h = Math.max(h || wrap.clientHeight, 560);     // room for the settings and the backtest
   if (!pick.hidden) h = Math.max(h || wrap.clientHeight, 470);     // room for the ticker list
   if (h) page.style.setProperty('--ch', h + 'px'); else page.style.removeProperty('--ch');
 }
