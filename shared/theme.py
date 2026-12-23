@@ -33,7 +33,9 @@ CSS_VARS = (":root{color-scheme:dark;" + SCROLLBAR + "".join(f"--{k}:{v};" for k
             '--mono:"IBM Plex Mono",ui-monospace,Consolas,monospace;}')
 
 APP_CSS = f"""<style>
-[data-testid="stMainBlockContainer"] {{ padding-top:3rem; }}
+[data-testid="stMain"] [data-testid="stMainBlockContainer"] {{ padding-top:4rem; }}   /* just below Streamlit's 60px header */
+/* elements that only carry CSS or a script take no room */
+[data-testid="stElementContainer"]:is(:has(> .stMarkdown style), :has(> iframe[height="0"])) {{ position:absolute; }}
 [data-testid="stBaseButton-primary"], [data-testid="stBaseButton-primaryFormSubmit"],
 [data-testid="stBaseButton-primary"]:is(:hover, :focus, :active),
 [data-testid="stBaseButton-primaryFormSubmit"]:is(:hover, :focus, :active) {{ color:{TOKENS["on_accent"]}; }}

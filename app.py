@@ -52,7 +52,7 @@ from shared.trend_update import (RETRY_MINUTES as TREND_RETRY, SCHEDULE as TREND
                                  progress as trend_progress, read_trends as read_tag_trends,
                                  update_trends as trend_update_run)
 from shared.version import version_label
-from shared.theme import APP_CSS, CSS_VARS, FONT_LINK, TOKENS, page_css
+from shared.theme import APP_CSS, CSS_VARS, FONT_LINK, RAISED, TOKENS, page_css
 from shared.swing_detector import (TAG_SWING_HIGH, TAG_SWING_LOW, denoised_swings, mother_candle_mask,
                                    swing_moves, tag_bars)
 
@@ -61,8 +61,8 @@ DATA_DIR = ROOT / "data"
 CACHE_DIR = ROOT / "cache"
 # Supporting tools, each a self-contained HTML page shown in its own tab.
 TOOLS = [
-    ("⏳ Time Geometry", ROOT / "modules" / "time_geometry" / "index.html"),
-    ("🔭 Astronomy", ROOT / "modules" / "astronomy" / "index.html"),
+    ("Time Geometry", ROOT / "modules" / "time_geometry" / "index.html"),
+    ("Astronomy", ROOT / "modules" / "astronomy" / "index.html"),
 ]
 TOOL_HEIGHT = 1100
 TABLE_MAX_ROWS = 20_000      # rows of the data table under the chart (Styler limit)
@@ -85,17 +85,17 @@ _ASTRO_COMMON_CSS = """
 .shell { grid-template-columns:1fr !important; }
 """
 ASTRO_VIEWS = [
-    ("📅 Calendar", "calendar", 1100, _ASTRO_COMMON_CSS + """
+    ("Calendar", "calendar", 1100, _ASTRO_COMMON_CSS + """
 #page-calculator, #page-seeker { display:none !important; }
 """),
-    ("🔍 Aspect Seeker", "seeker", 900, _ASTRO_COMMON_CSS),
-    ("℞ Retrograde", "retrograde", 900, _ASTRO_COMMON_CSS + """
+    ("Aspect Seeker", "seeker", 900, _ASTRO_COMMON_CSS),
+    ("Retrograde", "retrograde", 900, _ASTRO_COMMON_CSS + """
 #page-calculator, #page-seeker { display:none !important; }
 """),
-    ("📊 Backtest", "backtest", 0, ""),   # native Streamlit, see render_backtest()
-    ("🧩 Backtest Kombinasi", "combo", 0, ""),   # native, see render_combo()
-    ("🌐 Universe Backtest", "universe", 0, ""),     # native: the administrator's last Universe Backtest
-    ("🧮 Calculator", "calculator", 1100, _ASTRO_COMMON_CSS + """
+    ("Event Backtest", "backtest", 0, ""),   # native Streamlit, see render_backtest()
+    ("Combo Backtest", "combo", 0, ""),   # native, see render_combo()
+    ("Universe Backtest", "universe", 0, ""),     # native: the administrator's last Universe Backtest
+    ("Sky Calculator", "calculator", 1100, _ASTRO_COMMON_CSS + """
 #page-calculator > header, .hero,
 section.panel:has(#planets), section.panel:has(#timeInfo) { display:none !important; }
 .grid2 { grid-template-columns:1fr !important; }
@@ -1612,14 +1612,14 @@ def render_tg_backtest() -> None:
     period = int(c[0].number_input(
         "Swing: jumlah candle Denoised Swing (1 = Swing biasa)", min_value=1, max_value=DENOISE_MAX,
         value=1, step=1, key="tgbt_period",
-        help="Samakan dengan indikator swing yang Anda pakai di chart, karena itulah yang dikirim ke Calculator."))
+        help="Samakan dengan indikator swing yang Anda pakai di chart, karena itulah yang dikirim ke Vibrational Dates."))
     traded = backtest_bars(df, name, market)
     timeframe_warning(df)
     tagged = swings_tagged(traded, period)
     counts = tagged["Tag"].value_counts()
     ratios = ", ".join(f"{f:g}" for f in TG_RATIOS)
     st.markdown(
-        f"Backtest akan menilai **setting Calculator** untuk **{name}** ({MARKETS[market]}): "
+        f"Backtest akan menilai **setting Vibrational Dates** untuk **{name}** ({MARKETS[market]}): "
         f"**{idn(len(traded), '{:,}')} bar**, {_dmy(traded['Date'].iloc[0], not daily)} sampai "
         f"{_dmy(traded['Date'].iloc[-1], not daily)}, dengan "
         f"**{counts.get(TAG_SWING_HIGH, 0)} swing high** dan **{counts.get(TAG_SWING_LOW, 0)} swing low** "
@@ -1631,9 +1631,9 @@ def render_tg_backtest() -> None:
         "- Proyeksi yang jatuh **tepat** di bar itu: 1 poin untuk var F-nya.\n"
         f"- Proyeksi yang meleset **1 bar** (sebelum atau sesudah): 0, 0.5 atau 1 poin, sesuai setting ±1 {unit}.\n\n"
         f"Tiga setting ±1 {unit} diuji: **OFF**, **0.5x bobot F Var** dan **1x bobot F Var**. Untuk tiap setting, "
-        "bobot var F dan faktor silang dihitung dari poin di atas, lalu skor Calculator dihitung di setiap swing "
-        f"seperti di halaman Calculator. Setting yang paling sering memasukkan swing berikutnya ke **Top {TG_TOP_N}** "
-        "Calculator yang dipakai.\n\n"
+        "bobot var F dan faktor silang dihitung dari poin di atas, lalu skor Vibrational Dates dihitung di setiap swing "
+        f"seperti di halaman Vibrational Dates. Setting yang paling sering memasukkan swing berikutnya ke **Top {TG_TOP_N}** "
+        "Vibrational Dates yang dipakai.\n\n"
         f"Hasilnya: **setting ±1 {unit}**, **bobot 0–1 tiap var F**, dan **bobot faktor silang**. "
         "Interval lama dan baru dihitung sama."
         + ("" if daily else " Data intraday: jarak dihitung per candle.")
@@ -1682,14 +1682,14 @@ def show_tg_backtest(res: dict, name: str, source: str, daily: bool = True) -> N
                f"{_dmy(m['last'], not daily)}")
     top_n = tol["top_n"]
     st.markdown(f"**±1 {unit}: {state}.** Setting ini paling sering memasukkan swing berikutnya ke Top {top_n} "
-                "Calculator. Ketiga setting dengan bobot var F dan faktor silangnya masing-masing:")
+                "Vibrational Dates. Ketiga setting dengan bobot var F dan faktor silangnya masing-masing:")
     opts = pd.DataFrame({
         f"Setting ±1 {unit}": [tol_label(o["tw"]) + ("  ✓" if o["tw"] == tol["tw"] else "") for o in tol["options"]],
         f"Masuk Top {top_n}": [100 * o["topn"] / o["steps"] for o in tol["options"]],
         "Jadi #1": [100 * o["top1"] / o["steps"] for o in tol["options"]]})
     st.dataframe(idn_styler(opts, {f"Masuk Top {top_n}": "{:.1f}%", "Jadi #1": "{:.1f}%"}), hide_index=True,
                  use_container_width=True, height=35 * (len(opts) + 1) + 3)
-    st.caption(f"Dari {idn(m['steps'], '{:,}')} swing: berapa persen swing berikutnya ada di Top {top_n} Calculator, "
+    st.caption(f"Dari {idn(m['steps'], '{:,}')} swing: berapa persen swing berikutnya ada di Top {top_n} Vibrational Dates, "
                "dan berapa persen menjadi peringkat #1. Bila sama, setting yang lebih sederhana dipilih (OFF, lalu "
                f"0.5x). Bobot di bawah memakai setting ±1 {unit} yang dipilih.")
     table = pd.DataFrame({
@@ -1716,9 +1716,9 @@ def show_tg_backtest(res: dict, name: str, source: str, daily: bool = True) -> N
         "kena beberapa var F sekaligus, jadi jumlahnya bisa lebih dari 100%. Untuk faktor silang: hanya proyeksi "
         "interval silang.")
     c = st.columns([1.5, 1, 2.5])
-    c[0].button("✅ Terapkan ke Calculator", type="primary", key="tgbt_apply", use_container_width=True,
+    c[0].button("Apply to Vibrational Dates", type="primary", key="tgbt_apply", use_container_width=True,
                 on_click=apply_tg_weights, args=(res["setting"], f"{name} · {source}", unit),
-                help="Bobot var F dan faktor silang dipasang di Calculator (bobot 0 = dimatikan), "
+                help="Bobot var F dan faktor silang dipasang di Vibrational Dates (bobot 0 = dimatikan), "
                      f"dan ±1 {unit} diatur ke {state}.")
     csv = pd.concat([pd.DataFrame({"Variabel": [f"±1 {unit}"], "Bobot": [state]}), table.astype({"Bobot": object})],
                     ignore_index=True)
@@ -2596,21 +2596,20 @@ def render_holidays() -> None:
 
 
 # ---------------------------------------------------------------- navigation
-# Sidebar navigation: a tree with one folder per tool and its views below it.
-# Only the chosen view is drawn below the chart.
+# Sidebar navigation: a small heading per tool with its views below it, always open. The view keys are fixed (access
+# rules, the bridge and old links use them); the names are what the user reads.
 NAV_TIME_GEOMETRY, NAV_ASTRONOMY = TOOLS[0][0], TOOLS[1][0]
-TG_VIEWS = [("🧮 Calculator", "tg"), ("📊 Backtest", "tg_backtest")]
+TG_VIEWS = [("Vibrational Dates", "tg"), ("Weight Backtest", "tg_backtest")]
 NAV_GROUPS = [
-    ("tg", NAV_TIME_GEOMETRY, TG_VIEWS),
-    ("astro", NAV_ASTRONOMY, [(label, view) for label, view, _, _ in ASTRO_VIEWS if view_allowed(view)]),
-    ("gann", "📐 Gann", []),      # not built yet: a single "Coming Soon" page
-    ("bazi", "☯️ BaZi", []),
+    (NAV_TIME_GEOMETRY, TG_VIEWS),
+    (NAV_ASTRONOMY, [(label, view) for label, view, _, _ in ASTRO_VIEWS if view_allowed(view)]),
+    ("More", [("Gann · Soon", "gann"), ("BaZi · Soon", "bazi")]),      # not built yet
 ]
 COMING_SOON = {"gann", "bazi"}
 if is_admin(auth_user):
-    NAV_GROUPS.append(("admin", "🛡️ Administrator", [   # administrator only
-        ("📜 User Log", "userlog"), ("👥 Manage Account", "accounts"),
-        ("🗄️ Database", "database"), ("📅 Libur Bursa", "holidays")]))
+    NAV_GROUPS.append(("Administrator", [("User Log", "userlog"), ("Accounts", "accounts"),
+                                         ("Database", "database"), ("Holidays", "holidays")]))
+CHARTLESS_VIEWS = ADMIN_VIEWS | COMING_SOON      # pages that are not about the loaded ticker
 
 
 def update_message(name: str, res) -> tuple[str, str]:
@@ -2753,7 +2752,7 @@ def prepare_new_data(tagged: pd.DataFrame, name: str, market: str) -> None:
         return
     run_key = (name, len(tagged), str(tagged["Date"].iloc[-1]), period)
     st.session_state["tg_backtest"] = {"key": run_key, "result": result}
-    # +-1 bar is left as it is (default OFF): only "Terapkan ke Calculator" on the Backtest page sets it
+    # +-1 bar is left as it is (default OFF): only "Apply to Vibrational Dates" on the Backtest page sets it
     st.session_state["tg_weights"] = {"id": uuid.uuid4().hex, "label": f"{name} · {swing_source_label(period)}",
                                       "unit": tg_unit(tagged),
                                       **result["setting"], "tolOn": None, "tolW": None}
@@ -2900,62 +2899,50 @@ def load_data_menu() -> None:
     st.rerun()
 
 
-NAV_CSS = """<style>
-.st-key-navtree { gap:2px; }
-.st-key-navtree button { justify-content:flex-start; border:none; border-radius:8px;
-  min-height:0; padding:5px 10px; color:var(--text-color); background:transparent; }
-.st-key-navtree button > div { justify-content:flex-start; width:100%; }
-.st-key-navtree button p { font-size:14px; }
-.st-key-navtree button:hover { background:rgba(128,128,128,.12); color:var(--text-color); }
-.st-key-navtree button[kind="secondary"] { background:rgba(128,128,128,.22); }
-.st-key-navtree [class*="st-key-navc_"] button { padding-left:30px; }
+NAV_CSS = f"""<style>
+.st-key-navtree {{ gap:2px; }}
+.cg-navhead {{ color:{TOKENS["muted"]}; font-size:12px; font-weight:600; margin:14px 0 20px 10px; }}   /* 16px of it only undoes Streamlit's own negative margin */
+.st-key-navtree button {{ justify-content:flex-start; border:none; border-left:3px solid transparent; border-radius:6px;
+  min-height:0; padding:6px 10px; color:{TOKENS["ink"]}; background:transparent; }}
+.st-key-navtree button > div {{ justify-content:flex-start; width:100%; }}
+.st-key-navtree button p {{ font-size:14px; }}
+.st-key-navtree button:hover {{ background:{RAISED}; color:{TOKENS["ink"]}; }}
+.st-key-navtree button[kind="secondary"] {{ background:{RAISED}; border-left-color:{TOKENS["accent"]}; color:{TOKENS["accent"]}; }}
+.st-key-navtree :is(.st-key-navc_gann, .st-key-navc_bazi) button {{ color:{TOKENS["muted"]}; }}
 </style>"""
+# On a phone the sidebar covers the page: close it once a menu item is chosen.
+CLOSE_SIDEBAR_JS = """<script>
+const page = window.parent, doc = page.document;
+if (!doc.cgCloseSidebar) {
+  doc.cgCloseSidebar = true;
+  doc.addEventListener('click', e => {
+    // the page's own timer: this script's frame may be gone by the time of the click
+    if (page.innerWidth < 768 && e.target.closest('[class*="st-key-navc_"] button'))
+      page.setTimeout(() => doc.querySelector('[data-testid="stSidebarCollapseButton"] button')?.click(), 60);
+  });
+}
+</script>"""
 
 
-def _nav_select(item: str) -> None:
-    st.session_state["nav_sel"] = item
-
-
-def _nav_group(view: str) -> tuple[str, str, list]:
-    """The tool holding `view`; a tool without views is selected by its own key."""
-    return next(g for g in NAV_GROUPS if g[0] == view and not g[2] or any(v == view for _, v in g[2]))
-
-
-def _nav_toggle(group: str) -> None:
-    """Fold a tool open or closed; opening one that holds no selected view selects its first view."""
-    key = f"nav_open_{group}"
-    opening = not st.session_state.get(key, False)
-    st.session_state[key] = opening
-    items = next(g[2] for g in NAV_GROUPS if g[0] == group)
-    if opening and _nav_group(st.session_state.get("nav_sel", "tg"))[0] != group:
-        st.session_state["nav_sel"] = items[0][1]
+def _nav_select(view: str) -> None:
+    st.session_state["nav_sel"] = view
 
 
 def nav_tree() -> tuple[str, str, str]:
-    """Tree menu like a file explorer: each tool folds open/closed with its views
-    indented below it. Returns (tool label, view key, view label)."""
+    """The menu. Returns (tool, view key, view name) of the chosen page."""
     st.markdown(NAV_CSS, unsafe_allow_html=True)
+    views = {view: (tool, label) for tool, items in NAV_GROUPS for label, view in items}
     sel = st.session_state.setdefault("nav_sel", "tg")
-    leaves = {g[0] for g in NAV_GROUPS if not g[2]}
-    if not any(v == sel for g in NAV_GROUPS for _, v in g[2]) and sel not in leaves:
+    if sel not in views:
         sel = st.session_state["nav_sel"] = "tg"
-    current = _nav_group(sel)[0]
     with st.container(key="navtree"):
-        for group, label, items in NAV_GROUPS:
-            if not items:   # a tool with no views: one plain item, no fold arrow
-                st.button(label, key=f"navp_{group}", use_container_width=True,
-                          type="secondary" if sel == group else "tertiary", on_click=_nav_select, args=(group,))
-                continue
-            is_open = st.session_state.setdefault(f"nav_open_{group}", group == current)
-            st.button(f"{label}  {'⌄' if is_open else '›'}", key=f"navp_{group}", use_container_width=True,
-                      type="secondary" if group == current and not is_open else "tertiary",
-                      on_click=_nav_toggle, args=(group,))
-            if is_open:
-                for child, view in items:
-                    st.button(child, key=f"navc_{view}", use_container_width=True,
-                              type="secondary" if sel == view else "tertiary", on_click=_nav_select, args=(view,))
-    _, tool, items = _nav_group(sel)
-    return tool, sel, next((child for child, v in items if v == sel), "")
+        for tool, items in NAV_GROUPS:
+            st.markdown(f'<div class="cg-navhead">{tool}</div>', unsafe_allow_html=True)
+            for label, view in items:
+                st.button(label, key=f"navc_{view}", width="stretch",
+                          type="secondary" if sel == view else "tertiary", on_click=_nav_select, args=(view,))
+    components.html(CLOSE_SIDEBAR_JS, height=0)
+    return views[sel][0], sel, views[sel][1]
 
 
 def open_stock_from_calendar() -> None:
@@ -3002,7 +2989,7 @@ def open_stock_from_calendar() -> None:
     finally:
         loader.empty()
     log_activity("Load dari Calendar", f"{path.stem} · IHSG")
-    st.session_state.update(nav_sel="backtest", nav_open_astro=True)
+    st.session_state["nav_sel"] = "backtest"
     st.session_state.pop("error", None)
 
 
@@ -3048,11 +3035,14 @@ with st.sidebar:
 
 if st.session_state.get("logged_view") != nav_view:   # one row per menu change, not per rerun
     st.session_state["logged_view"] = nav_view
-    log_activity("Buka menu", f"{nav} · {nav_view_label}" if nav_view_label else nav)
+    log_activity("Buka menu", f"{nav} · {nav_view_label}")
 
 # ---------------------------------------------------------------- main
 focus_sent = False   # set when a backtest report told the chart what to highlight
-if "df" not in st.session_state:
+show_chart = nav_view not in CHARTLESS_VIEWS
+if not show_chart:
+    pass
+elif "df" not in st.session_state:
     st.title("ChronoGaze")
     st.write("Buka **📂 Load Data** di sidebar kiri, pilih file CSV, lalu klik "
              "**Load Saham IHSG** untuk emiten BEI atau **Load Komoditas Global** untuk emas, forex, crypto.")
@@ -3082,9 +3072,10 @@ else:
                          format="DD/MM/YY" if is_daily(df) else "DD/MM/YY HH:mm")})
 
 # ---------------------------------------------------------------- chosen tool
-st.divider()
+if show_chart:
+    st.divider()
 page = TIME_GEOMETRY_PAGE if nav == NAV_TIME_GEOMETRY else ASTRONOMY_PAGE
-st.subheader(f"{nav} · {nav_view_label}" if nav_view_label else nav)
+st.subheader(nav_view_label.removesuffix(" · Soon"))
 if not view_allowed(nav_view):   # reached without the menu (edited state, old link, role just changed)
     log_activity("Akses ditolak", nav_view)
     st.session_state["nav_sel"] = "tg"
@@ -3098,9 +3089,7 @@ elif nav_view == "database":
 elif nav_view == "holidays":
     render_holidays()
 elif nav_view in COMING_SOON:
-    st.markdown('<div style="display:flex;align-items:center;justify-content:center;min-height:420px">'
-                '<span style="font-size:64px;font-weight:700;letter-spacing:.02em;opacity:.75">Coming Soon</span>'
-                '</div>', unsafe_allow_html=True)
+    st.info("This tool is not ready yet. It will open here when it is.")
 elif nav_view == "tg_backtest":
     render_tg_backtest()
 elif not page.exists():
@@ -3114,9 +3103,9 @@ elif page == TIME_GEOMETRY_PAGE:
         else:
             tol = tol_label(weights.get("tolW") or 0) if weights.get("tolOn") else "OFF"
             what = f"bobot var F, faktor silang, dan ±1 {unit}: {tol}"
-        st.success(f"Setting dari backtest **{weights['label']}** sudah diterapkan ke Calculator: {what}. "
+        st.success(f"Setting dari backtest **{weights['label']}** sudah diterapkan ke Vibrational Dates: {what}. "
                    "Var F atau faktor silang dengan "
-                   "bobot 0 dimatikan. Semuanya masih bisa diubah manual di panel kiri Calculator.")
+                   "bobot 0 dimatikan. Semuanya masih bisa diubah manual di bagian Pengaturan skor.")
     html = time_geometry_html()
     if "df" in st.session_state:
         df = st.session_state["df"]
@@ -3125,7 +3114,7 @@ elif page == TIME_GEOMETRY_PAGE:
         future = (f"candle ke depan mengikuti pola {CANDLE_PATTERN_DAYS} hari bursa terakhir di data"
                   + (", dan libur BEI dari database dilewati." if market == "ihsg" else ", tanpa libur bursa."))
         st.caption(f"{TG_LAST_N} swing high dan {TG_LAST_N} swing low terakhir dari **{st.session_state['name']}** "
-                   f"sudah diisi ke Calculator (pasar {MARKETS[market]}, timeframe {payload['tf']}), dari "
+                   f"sudah diisi ke Vibrational Dates (pasar {MARKETS[market]}, timeframe {payload['tf']}), dari "
                    "indikator swing yang sedang aktif di chart (Swing atau Denoised Swing). Isinya ditimpa "
                    "ulang setiap kali data di-load atau indikator swing diubah. Jarak dihitung per candle data "
                    "ini; " + future + (" Format waktu: DD-MM-YY HH:mm." if payload["intraday"] else ""))
