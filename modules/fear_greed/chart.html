@@ -1,0 +1,67 @@
+<!-- ChronoGaze Fear & Greed chart: IHSG above, the index (0-100) below, on one time axis. Filled in by shared/fear_greed_page.py. -->
+<!doctype html><html><head><meta charset="utf-8">__FONTS__
+<style>__THEME__
+html, body { margin:0; height:100%; overflow:hidden; background:var(--card); color:var(--ink); font:13px/1.45 var(--sans); font-variant-numeric:tabular-nums; }
+#chart { position:absolute; inset:0; }
+#legend { position:absolute; z-index:3; left:64px; top:8px; pointer-events:none; }
+#legend b { font-weight:600; } #legend span { color:var(--muted); margin-right:14px; }
+#range { position:absolute; z-index:3; right:84px; top:6px; display:flex; border:1px solid var(--line); border-radius:6px; overflow:hidden; background:var(--card); }
+#range button { border:0; background:none; color:var(--muted); font:inherit; padding:3px 10px; cursor:pointer; }
+#range button:hover { background:var(--hover); color:var(--ink); } #range button[aria-pressed="true"] { background:var(--gold_soft); color:var(--accent); }
+@media (max-width:640px) { #legend { top:42px; } #range button { min-height:32px; } }
+</style></head><body>
+<div id="chart"></div><div id="legend"></div>
+<div id="range"><button data-n="250">1Y</button><button data-n="750">3Y</button><button data-n="1250">5Y</button><button data-n="0">All</button></div>
+<script src="__LWC_URL__"></script>
+<script>
+const data = __PAYLOAD__, T = data.theme;
+try {   // "Hide chart" of the ticker chart leaves only a bar of this page's chart: give it its normal height back
+  const page = parent.document.documentElement;
+  if (parseFloat(page.style.getPropertyValue('--ch')) < 200) page.style.removeProperty('--ch');
+} catch (e) {}
+const num = (x, d) => x.toLocaleString('id-ID', { minimumFractionDigits: d, maximumFractionDigits: d });
+const dmy = t => { const [y, m, d] = t.split('-'); return `${d}/${m}/${y.slice(2)}`; };
+const chart = LightweightCharts.createChart(document.getElementById('chart'), {
+  autoSize: true,
+  layout: { background: { color: T.card }, textColor: T.muted, fontFamily: '"IBM Plex Sans",sans-serif' },
+  grid: { vertLines: { visible: false }, horzLines: { visible: false } },
+  crosshair: { mode: 0 },
+  leftPriceScale: { visible: true, borderColor: T.line, scaleMargins: { top: .6, bottom: .02 } },
+  rightPriceScale: { visible: true, borderColor: T.line, scaleMargins: { top: .1, bottom: .44 } },
+  timeScale: { borderColor: T.line },
+  localization: { timeFormatter: dmy },
+});
+// Each scale runs over the whole height: its numbers are left out beside the other line.
+let lowest = 0;
+const ihsg = chart.addLineSeries({ priceScaleId: 'right', color: T.ink, lineWidth: 1, priceLineVisible: false,
+  priceFormat: { type: 'custom', minMove: .01, formatter: p => p < lowest ? '' : num(p, 0) } });
+const index = chart.addLineSeries({ priceScaleId: 'left', lineWidth: 2, priceLineVisible: false,
+  priceFormat: { type: 'custom', minMove: 1, formatter: p => p < 0 || p > 100 ? '' : num(p, 0) },
+  autoscaleInfoProvider: () => ({ priceRange: { minValue: 0, maxValue: 100 } }) });
+const zoneOf = v => data.zones.find(z => v < z.top);
+ihsg.setData(data.rows.map(r => ({ time: r[0], value: r[1] })));
+index.setData(data.rows.map(r => r[2] === null ? { time: r[0] } : { time: r[0], value: r[2], color: zoneOf(r[2]).color }));
+data.zones.slice(0, -1).forEach(z => index.createPriceLine({ price: z.top, color: T.line, lineWidth: 1, lineStyle: 2, axisLabelVisible: false, title: '' }));
+
+const at = new Map(data.rows.map(r => [r[0], r])), last = data.rows[data.rows.length - 1], legend = document.getElementById('legend');
+function show(r) {
+  const z = r[2] === null ? null : zoneOf(r[2]);
+  legend.innerHTML = `<span>${dmy(r[0])}</span><span>IHSG <b style="color:${T.ink}">${num(r[1], 2)}</b></span>`
+    + (z ? `<span>Fear &amp; Greed <b style="color:${z.color}">${num(r[2], 0)} ${z.name}</b></span>` : '');
+}
+show(last);
+chart.subscribeCrosshairMove(p => show(p.time && at.get(p.time) || last));
+chart.timeScale().subscribeVisibleLogicalRangeChange(v => {
+  if (!v) return;
+  const seen = data.rows.slice(Math.max(0, Math.floor(v.from)), Math.max(1, Math.ceil(v.to) + 1)).map(r => r[1]);
+  if (seen.length) lowest = Math.min(...seen) * .97;
+});
+const buttons = [...document.querySelectorAll('#range button')];
+function range(b) {
+  const n = +b.dataset.n, to = data.rows.length + 4;
+  buttons.forEach(x => x.setAttribute('aria-pressed', x === b));
+  if (n) chart.timeScale().setVisibleLogicalRange({ from: data.rows.length - n, to }); else chart.timeScale().fitContent();
+}
+buttons.forEach(b => b.onclick = () => range(b));
+range(buttons[1]);
+</script></body></html>

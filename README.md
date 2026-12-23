@@ -46,6 +46,13 @@ Tombol timeframe di chart: **1M 5M 15M 1H 4H** (diambil dari TradingView saat di
 sama. Bar intraday disimpan di `db/intraday/` dan bertambah setiap kali ticker itu dibuka lagi, dan otomatis setiap hari 16:40 WIB
 untuk ticker yang dipilih di menu admin Database → Intraday (`shared/intraday_collect.py`).
 
+## Fear & Greed (menu Market)
+`shared/fear_greed.py` calculates one value per trading day, 0 (extreme fear) to 100 (extreme greed), from seven parts of equal
+weight: momentum, new highs and lows, breadth, volatility, safe haven (gold), rupiah and risk appetite. Each part is ranked within
+its last 504 trading days. It uses every IDX stock of `Tag DB.xlsx` in `data/`, plus `^JKSE`, `XAUUSD` and `IDR=X`, so it follows the
+daily update. The page is `shared/fear_greed_page.py` with `modules/fear_greed/chart.html`. **Fear & Greed** in the indicator row draws the index under
+the candles of Indonesian tickers, from the last calculated values (`shared/fear_greed_store.py`, saved in `cache/fear_greed.csv`).
+
 ## Screen layout
 Every page has the same three parts: the **chart**, a panel **under** it (lists and tables) and a panel on the **right**
 (form, summary, details of the clicked row). The administrator pages have no chart. Drag the line under the chart to change its
@@ -53,7 +60,7 @@ height. Below 1000 px wide everything is one column.
 - `shared/workspace.py` — the grid, menu and status line; `shared/theme.py` — colours (palette J) and the style of the HTML pages;
   `shared/parts.py` — headings, tabs, figures and notes inside the panels.
 - `shared/table.py` with `modules/table/` — the table with sorting, row choice and CSV used by all pages.
-- `modules/chart/chart.html` — the chart; `modules/time_geometry/index.html` — Vibrational Dates;
+- `modules/chart/chart.html` — the chart; `modules/chart/ma.js` — its moving averages (SMA, EMA, WMA), `ma_backtest.js` — the search for the setting that called the turns of a ticker best; `oscillators.js` — Stochastic and Stoch RSI under the candles, `reversal.js` — the backtest of their signals; `modules/time_geometry/index.html` — Vibrational Dates;
   `modules/astronomy/index.html` — Calendar, Aspect Seeker, Retrograde and Sky Calculator.
 - All text of the app is English. Log rows keep their stored Indonesian names; `shared/english.py` translates them for display.
 
