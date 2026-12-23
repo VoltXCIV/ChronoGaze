@@ -15,6 +15,7 @@ ROOT = Path(__file__).resolve().parent.parent
 MENU = {"Time Geometry": {"tg": "Vibrational Dates", "tg_backtest": "Weight Backtest"},
         "Astronomy": {"calendar": "Calendar", "seeker": "Aspect Seeker", "retrograde": "Retrograde", "backtest": "Event Backtest",
                       "combo": "Combo Backtest", "universe": "Universe Backtest", "calculator": "Sky Calculator"},
+        "Market": {"feargreed": "Fear & Greed"},
         "More": {"gann": "Gann", "bazi": "BaZi"},
         "Administrator": {"userlog": "User Log", "accounts": "Accounts", "database": "Database", "holidays": "Holidays"}}
 
@@ -120,7 +121,7 @@ def test_menu_names(app):
 def test_user_role_has_no_calendar_and_no_admin(app):
     at = app(auth.ROLE_USER).run()
     assert not at.exception
-    assert groups(at) == list(MENU)[:3]
+    assert groups(at) == list(MENU)[:4]
     click(at, "navg_1")
     assert pages(at) == {k: v for k, v in MENU["Astronomy"].items() if k != "calendar"}
 
@@ -220,12 +221,22 @@ def test_sky_only_where_there_is_no_data(app):
 def test_admin_and_soon_pages_have_no_chart(app):
     at = app().run()
     assert has_chart(at)
-    for view in ("userlog", "accounts", "database", "holidays", "gann", "bazi"):
+    for view in ("userlog", "accounts", "database", "holidays", "feargreed", "gann", "bazi"):
         go(at, view)
         assert not at.exception, view
         assert not has_chart(at), view
     go(at, "tg")
     assert has_chart(at)
+
+
+def test_fear_greed_page_is_open_to_every_role(app):
+    at = go(app(auth.ROLE_USER).run(), "feargreed")
+    assert not at.exception and not at.error
+    page = next(e.proto.srcdoc for e in at.get("iframe") if "Fear & Greed chart" in e.proto.srcdoc)
+    assert "__" not in re.sub(r"\w*__proto__\w*", "", page.split("<script>", 1)[1])      # every placeholder is filled in
+    assert any("Fear and Greed" in m.value and "<svg" in m.value for m in at.markdown)
+    click(at, "tabs_fg_1")
+    assert not at.exception
 
 
 def test_first_page_loads_jkse_with_its_backtests(app):
