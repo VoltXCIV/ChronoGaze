@@ -350,7 +350,7 @@ function loadTop5() {
   let v = null;
   try { v = JSON.parse(localStorage.getItem('cg.tg.top5') || 'null'); } catch (e) {}
   if (!v || !v.dates || !v.dates.length || v.profile !== data.title + ' · chart') return;
-  const near = v.dates.reduce((a, b) => (b.d < a.d ? b : a));
+  const near = v.dates.filter(x => !x.past).reduce((a, b) => (a && a.d < b.d ? a : b), null);   // the next one to come
   tgLines = v.dates.map(x => ({ i: tgBarOf(x.d), rank: x.rank, d: x.d, score: x.score, hits: x.hits, near: x === near,
     kind: v.kind === 'low' ? 'low' : 'high',
     text: `#${x.rank} ${x.d.slice(8, 10)}/${x.d.slice(5, 7)}${x.d.length > 10 ? ' ' + x.d.slice(11, 16) : ''}` })).filter(l => l.i >= 0);
