@@ -353,7 +353,7 @@ function nowLabel(){return TL&&INTRA?'end of the data, '+show(new Date(TL.times[
 function whenWord(){return INTRA?'time':'date';}
 // bars from the latest candle (without chart data: from today) to a coming date
 function barsAway(dt){return TL?(TL.idx.has(dt.getTime())?TL.idx.get(dt.getTime())-TL.last:null):barsBetween(todayUTC(),dt);}
-function awayText(dt){const n=barsAway(dt);return n===null?'':n<=0?(INTRA?'now':'today'):'in '+n+' '+(INTRA?'candle':TL&&TL.tf!=='1D'?'candle':'trading day')+(n>1?'s':'');}
+function awayText(dt){if(isPast(dt))return 'passed';const n=barsAway(dt);return n===null?'':n<=0?(INTRA?'now':'today'):'in '+n+' '+(INTRA?'candle':TL&&TL.tf!=='1D'?'candle':'trading day')+(n>1?'s':'');}
 function isTradingDay(dt){return TL?TL.dayFirst.has(key(dt)):isTrading(dt);} // untuk kalender pemilih tanggal
 function isTrading(dt){
   if(TL)return TL.idx.has(dt.getTime());
@@ -619,15 +619,24 @@ function renderTable(v,anchor){
 }
 
 // ---------- ChronoGaze: Top 5 ----------
-// n tanggal dengan skor tertinggi yang belum lewat (hari ini masih ikut). rows
-// sudah kronologis dan sort stabil, jadi pada skor sama tanggal lebih awal didahulukan.
-function topRows(rows,n){return rows.filter(r=>!isPast(r.dt)).sort((a,b)=>b.score-a.score).slice(0,n);}
+// awal Top 5 (ms): 2 candle terakhir di data chart ikut dinilai, lalu semua candle sesudahnya.
+// Tanpa data chart: 2 hari bursa terakhir sebelum hari ini.
+const TOP_BACK=2;
+function topFrom(){
+  if(TL)return TL.times[Math.max(0,TL.last-TOP_BACK+1)];
+  let d=todayUTC();
+  for(let n=0,i=0;n<TOP_BACK&&i<60;i++){d=addDays(d,-1);if(isTrading(d))n++;}
+  return d.getTime();
+}
+// n tanggal dengan skor tertinggi mulai topFrom(). rows sudah kronologis dan sort
+// stabil, jadi pada skor sama tanggal lebih awal didahulukan.
+function topRows(rows,n){const from=topFrom();return rows.filter(r=>r.dt.getTime()>=from).sort((a,b)=>b.score-a.score).slice(0,n);}
 // ChronoGaze: Top 5 juga dikirim ke chart lewat localStorage 'cg.tg.top5'
-// ({profile, kind, dates:[{d:'YYYY-MM-DD' atau 'YYYY-MM-DD HH:mm', rank, score, hits}]}); chart satu origin
+// ({profile, kind, dates:[{d:'YYYY-MM-DD' atau 'YYYY-MM-DD HH:mm', rank, score, hits, past}]}); chart satu origin
 // dengan halaman ini dan menggambar garis vertikal untuk kelima tanggal.
 function publishTop5(kind,top){
   const v=JSON.stringify({profile:curProf().name,kind:kind||'',
-    dates:(top||[]).map((r,i)=>({d:key(r.dt),rank:i+1,score:r.score,hits:hitCount(r)}))});
+    dates:(top||[]).map((r,i)=>({d:key(r.dt),rank:i+1,score:r.score,hits:hitCount(r),past:isPast(r.dt)}))});
   try{if(localStorage.getItem('cg.tg.top5')!==v)localStorage.setItem('cg.tg.top5',v);}catch(e){}
 }
 function renderSide(anchor,paired){
@@ -644,7 +653,7 @@ function renderSide(anchor,paired){
   publishTop5(v.kind,top);
   $('#top5-stat').textContent=statText(v,anchor);
   if(!top.length){box.innerHTML='<div class="empty">Every projected '+whenWord()+' has passed.</div>';return;}
-  const near=top.reduce((a,b)=>b.dt<a.dt?b:a),sel=current();
+  const near=top.filter(r=>!isPast(r.dt)).reduce((a,b)=>a&&a.dt<b.dt?a:b,null),sel=current();
   box.innerHTML=top.map((r,i)=>'<button type="button" class="rk'+(i?'':' first')+(sel&&sel.r===r?' on':'')+'" aria-pressed="'+!!(sel&&sel.r===r)+'" data-pick="'+esc(v.kind+':'+key(r.dt))+'"><span class="n">#'+(i+1)+'</span><span class="d">'+showDay(r.dt)
     +'</span><span class="s">'+fmt(r.score)+'</span>'+meterHtml(r.score,top[0].score,!i)+'<span></span><span class="mu sm">'+hitCount(r)+(hitCount(r)===1?' hit, ':' hits, ')+awayText(r.dt)+'</span><span class="lo sm r">'+(r===near?'Nearest':'')+'</span></button>').join('');
 }
@@ -658,7 +667,7 @@ function current(){
 function renderWhy(){
   const c=current();
   $('#why-head').innerHTML=c?'<b class="'+(c.rank===1?'hi':'')+'">'+showDay(c.r.dt)+'</b><span class="mu">Swing '+c.kind+', score '+fmt(c.r.score)+' from '+hitCount(c.r)+(hitCount(c.r)===1?' hit':' hits')
-    +(isPast(c.r.dt)?', passed':', '+awayText(c.r.dt)+(c.rank?', ranked #'+c.rank:''))+'</span>':'<span class="mu">Fill in the swing dates first, under Swings and intervals.</span>';
+    +', '+awayText(c.r.dt)+(c.rank?', ranked #'+c.rank:'')+'</span>':'<span class="mu">Fill in the swing dates first, under Swings and intervals.</span>';
   $('#why-list').innerHTML=c?detailHtml(c.r):'';
 }
 function draw(anchor,paired){renderSide(anchor,paired);renderWhy();shown.forEach(v=>renderTable(v,anchor));}
